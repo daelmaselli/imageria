@@ -1,0 +1,26 @@
+# Source paths are relative to /data/projects; no credentials in this file.
+projects:
+  - name: esempio
+    source:
+      type: directory
+      path: esempio/source
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Confirmation is always required; store credentials separately in the UI.
+    # publish:
+    #   image: ghcr.io/your-user/example:latest
+    #   credential: ghcr-personale
+    # Optional: published public image to scan with Trivy.
+    image: docker.io/library/alpine:3.21
+    interval_minutes: 60
+  # For a public remote, monitor a branch without cloning it:
+  # - name: remoto
+  #   source:
+  #     type: git_remote
+  #     url: https://example.com/team/project.git
+  #     branch: main
+  #   interval_minutes: 60
+  #   build:
+  #     context: .
+  #     dockerfile: docker/php/Dockerfile
