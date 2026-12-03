@@ -425,6 +425,12 @@ def candidate_for_publish(project):
     return {"image": candidate[0], "image_id": candidate[1], "revision": candidate[2], "counts": json.loads(scan[1]), "eosl": bool(life[1]) if life and life[0] == candidate[0] and life[1] is not None else None}
 
 
+def already_published(name, destination, image_id):
+    with db() as con:
+        result = con.execute("SELECT 1 FROM publications WHERE name=? AND image=? AND image_id=? AND state='complete'", (name, destination, image_id)).fetchone()
+    return result is not None
+
+
 def build_spec_hash(project):
     spec = {"source": project["source"], "build": project.get("build", {})}
     return hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -657,6 +663,7 @@ def render(message="", watch_check=False):
         snapshots = {row[0]: json.loads(row[1]) for row in con.execute("SELECT name, snapshot FROM last_success")}
         publications = {row[0]: row[1:] for row in con.execute("SELECT name, image, image_id, state, details, updated FROM publications")}
         candidate_specs = {row[0]: row[1:] for row in con.execute("SELECT name, image_id, spec_hash FROM candidate_specs")}
+        candidate_ids = {row[0]: row[1:] for row in con.execute("SELECT name, image, image_id FROM candidate_ids")}
         lifecycles = {row[0]: row[1:] for row in con.execute("SELECT name, image, eosl FROM scan_lifecycle")}
         renovations = {row[0]: row[1:] for row in con.execute("SELECT name, state, updates, details, revision FROM renovate_checks")}
     with ACTIVE_LOCK:
@@ -778,7 +785,13 @@ def render(message="", watch_check=False):
             target = project["publish"]["image"]
             pub = publications.get(name)
             pub_result = f'<p>Ultimo tentativo ({escape(pub[2])}) per <code>{escape(pub[0])}</code>: {escape(pub[3])}</p>' if pub else "<p>Nessun tentativo di pubblicazione registrato.</p>"
-            publishing = f'<section><div><b>Pubblicazione GHCR</b></div><p>Destinazione: <code>{escape(target)}</code></p><p>Visibilità GHCR: non verificata; può essere pubblica o privata.</p>{pub_result}<form method="post" action="/publish-preview"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Prepara conferma</button> <small>Questo pulsante non pubblica.</small></form></section>'
+            cid = candidate_ids.get(name)
+            published = bool(pub and pub[2] == "complete" and pub[0] == target and cid and build and cid[0] == build[1] and pub[1] == cid[1])
+            if published:
+                push_action = '<p><strong class="ok">Già pubblicata</strong> Questa candidata è stata pubblicata su questo tag; lo stato attuale del registry non è verificato.</p>'
+            else:
+                push_action = f'<form method="post" action="/publish-preview"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Rivedi prima della push</button> <small>Non pubblica: apre soltanto l’anteprima.</small></form>'
+            publishing = f'<section><div><b>4 · Pubblicazione GHCR</b></div><p>Destinazione: <code>{escape(target)}</code></p><p>Visibilità GHCR: non verificata; può essere pubblica o privata.</p>{pub_result}{push_action}</section>'
         renovation = renovations.get(name)
         renovation_state = "In corso" if (name, "renovate") in active else ("Interrotto" if renovation and renovation[0] == "running" else {"complete": "Completato", "partial": "Parziale", "error": "Errore"}.get(renovation[0], "In attesa") if renovation else "In attesa")
         renovation_details = renovation[2] if renovation else "Analizza il Dockerfile con Renovate senza modificarlo."
@@ -932,6 +945,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not project:
                         raise ValueError("Destinazione del progetto non configurata.")
                     candidate = candidate_for_publish(project)
+                    if already_published(project["name"], project["publish"]["image"], candidate["image_id"]):
+                        raise ValueError("Questa candidata è già stata pubblicata su questo tag; lo stato remoto non è verificato.")
                     if fingerprint(project) != candidate["revision"]:
                         raise ValueError("Il sorgente è cambiato: ricostruisci e ripeti la scansione.")
                     credential_file = SECRETS_DIR / (project["publish"]["credential"] + ".json")

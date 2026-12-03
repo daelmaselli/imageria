@@ -41,12 +41,21 @@ class ChecksTest(unittest.TestCase):
             handler.confirmation = mock.Mock()
             handler.page = mock.Mock()
             candidate = {"image": "candidate:tag", "image_id": "sha256:" + "a" * 64, "revision": "rev", "counts": {}, "eosl": True}
-            with mock.patch.object(app, "CONFIG", config), mock.patch.object(app, "SECRETS_DIR", secret_dir), mock.patch("app.candidate_for_publish", return_value=candidate), mock.patch("app.fingerprint", return_value="rev"), mock.patch("app.publish_candidate") as publish, mock.patch("app.threading.Thread") as thread:
+            with mock.patch.object(app, "CONFIG", config), mock.patch.object(app, "SECRETS_DIR", secret_dir), mock.patch("app.candidate_for_publish", return_value=candidate), mock.patch("app.already_published", return_value=False), mock.patch("app.fingerprint", return_value="rev"), mock.patch("app.publish_candidate") as publish, mock.patch("app.threading.Thread") as thread:
                 handler.do_POST()
             handler.confirmation.assert_called_once()
             handler.page.assert_not_called()
             publish.assert_not_called()
             thread.assert_not_called()
+
+    def test_completed_publish_is_scoped_to_tag_and_image_id(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            with mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+                with app.db() as con:
+                    con.execute("INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?)", ("p", "ghcr.io/a/b:latest", "sha256:one", "complete", "ok", 1))
+                self.assertTrue(app.already_published("p", "ghcr.io/a/b:latest", "sha256:one"))
+                self.assertFalse(app.already_published("p", "ghcr.io/a/b:latest", "sha256:two"))
+                self.assertFalse(app.already_published("p", "ghcr.io/a/b:other", "sha256:one"))
 
     def test_parse_renovate_results_and_incomplete_output(self):
         record = {"level": 20, "msg": "packageFiles with updates", "config": {"dockerfile": [{"deps": [{"depName": "alpine", "currentValue": "3.17", "updates": [{"newValue": "3.24", "updateType": "minor"}]}]}]}}
