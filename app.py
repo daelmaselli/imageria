@@ -1063,6 +1063,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not CHECK_LOCK.acquire(blocking=False):
                     raise ValueError("Un'operazione è già in corso; ripeti la conferma.")
                 try:
+                    if already_published(project["name"], project["publish"]["image"], saved["candidate"]["image_id"]):
+                        raise ValueError("Questa candidata è già stata pubblicata su questo tag.")
                     set_active(project["name"], "publish", True)
                     threading.Thread(target=publish_candidate, args=(project, saved["candidate"]["image_id"], project["publish"]["image"], project["publish"]["credential"]), daemon=True).start()
                 except Exception:
