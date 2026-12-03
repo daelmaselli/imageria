@@ -208,11 +208,11 @@ def scan_image(image, source):
         return findings, family, osinfo.get("Name", ""), bool(osinfo.get("EOSL", False)) if family else None
 
 
-def run_image_check(project, source="remote"):
+def run_image_check(project, source="remote", scan_ref=None):
     name, image = project["name"], project["image"]
     log.info("%s: scansione Trivy immagine %s", name, image)
     try:
-        findings, family, release, eosl = scan_image(image, source)
+        findings, family, release, eosl = scan_image(scan_ref or image, source)
         counts = {level: sum(f["severity"] == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
         with db() as con:
             con.execute("INSERT OR REPLACE INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", (name, image, time.time(), json.dumps(counts), json.dumps(findings)))
@@ -632,6 +632,30 @@ def check_all(force=False, already_locked=False):
         CHECK_LOCK.release()
 
 
+def run_single_check(project, kind):
+    name = project["name"]
+    set_active(name, kind, True)
+    try:
+        if kind == "source":
+            run_check(project)
+        elif kind == "image":
+            with db() as con:
+                candidate = con.execute("SELECT image, image_id FROM candidate_ids WHERE name=?", (name,)).fetchone()
+                build = con.execute("SELECT state, image FROM builds WHERE name=?", (name,)).fetchone()
+            if candidate and build and build[0] == "ready" and candidate[0] == build[1]:
+                if run_image_check({"name": name, "image": candidate[0]}, source="docker", scan_ref=candidate[1]):
+                    remember_success(name)
+            elif project.get("image"):
+                run_image_check({"name": name, "image": project["image"]}, source="remote")
+            else:
+                log.warning("%s: nessuna immagine disponibile per Trivy", name)
+    except Exception:
+        log.exception("%s: controllo %s fallito", name, kind)
+    finally:
+        set_active(name, kind, False)
+        CHECK_LOCK.release()
+
+
 def scheduler():
     while True:
         try:
@@ -791,7 +815,7 @@ def render(message="", watch_check=False):
                 push_action = '<p><strong class="ok">Già pubblicata</strong> Questa candidata è stata pubblicata su questo tag; lo stato attuale del registry non è verificato.</p>'
             else:
                 push_action = f'<form method="post" action="/publish-preview"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Rivedi prima della push</button> <small>Non pubblica: apre soltanto l’anteprima.</small></form>'
-            publishing = f'<section><div><b>4 · Pubblicazione GHCR</b></div><p>Destinazione: <code>{escape(target)}</code></p><p>Visibilità GHCR: non verificata; può essere pubblica o privata.</p>{pub_result}{push_action}</section>'
+            publishing = f'<section><div><b>5 · Push al registry</b></div><p>Destinazione: <code>{escape(target)}</code></p><p>Visibilità GHCR: non verificata; può essere pubblica o privata.</p>{pub_result}{push_action}</section>'
         renovation = renovations.get(name)
         renovation_state = "In corso" if (name, "renovate") in active else ("Interrotto" if renovation and renovation[0] == "running" else {"complete": "Completato", "partial": "Parziale", "error": "Errore"}.get(renovation[0], "In attesa") if renovation else "In attesa")
         renovation_details = renovation[2] if renovation else "Analizza il Dockerfile con Renovate senza modificarlo."
@@ -802,8 +826,12 @@ def render(message="", watch_check=False):
             updates_html = f'<ul>{items}</ul>' if items else "<p>Nessun aggiornamento proposto nel risultato ricevuto.</p>"
         if renovation and renovation[3] and state and not state[3] and renovation[3] != state[0]:
             renovation_details += " Risultato riferito a un sorgente precedente."
-        renovate_html = f'<section><div><b>Aggiornamenti · Renovate</b><strong>{escape(renovation_state)}</strong></div><p>{escape(renovation_details)}</p>{updates_html}<form method="post" action="/renovate"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla aggiornamenti</button></form></section>' if "build" in project else ""
-        cards.append(f'<article><div><h3>{escape(project["name"])}</h3><span>{escape(src["type"])}</span></div><section><div><b>Sorgente</b><strong class="{style}">{escape(status)}</strong></div><p>{escape(details)}</p></section>{renovate_html}<section><div><b>Build candidata</b><strong class="{build_style}">{escape(build_status)}</strong></div><p>{escape(build_details)}</p>{build_button}{comparison}</section><section><div><b>Immagine · Trivy</b><strong class="{image_style}">{escape(image_status)}</strong></div>{f"<p><code>{escape(image)}</code></p>" if image else ""}<p>{escape(image_details)}</p>{findings_html}</section>{publishing}</article>')
+        renovate_html = f'<section><div><b>2 · Controlla dipendenze con Renovate</b><strong>{escape(renovation_state)}</strong></div><p>{escape(renovation_details)}</p>{updates_html}<form method="post" action="/renovate"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla con Renovate</button> <small>Analizza; non modifica file.</small></form></section>' if "build" in project else ""
+        source_explanation = "Controlla il branch remoto senza scaricarlo. Git pull non è ancora disponibile: la build clona il branch in una copia temporanea." if is_remote else "Controlla i file locali senza modificarli."
+        source_button = f'<form method="post" action="/source-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla sorgente</button></form>'
+        has_scannable = bool((candidate_ids.get(name) and latest_build and latest_build[0] == "ready" and candidate_ids[name][0] == latest_build[1]) or project.get("image"))
+        scan_button = f'<form method="post" action="/trivy-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Scansiona con Trivy</button> <small>Controlla l’immagine; non pubblica.</small></form>' if has_scannable else "<p>Per scansionare, costruisci prima una candidata oppure configura un’immagine pubblica.</p>"
+        cards.append(f'<article><div><h3>{escape(project["name"])}</h3><span>{escape(src["type"])}</span></div><section><div><b>1 · Controlla sorgente</b><strong class="{style}">{escape(status)}</strong></div><p>{escape(details)}</p><p>{escape(source_explanation)}</p>{source_button}</section>{renovate_html}<section><div><b>3 · Costruisci candidata</b><strong class="{build_style}">{escape(build_status)}</strong></div><p>{escape(build_details)}</p><p>La build scarica o copia il sorgente, costruisce l’immagine e avvia Trivy; non pubblica.</p>{build_button}{comparison}</section><section><div><b>4 · Scansione Trivy</b><strong class="{image_style}">{escape(image_status)}</strong></div>{f"<p><code>{escape(image)}</code></p>" if image else ""}<p>{escape(image_details)}</p>{findings_html}{scan_button}</section>{publishing}</article>')
     if not cards:
         cards.append('<div class="empty">Nessun progetto configurato. Aggiungine uno nel file YAML qui sotto.</div>')
     digest = hashlib.sha256(raw.encode()).hexdigest()
@@ -811,7 +839,7 @@ def render(message="", watch_check=False):
     *{{box-sizing:border-box}}body{{margin:0;background:#f7f5f0;color:#242b28;font:15px system-ui,sans-serif}}main{{max-width:1080px;margin:auto;padding:42px 24px}}header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}h1{{font-size:30px;margin:0}}h2{{margin:36px 0 15px}}h3{{margin:0}}.sub,p{{color:#5d6b62}}.badge{{background:#e5eee7;color:#285d3b;border-radius:20px;padding:7px 12px;font-size:12px;font-weight:bold}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}}article,.empty,.box{{background:white;border:1px solid #e1e6df;border-radius:12px;padding:20px}}article div{{display:flex;justify-content:space-between;gap:10px}}article span{{color:#77837a;font-size:12px}}article section{{margin-top:20px;border-top:1px solid #e1e6df;padding-top:14px}}article strong{{font-size:12px;border-radius:20px;padding:4px 9px}}.ok{{background:#e5eee7;color:#285d3b}}.warning{{background:#fff0c8;color:#805600}}.error{{background:#fbe2df;color:#9c3129}}.running{{background:#dcecff;color:#20558c}}.pending{{background:#eee;color:#555}}article p{{font-size:13px;overflow-wrap:anywhere}}details{{font-size:12px}}details ul{{padding-left:20px;max-height:250px;overflow:auto}}button{{border:0;background:#285c3e;color:white;border-radius:8px;padding:10px 16px;cursor:pointer}}textarea{{width:100%;min-height:260px;resize:vertical;font:13px monospace;border:1px solid #d6ddd6;border-radius:8px;padding:14px}}.bar{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}.notice{{padding:14px;background:#fff2d6;border-radius:8px;margin:18px 0}}small{{color:#68756b}}a{{color:#285c3e}}
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub">La tua officina per immagini container</p></div><span class="badge">PROTOTIPO</span></header>
     {f'<div class="notice">{escape(message)}</div>' if message else ''}{f'<div class="notice">Configurazione non valida: {escape(config_error)}</div>' if config_error else ''}
-    <div class="bar"><h2>Progetti</h2><form method="post" action="/check"><button>Controlla ora</button></form></div><div class="grid" id="project-grid">{''.join(cards)}</div>
+    <div class="bar"><h2>Progetti</h2><form method="post" action="/check"><button>Controlla tutti i sorgenti e le immagini pubbliche</button></form></div><p>Questo controllo non esegue pull, Renovate, build o push. Usa i pulsanti dei singoli passaggi per quelle operazioni.</p><div class="grid" id="project-grid">{''.join(cards)}</div>
     <h2>Configurazione</h2><div class="box"><p>Il file YAML è condiviso con il server. Le directory sorgenti sono sotto <code>data/projects</code>.</p><form method="post" action="/config"><input type="hidden" name="revision" value="{digest}"><textarea name="config" spellcheck="false">{escape(raw)}</textarea><div class="bar"><small>Non inserire password o token nel file.</small><button>Salva configurazione</button></div></form></div>
     <h2>Credenziali GHCR</h2><div class="box"><p>Il token viene salvato in un file privato sul server. Usa HTTPS o un tunnel SSH: con HTTP può essere intercettato.</p><form method="post" action="/credentials"><input type="hidden" name="csrf" value="{csrf_token()}"><p><label>Nome credenziale <input required name="credential" autocomplete="off" placeholder="ghcr-personale"></label></p><p><label>Utente GitHub <input required name="username" autocomplete="off"></label></p><p><label>Token <input required type="password" name="token" autocomplete="new-password"></label></p><button>Salva credenziale</button></form></div>
     <p><small>Pubblicazione GHCR solo su conferma. Non ancora disponibili: repository privati e notifiche.</small></p></main>
@@ -911,7 +939,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate"):
+        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
@@ -919,6 +947,28 @@ class Handler(BaseHTTPRequestHandler):
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
                 if not hmac.compare_digest(fields.get("csrf", [""])[0], csrf_token()):
                     raise ValueError("Sessione scaduta: ricarica la pagina.")
+                if self.path in ("/source-check", "/trivy-check"):
+                    with LOCK:
+                        projects = validate(read_config())["projects"]
+                    project = next((p for p in projects if p["name"] == fields["name"][0]), None)
+                    if not project:
+                        raise ValueError("Progetto non trovato.")
+                    kind = "source" if self.path == "/source-check" else "image"
+                    if kind == "image":
+                        with db() as con:
+                            candidate = con.execute("SELECT image FROM candidate_ids WHERE name=?", (project["name"],)).fetchone()
+                            build = con.execute("SELECT state, image FROM builds WHERE name=?", (project["name"],)).fetchone()
+                        if not ((candidate and build and build[0] == "ready" and candidate[0] == build[1]) or project.get("image")):
+                            raise ValueError("Nessuna immagine disponibile per Trivy.")
+                    if not CHECK_LOCK.acquire(blocking=False):
+                        raise ValueError("Un'operazione è già in corso.")
+                    try:
+                        threading.Thread(target=run_single_check, args=(project, kind), daemon=True).start()
+                    except Exception:
+                        CHECK_LOCK.release()
+                        raise
+                    self.page("Controllo avviato; nessun sorgente sarà modificato e nessuna immagine pubblicata.", watch_check=True)
+                    return
                 if self.path == "/renovate":
                     with LOCK:
                         projects = validate(read_config())["projects"]

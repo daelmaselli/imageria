@@ -10,6 +10,20 @@ import app
 
 
 class ChecksTest(unittest.TestCase):
+    def test_manual_trivy_scans_candidate_by_immutable_id(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            project = {"name": "p", "source": {"type": "directory", "path": "p"}}
+            image_id = "sha256:" + "a" * 64
+            with mock.patch.object(app, "DB", root / "state.db"), mock.patch("app.run_image_check", return_value=False) as scan:
+                with app.db() as con:
+                    con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("p", "ready", "candidate:tag", "r", "ok", 1))
+                    con.execute("INSERT INTO candidate_ids VALUES (?, ?, ?, ?)", ("p", "candidate:tag", image_id, "r"))
+                app.CHECK_LOCK.acquire()
+                app.run_single_check(project, "image")
+                scan.assert_called_once_with({"name": "p", "image": "candidate:tag"}, source="docker", scan_ref=image_id)
+                self.assertFalse(app.CHECK_LOCK.locked())
+
     def test_confirmation_displays_risks_and_unknown_visibility(self):
         handler = object.__new__(app.Handler)
         handler.send_response = mock.Mock()
