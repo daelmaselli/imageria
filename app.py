@@ -436,7 +436,30 @@ def build_spec_hash(project):
     return hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def parse_renovate_output(output):
+def renovate_diff(content, filename, dep, update):
+    current, new = dep.get("currentValue"), update.get("newValue")
+    old = dep.get("replaceString")
+    names = {str(dep.get("depName", "")), str(dep.get("packageName", ""))}
+    if not isinstance(current, str) or not current or not isinstance(new, str) or dep.get("currentDigest") or update.get("newDigest") or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", new) or old not in {f"{name}:{current}" for name in names if name}:
+        return ""
+    lines = content.splitlines(keepends=True)
+    matches = []
+    pattern = re.compile(r"^(\s*FROM\s+(?:--platform=\S+\s+)?)(\S+)(.*)$", re.IGNORECASE)
+    for index, line in enumerate(lines):
+        match = pattern.match(line.rstrip("\r\n"))
+        if match and match.group(2) == old:
+            matches.append((index, match))
+    if len(matches) != 1:
+        return ""
+    index, match = matches[0]
+    ending = lines[index][len(lines[index].rstrip("\r\n")):]
+    replacement = old[:len(old) - len(current)] + new
+    updated = list(lines)
+    updated[index] = match.group(1) + replacement + match.group(3) + ending
+    return ''.join(difflib.unified_diff(lines, updated, fromfile=filename, tofile=filename))
+
+
+def parse_renovate_output(output, content="", filename="Dockerfile"):
     packages = None
     warnings = []
     for line in output.splitlines():
@@ -449,18 +472,28 @@ def parse_renovate_output(output):
         if item.get("msg") == "packageFiles with updates" and isinstance(item.get("config"), dict):
             packages = item["config"]
         if isinstance(item.get("level"), int) and item["level"] >= 40:
-            warnings.append("Renovate ha segnalato un avviso o errore durante l'analisi.")
+            if item.get("msg") == "Unknown error fetching default owner preset":
+                warnings.append("Renovate non è riuscito a verificare la configurazione predefinita del proprietario.")
+            else:
+                warnings.append("Renovate ha segnalato un avviso; verifica rete e configurazione.")
     if packages is None or not isinstance(packages.get("dockerfile"), list):
         raise ValueError("Renovate non ha restituito risultati Dockerfile riconoscibili; il controllo non è completo.")
     proposals = []
     for file in packages["dockerfile"]:
         for dep in file.get("deps", []):
             if dep.get("skipReason"):
-                warnings.append("Alcune dipendenze non sono state valutate da Renovate.")
+                dep_name = str(dep.get("depName", "dipendenza"))[:160]
+                reason = str(dep["skipReason"])[:100]
+                if reason == "unspecified-version":
+                    warnings.append(f"{dep_name}: versione non specificata nel Dockerfile; Renovate non può confrontarla.")
+                else:
+                    warnings.append(f"{dep_name}: non valutata da Renovate (motivo: {reason}).")
+            if dep.get("warnings"):
+                warnings.append(f"{str(dep.get('depName', 'dipendenza'))[:160]}: Renovate ha segnalato avvisi durante la verifica.")
             for update in dep.get("updates", []):
                 if update.get("newValue") or update.get("newDigest"):
-                    proposals.append({"dependency": str(dep.get("depName", "")), "current": str(dep.get("currentValue", "")), "new": str(update.get("newValue", "")), "digest": str(update.get("newDigest", "")), "kind": str(update.get("updateType", ""))})
-    return proposals, bool(warnings)
+                    proposals.append({"dependency": str(dep.get("depName", "")), "current": str(dep.get("currentValue", "")), "new": str(update.get("newValue", "")), "digest": str(update.get("newDigest", "")), "kind": str(update.get("updateType", "")), "diff": renovate_diff(content, filename, dep, update)})
+    return proposals, list(dict.fromkeys(warnings))
 
 
 def run_renovate(project):
@@ -499,8 +532,9 @@ def run_renovate(project):
         ], input=content, capture_output=True, timeout=900)
         if result.returncode:
             raise ValueError("Renovate non è riuscito a completare il controllo; verifica disponibilità immagine, rete e registry.")
-        proposals, partial = parse_renovate_output(result.stdout.decode("utf-8", errors="replace"))
-        details = "Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate." if partial else "Analisi Dockerfile completata; solo proposte, nessun file modificato."
+        proposals, warnings = parse_renovate_output(result.stdout.decode("utf-8", errors="replace"), content.decode("utf-8"), project.get("build", {}).get("dockerfile", "Dockerfile"))
+        partial = bool(warnings)
+        details = ("Analisi parziale:\n" + "\n".join(warnings)) if partial else "Analisi Dockerfile completata; solo proposte, nessun file modificato."
         with db() as con:
             con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, ?, ?, ?, ?, ?)", (name, "partial" if partial else "complete", json.dumps(proposals), details, revision, time.time()))
         log.info("%s: Renovate completato, %d proposte%s", name, len(proposals), " (parziale)" if partial else "")
@@ -819,14 +853,17 @@ def render(message="", watch_check=False):
         renovation = renovations.get(name)
         renovation_state = "In corso" if (name, "renovate") in active else ("Interrotto" if renovation and renovation[0] == "running" else {"complete": "Completato", "partial": "Parziale", "error": "Errore"}.get(renovation[0], "In attesa") if renovation else "In attesa")
         renovation_details = renovation[2] if renovation else "Analizza il Dockerfile con Renovate senza modificarlo."
+        if renovation and renovation_details == "Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.":
+            renovation_details += " Esegui nuovamente il controllo per vedere le cause e le anteprime disponibili."
         updates_html = ""
         if renovation and renovation[1]:
             updates = json.loads(renovation[1])
-            items = ''.join(f'<li>{escape(u["dependency"])}: {escape(u["current"])} → {escape(u["new"] or u["digest"])} ({escape(u["kind"])})</li>' for u in updates)
-            updates_html = f'<ul>{items}</ul>' if items else "<p>Nessun aggiornamento proposto nel risultato ricevuto.</p>"
+            items = ''.join(f'<li>{escape(u["dependency"])}: {escape(u["current"])} → {escape(u["new"] or u["digest"])} ({escape(u["kind"])})' + (f'<details><summary>Mostra modifica proposta — non applicata</summary><pre>{escape(u["diff"])}</pre></details>' if u.get("diff") else '<p>Anteprima non disponibile per questa proposta: verifica il Dockerfile manualmente.</p>') + '</li>' for u in updates)
+            empty = "Nessun aggiornamento proposto tra le dipendenze valutate; alcune verifiche sono incomplete." if renovation[0] == "partial" else "Nessun aggiornamento proposto per le dipendenze valutate."
+            updates_html = f'<ul>{items}</ul>' if items else f"<p>{empty}</p>"
         if renovation and renovation[3] and state and not state[3] and renovation[3] != state[0]:
             renovation_details += " Risultato riferito a un sorgente precedente."
-        renovate_html = f'<section><div><b>2 · Controlla dipendenze con Renovate</b><strong>{escape(renovation_state)}</strong></div><p>{escape(renovation_details)}</p>{updates_html}<form method="post" action="/renovate"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla con Renovate</button> <small>Analizza; non modifica file.</small></form></section>' if "build" in project else ""
+        renovate_html = f'<section><div><b>2 · Controlla dipendenze con Renovate</b><strong>{escape(renovation_state)}</strong></div><p style="white-space:pre-line">{escape(renovation_details)}</p>{updates_html}<form method="post" action="/renovate"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla con Renovate</button> <small>Analizza; non modifica file.</small></form></section>' if "build" in project else ""
         source_explanation = "Controlla il branch remoto senza scaricarlo. Git pull non è ancora disponibile: la build clona il branch in una copia temporanea." if is_remote else "Controlla i file locali senza modificarli."
         source_button = f'<form method="post" action="/source-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="name" value="{escape(name)}"><button>Controlla sorgente</button></form>'
         has_scannable = bool((candidate_ids.get(name) and latest_build and latest_build[0] == "ready" and candidate_ids[name][0] == latest_build[1]) or project.get("image"))

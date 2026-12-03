@@ -72,14 +72,23 @@ class ChecksTest(unittest.TestCase):
                 self.assertFalse(app.already_published("p", "ghcr.io/a/b:other", "sha256:one"))
 
     def test_parse_renovate_results_and_incomplete_output(self):
-        record = {"level": 20, "msg": "packageFiles with updates", "config": {"dockerfile": [{"deps": [{"depName": "alpine", "currentValue": "3.17", "updates": [{"newValue": "3.24", "updateType": "minor"}]}]}]}}
-        updates, partial = app.parse_renovate_output(json.dumps(record))
+        record = {"level": 20, "msg": "packageFiles with updates", "config": {"dockerfile": [{"deps": [{"depName": "alpine", "currentValue": "3.17", "replaceString": "alpine:3.17", "updates": [{"newValue": "3.24", "updateType": "minor"}]}, {"depName": "samba", "skipReason": "unspecified-version", "updates": []}]}]}}
+        updates, partial = app.parse_renovate_output(json.dumps(record), "# FROM alpine:3.17\nFROM alpine:3.17\n")
         self.assertEqual((updates[0]["current"], updates[0]["new"]), ("3.17", "3.24"))
-        self.assertFalse(partial)
+        self.assertIn("+FROM alpine:3.24", updates[0]["diff"])
+        self.assertTrue(any("samba" in message and "versione non specificata" in message for message in partial))
         updates, partial = app.parse_renovate_output(json.dumps({"level": 40, "msg": "warning"}) + "\n" + json.dumps(record))
         self.assertTrue(partial)
         with self.assertRaises(ValueError):
             app.parse_renovate_output('{"msg":"unrelated"}')
+
+    def test_renovate_diff_refuses_ambiguous_or_unrecognised_replacements(self):
+        dep = {"depName": "alpine", "currentValue": "3.17", "replaceString": "alpine:3.17"}
+        update = {"newValue": "3.24"}
+        self.assertEqual(app.renovate_diff("FROM alpine:3.17\nFROM alpine:3.17\n", "Dockerfile", dep, update), "")
+        self.assertEqual(app.renovate_diff("FROM alpine:3.17\n", "Dockerfile", dep, {"newValue": "3.24;bad"}), "")
+        self.assertEqual(app.renovate_diff("FROM alpine:3.17\n", "Dockerfile", dep, {"newValue": "3.24", "newDigest": "sha256:abc"}), "")
+        self.assertIn("+FROM alpine:3.24 AS builder", app.renovate_diff("FROM alpine:3.17 AS builder\n", "Dockerfile", dep, update))
 
     def test_renovate_scans_only_dockerfile_and_does_not_change_source(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
