@@ -8,3 +8,4 @@
 - Modalità manuale: presentare modifiche e risultati prima di applicare sorgenti, commit, push Git o pubblicare immagini. L'automazione deve essere esplicita e configurabile per progetto e operazione. Non sostituire né eliminare lavoro locale senza gestire conflitti.
 - Considerare il socket Docker, gli script e i Dockerfile come accessi privilegiati. Evitare di esporre credenziali; mantenere chiari i limiti dell'autenticazione HTTP.
 - Scrivere test significativi per modifiche a confronto, stato, sicurezza e workflow. Verificare che un errore non venga presentato come successo e non distrugga il riferimento precedente.
+- Tracciare ogni sviluppo completato con commit Git distinti e descrittivi in formato Conventional Commits; verificare il contenuto prima di ogni commit. Mantenere esclusi dati, configurazione attiva e credenziali, senza includere modifiche estranee.
