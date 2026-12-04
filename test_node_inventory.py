@@ -153,6 +153,13 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertNotIn('status-dot error', page)
             self.assertIn('non è stato possibile confermare un cambio nel FROM', page)
+            item['renovate'] = {"state": "updates", "updates": [{"dependency": "php", "current": "8.4-fpm", "new": "8.6-fpm", "diff": "--- Dockerfile\n+++ Dockerfile\n-FROM php:8.4-fpm\n+FROM php:8.6-fpm\n"}]}
+            item['base_digest'] = {"state": "unknown"}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            page = app.render_node(set())
+            self.assertNotIn('status-dot error', page)
+            self.assertIn('proposta non è confermata per questo servizio', page)
             item['base_digest'] = {"state": "changed"}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))

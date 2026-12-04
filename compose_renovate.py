@@ -36,7 +36,7 @@ def load_stack(items):
     cmd = ['docker', 'compose', '--project-directory', str(directory)]
     for path in files:
         cmd += ['-f', str(path)]
-    cmd += ['config', '--format', 'json', '--no-env-resolution']
+    cmd += ['config', '--format', 'json', '--no-interpolate']
     result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
     services = json.loads(result.stdout).get('services')
     if not isinstance(services, dict):

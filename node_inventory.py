@@ -166,7 +166,7 @@ def compose_sources(item):
         cmd = ["docker", "compose", "--project-directory", str(directory)]
         for path in files:
             cmd += ["-f", str(path)]
-        cmd += ["config", "--format", "json", "--no-env-resolution"]
+        cmd += ["config", "--format", "json", "--no-interpolate"]
         result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
         service = json.loads(result.stdout).get("services", {}).get(item["service"])
         if not isinstance(service, dict):

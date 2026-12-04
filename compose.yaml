@@ -1,12 +1,20 @@
 services:
   imageria:
-    build: .
+    image: ghcr.io/daelmaselli/imageria:latest
+    build:
+      context: .
+      platforms:
+        - linux/amd64
+        - linux/arm64
     restart: unless-stopped
     ports:
       - "8098:8080"
     environment:
       IMAGERIA_DATA: /data
-      IMAGERIA_STACKS_ROOT: /data/projects
+      IMAGERIA_STACKS_ROOT: /root/docker
     volumes:
       - ./data:/data
       - /var/run/docker.sock:/var/run/docker.sock
+      - /root/docker/example-stack:/root/docker/example-stack:ro
+      - /root/docker/daelmaselli:/root/docker/daelmaselli:ro
+      - /root/docker/imageria:/root/docker/imageria:ro

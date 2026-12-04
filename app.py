@@ -731,7 +731,10 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     if local and base.get("state") == "changed":
         actions.append("Una base usata dalla build è cambiata: valuta una nuova build locale e ricrea il servizio, poi ripeti la scansione. La risoluzione delle CVE non è ancora verificata.")
     if local and confirmed_from_updates(renovation):
-        actions.append("Renovate propone un aggiornamento del Dockerfile: esamina la proposta, poi valuta una build locale e una nuova scansione.")
+        if base.get("state") in ("ok", "changed"):
+            actions.append("Renovate propone un aggiornamento del Dockerfile: esamina la proposta, poi valuta una build locale e una nuova scansione.")
+        else:
+            missing.append("Il Dockerfile propone un nuovo FROM, ma Imageria non ha verificato che sia la base dell'immagine in esecuzione: la proposta non è confermata per questo servizio.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
         os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Il sistema operativo"
         actions.append(f"Trivy segnala {os_name} fuori supporto nell'immagine in esecuzione. Questo riguarda la distribuzione contenuta nell'immagine, non verifica il supporto del tag applicativo. Per rientrare nel supporto serve un'immagine con una versione supportata della distribuzione.")
@@ -768,6 +771,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Renovate ha completato solo parte dell'analisi del Dockerfile: consulta i dettagli del controllo.")
     if local and renovation.get("updates") and not confirmed_from_updates(renovation):
         missing.append("Renovate propone modifiche, ma non è stato possibile confermare un cambio nel FROM: verifica i dettagli.")
+    elif local and confirmed_from_updates(renovation) and base.get("state") not in ("ok", "changed"):
+        missing.append("Il Dockerfile propone un nuovo FROM, ma Imageria non ha verificato che sia la base dell'immagine in esecuzione: la proposta non è confermata per questo servizio.")
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
         if compose_tag.get("scope") == "running":
             paths = ', '.join(p for p in compose_files.split(',') if p)
@@ -850,7 +855,10 @@ def render_node(active):
         # and whether the essential checks have completed.
         third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote")
         origin_unknown = not local and not third_party
-        from_updates = confirmed_from_updates(renovation)
+        # A Renovate suggestion is actionable only if the running image can be
+        # tied to the mounted Dockerfile. Compose describes the current source,
+        # but does not prove that it produced the running image.
+        from_updates = confirmed_from_updates(renovation) if base.get("state") in ("ok", "changed") else []
         needs_update = ((base.get("state") == "changed" or bool(from_updates)) if local else
                         (registry_state == "changed" or bool(tag_updates)) if third_party else False)
         # An unknown lifecycle cannot be treated as supported. Vulnerability
