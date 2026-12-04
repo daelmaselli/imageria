@@ -695,7 +695,9 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return
         if urlparse(self.path).path == "/api/v1/stacks":
-            body = json.dumps(api.list_stacks(db), ensure_ascii=False).encode("utf-8")
+            with ACTIVE_LOCK:
+                active = ("__node__", "inventory") in ACTIVE
+            body = json.dumps(api.list_stacks(db, active), ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

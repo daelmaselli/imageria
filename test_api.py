@@ -269,6 +269,20 @@ class InventoryApiTest(unittest.TestCase):
             self.assertIs(site["lifecycle"]["end_of_support"], False)
             self.assertIsNone(site["repair"])
 
+    def test_inventory_status_uses_current_evidence_and_recognizes_interrupted_checks(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "registry": {"state": "changed", "version": 2}, "scan": {"state": "error"}}
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))
+            service = api.list_stacks(app.db)["stacks"][0]["services"][0]
+            self.assertEqual(service["status"], "update_available")
+            item["registry"] = {"state": "running"}
+            item["source"] = {"kind": "remote"}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id='one'", (json.dumps(item),))
+            self.assertEqual(api.list_stacks(app.db, active=True)["stacks"][0]["services"][0]["status"], "running")
+            self.assertEqual(api.list_stacks(app.db)["stacks"][0]["services"][0]["status"], "incomplete")
+
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "abc", "project": "site", "service": "web", "name": "site-web-1", "reference": "nginx:stable", "image_id": "sha256:123", "compose_files": "/private/compose.yaml", "scan": {"state": "complete", "eosl": False, "counts": {"CRITICAL": 1}}}
