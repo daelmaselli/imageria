@@ -34,6 +34,7 @@ import core_renovate
 import core_publication
 import core_build
 import core_trials
+import core_workers
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -164,81 +165,20 @@ def build_candidate(project, release_lock=True):
 
 
 def check_all(force=False, already_locked=False, release_lock=True):
-    if not already_locked and not CHECK_LOCK.acquire(blocking=False):
-        if force:
-            log.info("Controllo manuale ignorato: un controllo è già in corso")
-        return
-    try:
-        if force:
-            log.info("Controllo manuale richiesto")
-        with LOCK:
-            projects = validate(read_config())["projects"]
-        checked = 0
-        for project in projects:
-            with db() as con:
-                row = con.execute("SELECT checked FROM checks WHERE name=?", (project["name"],)).fetchone()
-            if force or not row or time.time() - row[0] >= project.get("interval_minutes", 60) * 60:
-                set_active(project["name"], "source", True)
-                try:
-                    run_check(project)
-                finally:
-                    set_active(project["name"], "source", False)
-                checked += 1
-            if project.get("image"):
-                with db() as con:
-                    scan = con.execute("SELECT checked, image FROM image_checks WHERE name=?", (project["name"],)).fetchone()
-                if force or not scan or scan[1] != project["image"] or time.time() - scan[0] >= project.get("interval_minutes", 60) * 60:
-                    set_active(project["name"], "image", True)
-                    try:
-                        run_image_check(project)
-                    finally:
-                        set_active(project["name"], "image", False)
-        if checked or force:
-            log.info("Controllo completato: %d progetti verificati", checked)
-    except Exception:
-        log.exception("Impossibile completare il controllo")
-    finally:
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_workers.check_all(force, already_locked, release_lock, check_lock=CHECK_LOCK,
+        config_lock=LOCK, validate=validate, read_config=read_config, db=db, active=set_active,
+        run_check=run_check, run_image_check=run_image_check, log=log)
 
 
 def run_single_check(project, kind, release_lock=True):
-    name = project["name"]
-    set_active(name, kind, True)
-    try:
-        if kind == "source":
-            run_check(project)
-        elif kind == "image":
-            with db() as con:
-                candidate = con.execute("SELECT image, image_id FROM candidate_ids WHERE name=?", (name,)).fetchone()
-                build = con.execute("SELECT state, image FROM builds WHERE name=?", (name,)).fetchone()
-            if candidate and build and build[0] == "ready" and candidate[0] == build[1]:
-                if run_image_check({"name": name, "image": candidate[0]}, source="docker", scan_ref=candidate[1]):
-                    remember_success(name)
-            elif project.get("image"):
-                run_image_check({"name": name, "image": project["image"]}, source="remote")
-            else:
-                log.warning("%s: nessuna immagine disponibile per Trivy", name)
-    except Exception:
-        log.exception("%s: controllo %s fallito", name, kind)
-    finally:
-        set_active(name, kind, False)
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_workers.run_single_check(project, kind, release_lock, db=db, active=set_active,
+        run_check=run_check, run_image_check=run_image_check, remember_success=remember_success,
+        check_lock=CHECK_LOCK, log=log)
 
 
 def run_node_check(stack=None, release_lock=True):
-    set_active("__node__", "inventory", True)
-    log.info("Nodo locale: rilevamento stack Compose e controllo immagini avviati")
-    try:
-        node_inventory.perform(db, scan_image, stack=stack, renovate=renovate_dockerfile)
-        log.info("Nodo locale: controllo completato")
-    except Exception:
-        log.exception("Nodo locale: controllo interrotto")
-    finally:
-        set_active("__node__", "inventory", False)
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_workers.run_node_check(stack, release_lock, active=set_active, db=db,
+        scan_image=scan_image, renovate_dockerfile=renovate_dockerfile, check_lock=CHECK_LOCK, log=log)
 
 
 def start_project_operation(name, kind):

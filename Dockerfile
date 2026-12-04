@@ -7,5 +7,5 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY openapi.json dashboard_actions.js ./
-COPY app.py api.py dashboard.py dashboard_node.py dashboard_publication.py core_operations.py core_configuration.py core_storage.py core_views.py core_analysis.py core_sources.py core_scanning.py core_credentials.py core_renovate.py core_node_status.py core_publication.py core_build.py core_trials.py node_inventory.py base_inspection.py compose_renovate.py ./
+COPY app.py api.py dashboard.py dashboard_node.py dashboard_publication.py core_operations.py core_configuration.py core_storage.py core_views.py core_analysis.py core_sources.py core_scanning.py core_credentials.py core_renovate.py core_node_status.py core_publication.py core_build.py core_trials.py core_workers.py node_inventory.py base_inspection.py compose_renovate.py ./
 CMD ["python", "-u", "app.py"]
