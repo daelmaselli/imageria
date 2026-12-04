@@ -1,4 +1,5 @@
 import json
+import io
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,22 @@ import core_operations
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_publication_api_requires_explicit_visibility_confirmation(self):
+        body = json.dumps({"ticket": "example", "visibility_confirmed": False}).encode()
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/publications"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        handler.rfile = io.BytesIO(body)
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        with mock.patch.object(app, "confirm_publication") as confirm:
+            handler.do_POST()
+        confirm.assert_not_called()
+        handler.send_response.assert_called_once_with(400)
+
     def test_project_operations_validate_requirements_before_start(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             lock = threading.Lock()

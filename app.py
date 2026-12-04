@@ -1374,7 +1374,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations"):
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= 16384:
@@ -1386,15 +1386,25 @@ class Handler(BaseHTTPRequestHandler):
                     if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
                         raise ValueError("invalid_request")
                     core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
-                else:
+                elif self.path == "/api/v1/project-operations":
                     if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
                         raise ValueError("invalid_request")
                     start_project_operation(data["project"], data["operation"])
-                status, result = 202, {"state": "started"}
+                elif self.path == "/api/v1/publication-previews":
+                    if set(data) != {"project"} or not isinstance(data["project"], str) or not data["project"]:
+                        raise ValueError("invalid_request")
+                    ticket, project, candidate = prepare_publication(data["project"])
+                    status, result = 200, {"ticket": ticket, "project": project["name"], "destination": project["publish"]["image"], "candidate": candidate, "expires_in": 600}
+                else:
+                    if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
+                        raise ValueError("invalid_request")
+                    confirm_publication(data["ticket"], True)
+                if self.path != "/api/v1/publication-previews":
+                    status, result = 202, {"state": "started"}
             except core_operations.OperationError as exc:
                 status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
-            except (ValueError, UnicodeError):
-                status, result = 400, {"error": {"code": "invalid_request"}}
+            except (ValueError, UnicodeError) as exc:
+                status, result = 400, {"error": {"code": "invalid_request" if str(exc) == "invalid_request" or isinstance(exc, UnicodeError) else "operation_not_available"}}
             except (OSError, yaml.YAMLError):
                 status, result = 503, {"error": {"code": "configuration_unavailable"}}
             body = json.dumps(result).encode("utf-8")
