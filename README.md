@@ -20,7 +20,7 @@ Imageria è un coordinatore self-hosted per la manutenzione delle immagini conta
 | Funzione | Stato |
 | --- | --- |
 | Docker Compose, dashboard HTTP e autenticazione Basic | Disponibili; solo un'istanza |
-| API HTTP | Prima API di sola lettura sperimentale per l'inventario locale; la dashboard usa ancora il codice integrato |
+| API HTTP | API sperimentale per inventario, configurazione, credenziali e avvio delle operazioni; la dashboard usa ancora il codice integrato |
 | YAML modificabile da web o disco, con controllo conflitti | Disponibile come editor testuale; un file non valido sospende i controlli |
 | Controllo variazioni directory locale e branch Git HTTPS pubblico | Disponibile; il branch è confrontato con il commit della candidata riuscita; per le directory resta la baseline iniziale |
 | Scansione Trivy immagine pubblica o candidata locale | Disponibile; risultati nell'archivio locale |

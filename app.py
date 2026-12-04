@@ -48,51 +48,7 @@ def db():
 
 
 def validate(raw):
-    doc = yaml.safe_load(raw)
-    if not isinstance(doc, dict) or not isinstance(doc.get("projects"), list):
-        raise ValueError("La configurazione deve contenere una lista projects.")
-    names = set()
-    for p in doc["projects"]:
-        if not isinstance(p, dict) or not isinstance(p.get("name"), str) or not NAME.fullmatch(p["name"]):
-            raise ValueError("Ogni progetto deve avere un nome alfanumerico valido.")
-        if p["name"] in names:
-            raise ValueError("I nomi dei progetti devono essere unici.")
-        names.add(p["name"])
-        src = p.get("source")
-        if not isinstance(src, dict) or src.get("type") not in ("directory", "git_remote"):
-            raise ValueError(f'{p["name"]}: source.type deve essere directory o git_remote.')
-        interval = p.get("interval_minutes", 60)
-        if type(interval) is not int or not 1 <= interval <= 10080:
-            raise ValueError(f'{p["name"]}: interval_minutes deve essere tra 1 e 10080.')
-        image = p.get("image")
-        if image is not None and (not isinstance(image, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}", image)):
-            raise ValueError(f'{p["name"]}: riferimento immagine non valido.')
-        build = p.get("build")
-        if build is not None:
-            if not isinstance(build, dict):
-                raise ValueError(f'{p["name"]}: build deve essere una mappa.')
-            for key, default in (("context", "."), ("dockerfile", "Dockerfile")):
-                path = build.get(key, default)
-                if not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts:
-                    raise ValueError(f'{p["name"]}: build.{key} deve essere un percorso relativo senza ..')
-        publication = p.get("publish")
-        if publication is not None:
-            if not isinstance(publication, dict) or not re.fullmatch(r"ghcr\.io/[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", str(publication.get("image", ""))):
-                raise ValueError(f'{p["name"]}: publish.image deve essere un riferimento GHCR con tag esplicito.')
-            if not isinstance(publication.get("credential"), str) or not NAME.fullmatch(publication["credential"]):
-                raise ValueError(f'{p["name"]}: publish.credential deve essere un nome valido.')
-        if src["type"] == "directory":
-            path = src.get("path")
-            if not isinstance(path, str) or not path or not (PROJECTS / path).resolve().is_relative_to(PROJECTS.resolve()):
-                raise ValueError(f'{p["name"]}: percorso sorgente non valido.')
-        else:
-            url, branch = src.get("url"), src.get("branch", "main")
-            if not isinstance(url, str) or not re.fullmatch(r"https://[^\s/@:]+(?::[0-9]+)?/[^\s?#]+", url) or "@" in url:
-                raise ValueError(f'{p["name"]}: URL Git HTTPS non valido; non includere credenziali.')
-            if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch) or ".." in branch or branch.endswith("/"):
-                raise ValueError(f'{p["name"]}: branch non valido.')
-    return doc
-
+    return core_configuration.validate(raw, PROJECTS)
 
 def read_config():
     return CONFIG.read_text(encoding="utf-8")
