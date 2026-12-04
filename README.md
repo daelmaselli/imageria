@@ -54,7 +54,7 @@ L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo invent
 
 `POST /api/v1/credentials` salva una credenziale GHCR tramite i campi JSON `name`, `username` e `token`. La risposta non restituisce il token. Come per la dashboard, usare HTTPS o un tunnel protetto quando si inviano credenziali.
 
-`GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione. Un controllo senza risultati è `null`, non un esito positivo.
+`GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione, inclusi confronto delle scansioni, proposta di correzione, ultima candidata riuscita e ciclo di vita del sistema. Un controllo senza risultati è `null`, non un esito positivo.
 
 `GET /api/v1/status` indica se è in corso un controllo o un’altra operazione.
 

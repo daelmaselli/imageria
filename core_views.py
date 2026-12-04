@@ -32,6 +32,13 @@ def project_results(db):
         "build": ("SELECT name, state, image, commit_id, details, updated FROM builds", ("state", "image", "source_revision", "details", "updated_at")),
         "renovate": ("SELECT name, state, updates, details, revision, checked FROM renovate_checks", ("state", "updates", "details", "revision", "checked_at")),
         "publication": ("SELECT name, image, image_id, state, details, updated FROM publications", ("image", "image_id", "state", "details", "updated_at")),
+        "comparison": ("SELECT name, baseline_image, baseline_findings, candidate_image, candidate_findings, proposal, reason, updated FROM trials", ("baseline_image", "baseline_findings", "candidate_image", "candidate_findings", "proposal", "reason", "updated_at")),
+        "repair": ("SELECT name, reference_image, reference_id, distro, packages, command, image, state, findings, details, updated FROM repair_trials", ("reference_image", "reference_id", "distribution", "packages", "command", "image", "state", "findings", "details", "updated_at")),
+        "last_success": ("SELECT name, snapshot FROM last_success", ("snapshot",)),
+        "candidate": ("SELECT name, image, image_id, source_revision FROM candidate_ids", ("image", "image_id", "source_revision")),
+        "candidate_spec": ("SELECT name, image_id, spec_hash FROM candidate_specs", ("image_id", "spec_hash")),
+        "scan_metadata": ("SELECT name, image, family, release FROM scan_metadata", ("image", "family", "release")),
+        "lifecycle": ("SELECT name, image, eosl FROM scan_lifecycle", ("image", "end_of_support")),
     }
     records = {}
     with db() as con:
@@ -39,11 +46,13 @@ def project_results(db):
             records[kind] = {}
             for row in con.execute(query):
                 result = dict(zip(fields, row[1:]))
-                for field in ("counts", "findings", "updates"):
+                for field in ("counts", "findings", "updates", "baseline_findings", "candidate_findings", "packages", "snapshot"):
                     if field in result and result[field] is not None:
                         try:
                             result[field] = json.loads(result[field])
                         except (TypeError, ValueError):
                             result[field] = None
+                if kind == "lifecycle" and result["end_of_support"] is not None:
+                    result["end_of_support"] = bool(result["end_of_support"])
                 records[kind][row[0]] = result
     return records

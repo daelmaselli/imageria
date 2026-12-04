@@ -144,6 +144,19 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(site["build"]["source_revision"], "rev")
             self.assertNotIn("/private/source", json.dumps(result))
 
+    def test_projects_expose_comparison_and_prior_candidate_without_inventing_success(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            with app.db() as con:
+                con.execute("INSERT INTO trials VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            ("site", "old", json.dumps([{"id": "CVE-1"}]), "new", "[]", None, "no repair", 10))
+                con.execute("INSERT INTO last_success VALUES (?, ?)", ("site", json.dumps({"build": ["ready", "old"]})))
+                con.execute("INSERT INTO scan_lifecycle VALUES (?, ?, ?)", ("site", "new", 0))
+            site = api.list_projects([{"name": "site"}], app.db)["projects"][0]
+            self.assertEqual(site["comparison"]["baseline_findings"][0]["id"], "CVE-1")
+            self.assertEqual(site["last_success"]["snapshot"]["build"][1], "old")
+            self.assertIs(site["lifecycle"]["end_of_support"], False)
+            self.assertIsNone(site["repair"])
+
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "abc", "project": "site", "service": "web", "name": "site-web-1", "reference": "nginx:stable", "image_id": "sha256:123", "compose_files": "/private/compose.yaml", "scan": {"state": "complete", "eosl": False, "counts": {"CRITICAL": 1}}}
