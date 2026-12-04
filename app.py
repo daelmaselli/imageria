@@ -237,7 +237,7 @@ def render(message="", watch_check=False):
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raw = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else ""
         projects, config_error = [], str(exc)
-    (states, scans, builds, trials, repairs, snapshots, publications, candidate_specs, candidate_ids, lifecycles, renovations) = core_views.dashboard_results(db)
+    (states, scans, builds, trials, repairs, snapshots, publications, candidate_specs, candidate_ids, lifecycles, renovations) = dashboard.project_results_view(api.list_projects(projects, db))
     with ACTIVE_LOCK:
         active = set(ACTIVE)
     view = (raw, projects, config_error, states, scans, builds, trials, repairs,

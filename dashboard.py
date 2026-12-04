@@ -8,6 +8,38 @@ def escape(value):
     return html.escape(str(value), quote=True)
 
 
+def project_results_view(response):
+    """Adapt the public project result models to the existing HTML renderer."""
+    keys = ("source_check", "image_check", "build", "comparison", "repair",
+            "last_success", "publication", "candidate_spec", "candidate", "lifecycle", "renovate")
+    fields = {
+        "source_check": ("fingerprint", "previous", "checked_at", "error"),
+        "image_check": ("image", "checked_at", "counts", "findings", "error"),
+        "build": ("state", "image", "source_revision", "details", "updated_at"),
+        "comparison": ("baseline_image", "baseline_findings", "candidate_image", "candidate_findings", "proposal", "reason"),
+        "repair": ("reference_image", "reference_id", "distribution", "packages", "command", "image", "state", "findings", "details"),
+        "publication": ("image", "image_id", "state", "details", "updated_at"),
+        "candidate_spec": ("image_id", "spec_hash"),
+        "candidate": ("image", "image_id"),
+        "lifecycle": ("image", "end_of_support"),
+        "renovate": ("state", "updates", "details", "revision"),
+    }
+    encoded = {"counts", "findings", "baseline_findings", "candidate_findings", "packages", "updates"}
+    records = {key: {} for key in keys}
+    for project in response["projects"]:
+        name = project["name"]
+        for key in keys:
+            record = project.get(key)
+            if record is None:
+                continue
+            if key == "last_success":
+                records[key][name] = record["snapshot"]
+            else:
+                records[key][name] = tuple(json.dumps(record[field]) if field in encoded and record[field] is not None else record[field]
+                                           for field in fields[key])
+    return tuple(records[key] for key in keys)
+
+
 def render(view, message="", watch_check=False):
     (raw, projects, config_error, states, scans, builds, trials, repairs,
      snapshots, publications, candidate_specs, candidate_ids, lifecycles,
