@@ -108,7 +108,7 @@ class ComposeRenovateTest(unittest.TestCase):
             self.assertEqual(results['id']['state'], 'complete')
             self.assertEqual(results['id']['warnings'], [])
             self.assertEqual(results['replica']['state'], 'partial')
-            self.assertIn('non coincide', results['replica']['warnings'][0])
+            self.assertIn('does not match', results['replica']['warnings'][0])
             runner.assert_called_once_with(['alpine:3.17'])
 
     def test_running_reference_proposal_never_claims_compose_was_read(self):
@@ -133,7 +133,7 @@ class ComposeRenovateTest(unittest.TestCase):
         self.assertIn('nginx:1.27-alpine → nginx:1.31-alpine', page)
         self.assertIn('alpine 3.24.4, supportato secondo Trivy', page)
         self.assertIn('non verifica la compatibilità', page)
-        self.assertIn('file Compose e il riferimento configurato non sono stati verificati', cr.check_running_image('nginx:1.27-alpine', lambda _: {'nginx:1.27-alpine': {'state': 'complete'}})['detail'])
+        self.assertIn('Compose file and configured reference were not verified', cr.check_running_image('nginx:1.27-alpine', lambda _: {'nginx:1.27-alpine': {'state': 'complete'}})['detail'])
         self.assertIn('/root/docker/test/compose.yaml', page)
         self.assertNotIn('propone un tag diverso nel Compose', page)
 

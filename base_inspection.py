@@ -23,7 +23,7 @@ def docker_api(path):
         response = connection.getresponse()
         body = response.read(4 * 1024 * 1024 + 1)
         if response.status != 200 or len(body) > 4 * 1024 * 1024:
-            raise ValueError('Docker API o attestazioni non disponibili')
+            raise ValueError('Docker API or attestations unavailable')
         return json.loads(body)
     finally:
         connection.close()
@@ -63,17 +63,17 @@ def provenance(item):
     """
     container = docker_api('/containers/' + quote(item['id'], safe='') + '/json')
     if container.get('Image') != item['image_id']:
-        raise ValueError('Il container è cambiato durante il controllo')
+        raise ValueError('Container changed during the check')
     running = (container.get('ImageManifestDescriptor') or {}).get('digest', '')
     if not node.DIGEST.fullmatch(running):
-        raise ValueError('Manifest in esecuzione non disponibile')
+        raise ValueError('Running manifest unavailable')
     platform = {'os': item['os'], 'architecture': item['arch']}
     if item.get('variant'):
         platform['variant'] = item['variant']
     query = urlencode({'statement': 'true', 'platform': json.dumps(platform, separators=(',', ':'))})
     statements = docker_api('/images/' + quote(item['image_id'], safe='') + '/attestations?' + query)
     if not isinstance(statements, list):
-        raise ValueError('Attestazioni non riconosciute')
+        raise ValueError('Unrecognized attestations')
     found = []
     incomplete = False
     for entry in statements:
@@ -125,7 +125,7 @@ def provenance(item):
             except (TypeError, ValueError, KeyError):
                 incomplete = True
     if not found:
-        raise ValueError('Nessuna base immagine riconosciuta nella provenienza')
+        raise ValueError('No image base recognized in provenance')
     return found, incomplete
 
 
@@ -134,19 +134,19 @@ def parse_image_material(uri, digest, default_platform):
     # pkg:docker/name@version?platform=linux/amd64
     path = unquote(parsed.path)
     if not path.startswith('docker/') or '@' not in path:
-        raise ValueError('Riferimento immagine non riconosciuto')
+        raise ValueError('Unrecognized image reference')
     name, version = path[len('docker/'):].rsplit('@', 1)
     reference = name + ('@' if version.startswith('sha256:') else ':') + version
     if not node.REFERENCE.fullmatch(reference) or not isinstance(digest, dict) or not node.DIGEST.fullmatch('sha256:' + str(digest.get('sha256', ''))):
-        raise ValueError('Riferimento o digest non riconosciuto')
+        raise ValueError('Unrecognized reference or digest')
     qualifiers = parse_qs(parsed.query)
     if any(key not in ('platform',) for key in qualifiers) or any(len(values) != 1 for values in qualifiers.values()):
-        raise ValueError('Qualificatori immagine non riconosciuti')
+        raise ValueError('Unrecognized image qualifiers')
     platform = dict(default_platform)
     if qualifiers.get('platform'):
         parts = qualifiers['platform'][0].split('/')
         if len(parts) not in (2, 3) or not all(re.fullmatch(r'[A-Za-z0-9._-]+', part) for part in parts):
-            raise ValueError('Piattaforma non riconosciuta')
+            raise ValueError('Unrecognized platform')
         platform = {'os': parts[0], 'architecture': parts[1]}
         if len(parts) == 3:
             platform['variant'] = parts[2]
@@ -168,7 +168,7 @@ def compare_material(material):
             old_raw, old = node.inspect_remote(repo + '@' + recorded)
             old_top, old_selected, _ = node.platform_manifest(repo, old_raw, old, item)
             if old_top != recorded:
-                raise ValueError('Digest precedente non corrispondente')
+                raise ValueError('Previous digest mismatch')
             status = 'ok' if old_selected == selected else 'changed'
         return {**material, 'state': status, 'current_manifest': top, 'pinned': '@sha256:' in ref}
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
@@ -219,13 +219,13 @@ def inspect_local_base(item):
         else:
             state = 'ok'
         return {'state': state, 'method': 'provenance', 'materials': compared, 'incomplete': incomplete,
-                'detail': 'Dipendenze immagine registrate nella provenienza associata al manifest in esecuzione. La firma non è verificata; potrebbero includere altri stadi oltre alla base finale.'}
+                'detail': 'Image dependencies are recorded in the provenance associated with the running manifest. The signature is unverified; they may include stages other than the final base.'}
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, subprocess.SubprocessError, http.client.HTTPException):
         try:
             candidates = probable_layers(item)
         except (OSError, ValueError, TypeError, IndexError, json.JSONDecodeError, subprocess.SubprocessError):
-            return {'state': 'unknown', 'method': 'unavailable', 'detail': 'Provenienza e confronto degli strati non disponibili.'}
+            return {'state': 'unknown', 'method': 'unavailable', 'detail': 'Provenance and layer comparison unavailable.'}
         if candidates:
             return {'state': 'probable', 'method': 'layers', 'candidates': candidates,
-                    'detail': 'Base probabile: strati iniziali coincidenti con immagini locali. Il tag originale e la versione del registry non sono verificati.'}
-        return {'state': 'unknown', 'method': 'layers', 'detail': 'Base non identificabile: nessuna provenienza leggibile o immagine locale compatibile.'}
+                    'detail': 'Likely base: initial layers match local images. The original tag and registry version are not verified.'}
+        return {'state': 'unknown', 'method': 'layers', 'detail': 'Base cannot be identified: no readable provenance or compatible local image.'}

@@ -70,7 +70,7 @@ class BaseInspectionTest(unittest.TestCase):
             result = base.inspect_local_base(self.item())
         self.assertEqual(result['state'], 'probable')
         self.assertEqual(result['candidates'], [candidate])
-        self.assertIn('non sono verificati', result['detail'])
+        self.assertIn('are not verified', result['detail'])
         with mock.patch.object(base, 'provenance', side_effect=ValueError()), mock.patch.object(base, 'probable_layers', return_value=[]):
             self.assertEqual(base.inspect_local_base(self.item())['state'], 'unknown')
 
