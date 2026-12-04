@@ -248,65 +248,65 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
-                    raise ValueError("Richiesta non valida.")
+                    raise ValueError("Invalid request.")
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
                 if not hmac.compare_digest(fields.get("csrf", [""])[0], self.context.csrf_token()):
-                    raise ValueError("Sessione scaduta: ricarica la pagina.")
+                    raise ValueError("Session expired: reload the page.")
                 if self.path == "/node-check":
                     try:
                         stack = fields.get("stack", [""])[0] or None
                         core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, stack)
                     except core_operations.OperationError as exc:
-                        raise ValueError({"operation_in_progress": "Un'operazione è già in corso.", "stack_not_found": "Stack non presente nell'inventario; esegui il rilevamento generale."}[exc.code]) from exc
-                    self.page("Controllo stack avviato: nessun container sarà aggiornato o riavviato.", watch_check=True)
+                        raise ValueError({"operation_in_progress": "An operation is already in progress.", "stack_not_found": "Stack is not in the inventory; run a full inventory."}[exc.code]) from exc
+                    self.page("Stack check started: no container will be updated or restarted.", watch_check=True)
                     return
                 if self.path in ("/source-check", "/trivy-check", "/renovate"):
                     kind = {"/source-check": "source", "/trivy-check": "image", "/renovate": "renovate"}[self.path]
                     try:
                         self.context.start_project_operation(fields["name"][0], kind)
                     except core_operations.OperationError as exc:
-                        raise ValueError({"project_not_found": "Progetto o configurazione build non trovati.", "image_not_available": "Nessuna immagine disponibile per Trivy.", "operation_in_progress": "Un'operazione è già in corso."}.get(exc.code, "Operazione non valida.")) from exc
-                    self.page("Controllo avviato; nessun file sarà modificato e nessuna immagine pubblicata.", watch_check=True)
+                        raise ValueError({"project_not_found": "Project or build configuration not found.", "image_not_available": "No image available for Trivy.", "operation_in_progress": "An operation is already in progress."}.get(exc.code, "Invalid operation.")) from exc
+                    self.page("Check started; no files will be modified or images published.", watch_check=True)
                     return
                 if self.path == "/credentials":
                     self.context.save_credential(fields["credential"][0], fields["username"][0], fields["token"][0])
-                    self.page("Credenziale salvata sul server.")
+                    self.page("Credential saved on the server.")
                     return
                 if self.path == "/publish-preview":
                     ticket, project, candidate = self.context.prepare_publication(fields["name"][0])
                     self.confirmation(ticket, project, candidate)
                     return
                 self.context.confirm_publication(fields["ticket"][0], fields.get("visibility_confirmed") == ["yes"])
-                self.page("Pubblicazione avviata dopo la tua conferma.", watch_check=True)
+                self.page("Publication started after your confirmation.", watch_check=True)
                 return
             except (ValueError, KeyError, UnicodeError, OSError, subprocess.SubprocessError, yaml.YAMLError) as exc:
-                self.page(f"Operazione non avviata: {exc}", 400)
+                self.page(f"Operation not started: {exc}", 400)
                 return
         if self.path == "/check":
             try:
                 core_operations.start_all_project_checks(self.context.db, self.context.CHECK_LOCK, self.context.check_all)
-                message = "Controllo in corso: la pagina si aggiornerà al termine."
+                message = "Check in progress: the page will refresh when it finishes."
             except core_operations.OperationError:
-                message = "Un controllo è già in corso: la pagina si aggiornerà al termine."
+                message = "A check is already in progress: the page will refresh when it finishes."
             self.page(message, watch_check=True)
             return
         if self.path == "/build":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 2048:
-                    raise ValueError("Richiesta non valida.")
+                    raise ValueError("Invalid request.")
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"))
                 name = fields["name"][0]
                 try:
                     self.context.start_project_operation(name, "build")
                 except core_operations.OperationError as exc:
                     if exc.code == "operation_in_progress":
-                        self.page("Un'operazione è già in corso.", watch_check=True)
+                        self.page("An operation is already in progress.", watch_check=True)
                         return
-                    raise ValueError("Progetto o configurazione build non trovati.") from exc
-                self.page("Build e scansione avviate; nessuna immagine sarà pubblicata.", watch_check=True)
+                    raise ValueError("Project or build configuration not found.") from exc
+                self.page("Build and scan started; no image will be published.", watch_check=True)
             except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
-                self.page(f"Build non avviata: {exc}", 400)
+                self.page(f"Build not started: {exc}", 400)
             return
         if self.path != "/config":
             self.send_error(404)
@@ -314,15 +314,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 262144:
-                raise ValueError("Dimensione configurazione non valida.")
+                raise ValueError("Invalid configuration size.")
             data = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
             raw, revision = data["config"][0], data["revision"][0]
             try:
                 core_configuration.save_locked(raw, revision, self.context.validate, self.context.LOCK, self.context.read_config, self.context.CONFIG)
             except core_configuration.ConfigurationConflict:
-                self.page("Il file è cambiato: ricarica la pagina prima di salvare.", 409)
+                self.page("The file changed: reload the page before saving.", 409)
                 return
-            self.page("Configurazione salvata.")
+            self.page("Configuration saved.")
         except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
-            self.page(f"Configurazione non salvata: {exc}", 400)
+            self.page(f"Configuration not saved: {exc}", 400)
 

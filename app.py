@@ -221,7 +221,7 @@ def scheduler():
         try:
             check_all()
         except Exception as exc:
-            log.exception("Errore nello scheduler: %s", exc)
+            log.exception("Scheduler error: %s", exc)
         time.sleep(30)
 
 
@@ -260,7 +260,7 @@ if __name__ == "__main__":
             fd = os.open(PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as password_file:
                 password_file.write(secrets.token_urlsafe(24) + "\n")
-            log.info("Password dashboard creata in %s", PASSWORD_FILE)
+            log.info("Dashboard password created in %s", PASSWORD_FILE)
         except FileExistsError:
             pass
     if not CONFIG.exists():
