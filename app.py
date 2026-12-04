@@ -730,11 +730,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         actions.append("È disponibile una nuova immagine per questo tag: fai pull e ricrea il servizio, poi ripeti il controllo. Non è ancora noto se risolverà le CVE.")
     if local and base.get("state") == "changed":
         actions.append("Una base usata dalla build è cambiata: valuta una nuova build locale e ricrea il servizio, poi ripeti la scansione. La risoluzione delle CVE non è ancora verificata.")
-    if local and confirmed_from_updates(renovation):
-        if base.get("state") in ("ok", "changed"):
-            actions.append("Renovate propone un aggiornamento del Dockerfile: esamina la proposta, poi valuta una build locale e una nuova scansione.")
-        else:
-            missing.append("Il Dockerfile propone un nuovo FROM, ma Imageria non ha verificato che sia la base dell'immagine in esecuzione: la proposta non è confermata per questo servizio.")
+    if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
+        actions.append("Renovate propone un nuovo tag per una base già cambiata nel registry: esamina la proposta, poi valuta una build locale e una nuova scansione.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
         os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Il sistema operativo"
         actions.append(f"Trivy segnala {os_name} fuori supporto nell'immagine in esecuzione. Questo riguarda la distribuzione contenuta nell'immagine, non verifica il supporto del tag applicativo. Per rientrare nel supporto serve un'immagine con una versione supportata della distribuzione.")
@@ -771,8 +768,6 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Renovate ha completato solo parte dell'analisi del Dockerfile: consulta i dettagli del controllo.")
     if local and renovation.get("updates") and not confirmed_from_updates(renovation):
         missing.append("Renovate propone modifiche, ma non è stato possibile confermare un cambio nel FROM: verifica i dettagli.")
-    elif local and confirmed_from_updates(renovation) and base.get("state") not in ("ok", "changed"):
-        missing.append("Il Dockerfile propone un nuovo FROM, ma Imageria non ha verificato che sia la base dell'immagine in esecuzione: la proposta non è confermata per questo servizio.")
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
         if compose_tag.get("scope") == "running":
             paths = ', '.join(p for p in compose_files.split(',') if p)
@@ -853,19 +848,26 @@ def render_node(active):
         tag_updates = compose_tag.get("updates") or []
         # CVE findings are informational; color reflects updates, lifecycle,
         # and whether the essential checks have completed.
-        third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote")
+        # A confirmed digest comparison is sufficient evidence to report a
+        # pull, even when Docker cannot classify the image's build origin.
+        digest_change = registry_state == "changed"
+        pull_confirmed = digest_change and not stale_registry
+        third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
         origin_unknown = not local and not third_party
         # A Renovate suggestion is actionable only if the running image can be
         # tied to the mounted Dockerfile. Compose describes the current source,
         # but does not prove that it produced the running image.
         from_updates = confirmed_from_updates(renovation) if base.get("state") in ("ok", "changed") else []
-        needs_update = ((base.get("state") == "changed" or bool(from_updates)) if local else
-                        (registry_state == "changed" or bool(tag_updates)) if third_party else False)
+        display_from_updates = confirmed_from_updates(renovation)
+        # A newer tag is a reviewable suggestion, not proof the current base
+        # is unsupported or that an update is required.
+        needs_update = ((base.get("state") == "changed") if local else
+                        (pull_confirmed or bool(tag_updates)) if third_party else False)
         # An unknown lifecycle cannot be treated as supported. Vulnerability
         # counts do not influence this decision for either type of image.
         lifecycle_checked = scan_state == "complete" and scan.get("eosl") is not None
         core_complete = (lifecycle_checked and base.get("state") == "ok" if local else
-                         lifecycle_checked and registry_state == "ok" if third_party else False)
+                         lifecycle_checked and (third_party or registry_state == "ok"))
         # Runtime builds are not yet compared to the current source tree.
         extra_incomplete = True if local else tag_state not in ("complete", "updates")
         if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
@@ -881,12 +883,12 @@ def render_node(active):
             row_style, overall = "pending", "Controlli essenziali incompleti"
         else:
             row_style, overall = "ok", "Regolare"
-        if third_party and registry_state == "changed":
+        if third_party and pull_confirmed:
             row_next = "Disponibile un pull: apri per i dettagli"
         elif local and base.get("state") == "changed":
             row_next = "Base aggiornata: valuta una build locale"
-        elif local and from_updates:
-            row_next = "Modifica Dockerfile proposta: apri per valutarla"
+        elif local and display_from_updates:
+            row_next = "Tag base più recente proposto: apri per valutarlo"
         elif third_party and tag_updates:
             os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Sistema operativo"
             row_next = f"{os_name} fuori supporto · tag proposto" if scan_state == "complete" and scan.get("eosl") else "Nuovo tag proposto: apri per valutarlo"

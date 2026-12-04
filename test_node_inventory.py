@@ -106,7 +106,8 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('Aggiornamento disponibile', page)
+            self.assertIn('Tag base più recente proposto', page)
+            self.assertNotIn('status-dot error', page)
             self.assertIn('Analisi parziale', page)
             item.update(renovate={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": True})
             with app.db() as con:
@@ -159,7 +160,8 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
             self.assertNotIn('status-dot error', page)
-            self.assertIn('proposta non è confermata per questo servizio', page)
+            self.assertIn('Tag base più recente proposto', page)
+            self.assertNotIn('proposta non è confermata per questo servizio', page)
             item['base_digest'] = {"state": "changed"}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -172,7 +174,8 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot pending', page)
+            self.assertIn('status-dot ok', page)
+            self.assertNotIn('status-dot pending', page)
             self.assertIn('tipo di sorgente non è accertato', page)
 
     def test_green_for_completed_core_checks_indicates_unchecked_new_tag(self):
@@ -218,8 +221,15 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('Tag confrontato con il registry', page)
-            self.assertIn('status-dot pending', page)
+            self.assertIn('status-dot ok', page)
+            self.assertNotIn('status-dot pending', page)
             self.assertIn('tipo di sorgente non è accertato', page)
+            item['registry'] = {'state': 'changed', 'version': 2}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            page = app.render_node(set())
+            self.assertIn('status-dot error', page)
+            self.assertIn('Disponibile un pull', page)
 
     def test_cve_counts_do_not_change_local_or_stack_bollino(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -485,7 +495,8 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn("metodo di confronto è cambiato", page)
-            self.assertIn("status-dot pending", page)
+            self.assertNotIn("status-dot error", page)
+            self.assertIn("Nessun aggiornamento rilevato", page)
             self.assertNotIn("old false positive", page)
 
     def test_registry_errors_never_expose_raw_secrets(self):
