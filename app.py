@@ -68,29 +68,7 @@ def fingerprint(project):
     return core_sources.fingerprint(project, PROJECTS)
 
 def run_check(project):
-    name = project["name"]
-    source = project["source"]
-    if source["type"] == "git_remote":
-        log.info("%s: controllo del branch remoto %s (%s)", name, source.get("branch", "main"), source["url"])
-    else:
-        log.info("%s: controllo della directory %s", name, source["path"])
-    with db() as con:
-        row = con.execute("SELECT fingerprint, previous FROM checks WHERE name=?", (name,)).fetchone()
-        old = row[0] if row else None
-        baseline = row[1] if row else None
-        try:
-            current, error = fingerprint(project), None
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            current, error = old, str(exc)
-        con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET fingerprint=excluded.fingerprint, previous=COALESCE(checks.previous, excluded.previous), checked=excluded.checked, error=excluded.error", (name, current, current if not error else None, time.time(), error))
-    if error:
-        log.warning("%s: controllo fallito: %s", name, error)
-    elif baseline is None:
-        log.info("%s: primo controllo completato; riferimento %s", name, current[:12])
-    elif current != baseline:
-        log.info("%s: novità rilevate; riferimento %s, valore attuale %s", name, baseline[:12], current[:12])
-    else:
-        log.info("%s: nessuna novità; valore %s", name, current[:12])
+    return core_sources.run_check(project, db, fingerprint, log)
 
 
 def set_active(name, check, active):

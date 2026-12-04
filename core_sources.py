@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import time
 
 
 def directory_hash(root):
@@ -47,4 +48,32 @@ def fingerprint(project, projects_root):
     if not fields or not re.fullmatch(r"[a-fA-F0-9]{40,64}", fields[0]):
         raise ValueError("Invalid Git response.")
     return fields[0]
+
+
+
+def run_check(project, db, fingerprint, log):
+    name = project["name"]
+    source = project["source"]
+    if source["type"] == "git_remote":
+        log.info("%s: checking remote branch %s (%s)", name, source.get("branch", "main"), source["url"])
+    else:
+        log.info("%s: checking directory %s", name, source["path"])
+    with db() as con:
+        row = con.execute("SELECT fingerprint, previous FROM checks WHERE name=?", (name,)).fetchone()
+        old = row[0] if row else None
+        baseline = row[1] if row else None
+        try:
+            current, error = fingerprint(project), None
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            current, error = old, str(exc)
+        con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET fingerprint=excluded.fingerprint, previous=COALESCE(checks.previous, excluded.previous), checked=excluded.checked, error=excluded.error", (name, current, current if not error else None, time.time(), error))
+    if error:
+        log.warning("%s: check failed: %s", name, error)
+    elif baseline is None:
+        log.info("%s: first check complete; baseline %s", name, current[:12])
+    elif current != baseline:
+        log.info("%s: changes detected; baseline %s, current value %s", name, baseline[:12], current[:12])
+    else:
+        log.info("%s: no changes; value %s", name, current[:12])
+
 
