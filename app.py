@@ -185,40 +185,11 @@ def save_credential(name, username, token):
 
 
 def publish_candidate(project, expected_id, destination, credential, release_lock=True):
-    """Publish the already scanned immutable image, never build or scan implicitly."""
-    name = project["name"]
-    try:
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'running', ?, ?)", (name, destination, expected_id, "Pubblicazione in corso", time.time()))
-        if fingerprint(project) != candidate_for_publish(project)["revision"]:
-            raise ValueError("Il sorgente è cambiato: ricostruisci e ripeti la scansione.")
-        if candidate_for_publish(project)["image_id"] != expected_id:
-            raise ValueError("La candidata è cambiata: ripeti la conferma.")
-        credential_file = SECRETS_DIR / (credential + ".json")
-        if credential_file.is_symlink():
-            raise ValueError("Credenziale non valida.")
-        credentials = json.loads(credential_file.read_text(encoding="utf-8"))
-        username, token = credentials["username"], credentials["token"]
-        with tempfile.TemporaryDirectory(prefix="docker-auth-", dir=DATA) as docker_config:
-            env = dict(os.environ, DOCKER_CONFIG=docker_config)
-            subprocess.run(["docker", "login", "ghcr.io", "--username", username, "--password-stdin"], input=token + "\n", text=True, capture_output=True, check=True, timeout=60, env=env)
-            subprocess.run(["docker", "tag", expected_id, destination], capture_output=True, check=True, timeout=30, env=env)
-            tagged_id = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", destination], capture_output=True, text=True, check=True, timeout=30, env=env).stdout.strip()
-            if tagged_id != expected_id:
-                raise ValueError("Il tag locale non identifica la candidata confermata.")
-            subprocess.run(["docker", "push", destination], capture_output=True, check=True, timeout=1800, env=env)
-        with db() as con:
-            con.execute("UPDATE publications SET state='complete', details=?, updated=? WHERE name=?", ("Push completata. Verifica la visibilità privata del pacchetto su GHCR.", time.time(), name))
-        log.info("%s: pubblicazione completata verso %s", name, destination)
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-        detail = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else "Pubblicazione fallita: verifica credenziali, rete e permessi GHCR."
-        log.warning("%s: pubblicazione fallita (%s)", name, type(exc).__name__)
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'error', ?, ?)", (name, destination, expected_id, detail, time.time()))
-    finally:
-        set_active(name, "publish", False)
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_publication.publish_candidate(
+        project, expected_id, destination, credential, db=db, fingerprint=fingerprint,
+        candidate_for_publish=candidate_for_publish, secrets_dir=SECRETS_DIR, data=DATA,
+        active=set_active, lock=CHECK_LOCK, log=log, release_lock=release_lock,
+    )
 
 
 def candidate_for_publish(project):

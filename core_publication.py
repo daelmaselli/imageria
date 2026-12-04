@@ -1,6 +1,10 @@
 """Candidate identity and publication eligibility checks."""
 import hashlib
 import json
+import os
+import subprocess
+import tempfile
+import time
 import re
 
 
@@ -27,5 +31,44 @@ def already_published(name, destination, image_id, db):
 def build_spec_hash(project):
     spec = {"source": project["source"], "build": project.get("build", {})}
     return hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+
+
+def publish_candidate(project, expected_id, destination, credential, *, db, fingerprint, candidate_for_publish, secrets_dir, data, active, lock, log, release_lock=True):
+    """Publish the already scanned immutable image, never build or scan implicitly."""
+    name = project["name"]
+    try:
+        with db() as con:
+            con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'running', ?, ?)", (name, destination, expected_id, "Publishing in progress", time.time()))
+        if fingerprint(project) != candidate_for_publish(project)["revision"]:
+            raise ValueError("The source changed; rebuild and scan again.")
+        if candidate_for_publish(project)["image_id"] != expected_id:
+            raise ValueError("The candidate changed; confirm again.")
+        credential_file = secrets_dir / (credential + ".json")
+        if credential_file.is_symlink():
+            raise ValueError("Invalid credential.")
+        credentials = json.loads(credential_file.read_text(encoding="utf-8"))
+        username, token = credentials["username"], credentials["token"]
+        with tempfile.TemporaryDirectory(prefix="docker-auth-", dir=data) as docker_config:
+            env = dict(os.environ, DOCKER_CONFIG=docker_config)
+            subprocess.run(["docker", "login", "ghcr.io", "--username", username, "--password-stdin"], input=token + "\n", text=True, capture_output=True, check=True, timeout=60, env=env)
+            subprocess.run(["docker", "tag", expected_id, destination], capture_output=True, check=True, timeout=30, env=env)
+            tagged_id = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", destination], capture_output=True, text=True, check=True, timeout=30, env=env).stdout.strip()
+            if tagged_id != expected_id:
+                raise ValueError("The local tag does not identify the confirmed candidate.")
+            subprocess.run(["docker", "push", destination], capture_output=True, check=True, timeout=1800, env=env)
+        with db() as con:
+            con.execute("UPDATE publications SET state='complete', details=?, updated=? WHERE name=?", ("Push complete. Verify package visibility on GHCR.", time.time(), name))
+        log.info("%s: publication complete to %s", name, destination)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        detail = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else "Publication failed; check credentials, network and GHCR permissions."
+        log.warning("%s: publication failed (%s)", name, type(exc).__name__)
+        with db() as con:
+            con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'error', ?, ?)", (name, destination, expected_id, detail, time.time()))
+    finally:
+        active(name, "publish", False)
+        if release_lock:
+            lock.release()
 
 
