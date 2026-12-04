@@ -1,0 +1,26 @@
+import unittest
+
+from core_node_status import assess
+
+
+class NodeStatusTest(unittest.TestCase):
+    def test_confirmed_pull_takes_precedence_over_unknown_lifecycle(self):
+        item = {'actual_origin': 'remote'}
+        status = assess(item, {'state': 'changed'}, {'state': 'error'}, {}, {}, {}, False)
+        self.assertEqual(status['status'], 'update_available')
+        self.assertTrue(status['pull_confirmed'])
+
+    def test_eol_is_red_independent_of_cve_counts(self):
+        item = {'actual_origin': 'remote'}
+        status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': True, 'counts': {}}, {}, {}, {'state': 'complete'})
+        self.assertEqual(status['status'], 'end_of_support')
+
+    def test_unverified_or_stale_data_is_not_green(self):
+        status = assess({}, {'state': 'unknown'}, {'state': 'complete', 'eosl': False}, {}, {}, {'state': 'unknown'}, True)
+        self.assertEqual(status['status'], 'incomplete')
+        self.assertTrue(status['origin_unknown'])
+
+    def test_cves_do_not_change_a_supported_current_image(self):
+        item = {'actual_origin': 'remote'}
+        status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {'CRITICAL': 99}}, {}, {}, {'state': 'complete'})
+        self.assertEqual(status['status'], 'ok')

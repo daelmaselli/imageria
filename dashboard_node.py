@@ -3,6 +3,8 @@ import html
 import re
 import time
 
+import core_node_status
+
 
 def escape(value):
     return html.escape(str(value), quote=True)
@@ -127,7 +129,6 @@ def render_node(active, run, items, csrf_token):
         elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "CVE gravi"
         elif total: scan_label = "CVE rilevate"
         else: scan_label = "Nessuna CVE rilevata"
-        local = item.get("actual_origin") == "local" or (source.get("kind") == "local" and item.get("actual_origin") != "remote")
         ren_state = renovation.get("state", "unknown")
         base = item.get("base_digest") or {"state": "unknown"}
         compose_tag = item.get("compose_tag") or {"state": "unknown", "detail": "Controllo non ancora eseguito."}
@@ -135,43 +136,17 @@ def render_node(active, run, items, csrf_token):
             compose_tag = {"state": "unknown", "detail": "Controllo Renovate interrotto; ripeti la verifica."}
         tag_state = compose_tag.get("state", "unknown")
         tag_updates = compose_tag.get("updates") or []
-        # CVE findings are informational; color reflects updates, lifecycle,
-        # and whether the essential checks have completed.
-        # A confirmed digest comparison is sufficient evidence to report a
-        # pull, even when Docker cannot classify the image's build origin.
-        digest_change = registry_state == "changed"
-        pull_confirmed = digest_change and not stale_registry
-        third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
-        origin_unknown = not local and not third_party
-        # A Renovate suggestion is actionable only if the running image can be
-        # tied to the mounted Dockerfile. Compose describes the current source,
-        # but does not prove that it produced the running image.
-        from_updates = confirmed_from_updates(renovation) if base.get("state") in ("ok", "changed") else []
         display_from_updates = confirmed_from_updates(renovation)
-        # A newer tag is a reviewable suggestion, not proof the current base
-        # is unsupported or that an update is required.
-        needs_update = ((base.get("state") == "changed") if local else
-                        (pull_confirmed or bool(tag_updates)) if third_party else False)
-        # An unknown lifecycle cannot be treated as supported. Vulnerability
-        # counts do not influence this decision for either type of image.
-        lifecycle_checked = scan_state == "complete" and scan.get("eosl") is not None
-        core_complete = (lifecycle_checked and base.get("state") == "ok" if local else
-                         lifecycle_checked and (third_party or registry_state == "ok"))
-        # Runtime builds are not yet compared to the current source tree.
-        extra_incomplete = True if local else tag_state not in ("complete", "updates")
-        if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
-            extra_incomplete = True
-        incomplete = not core_complete or extra_incomplete
-        if needs_update:
-            row_style, overall = "error", "Aggiornamento disponibile"
-        elif scan_state == "complete" and scan.get("eosl") is True and (local or third_party):
-            row_style, overall = "error", "Sistema fuori supporto"
-        elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
-            row_style, overall = "running", "In corso"
-        elif not core_complete:
-            row_style, overall = "pending", "Controlli essenziali incompleti"
-        else:
-            row_style, overall = "ok", "Regolare"
+        assessment = core_node_status.assess(item, registry, scan, source, base, compose_tag, stale_registry)
+        local, third_party, origin_unknown, pull_confirmed, core_complete, extra_incomplete = (
+            assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete"))
+        row_style, overall = {
+            "update_available": ("error", "Aggiornamento disponibile"),
+            "end_of_support": ("error", "Sistema fuori supporto"),
+            "running": ("running", "In corso"),
+            "incomplete": ("pending", "Controlli essenziali incompleti"),
+            "ok": ("ok", "Regolare"),
+        }[assessment["status"]]
         if third_party and pull_confirmed:
             row_next = "Disponibile un pull: apri per i dettagli"
         elif local and base.get("state") == "changed":
