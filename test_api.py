@@ -11,6 +11,23 @@ import core_operations
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_project_operations_validate_requirements_before_start(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            projects = [{"name": "p", "source": {"type": "directory"}}]
+            with self.assertRaises(core_operations.OperationError) as error:
+                core_operations.start_project_operation(projects, "p", "image", app.db, lock, {})
+            self.assertEqual(error.exception.code, "image_not_available")
+            with self.assertRaises(core_operations.OperationError) as error:
+                core_operations.start_project_operation(projects, "p", "build", app.db, lock, {})
+            self.assertEqual(error.exception.code, "project_not_found")
+            self.assertFalse(lock.locked())
+            worker = mock.Mock()
+            with mock.patch.object(core_operations.threading, "Thread") as thread:
+                core_operations.start_project_operation(projects, "p", "source", app.db, lock, {"source": worker})
+                thread.assert_called_once_with(target=worker, args=(projects[0], "source"), daemon=True)
+            lock.release()
+
     def test_node_check_validates_stack_and_releases_lock_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             lock = threading.Lock()

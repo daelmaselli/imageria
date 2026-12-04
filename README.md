@@ -48,6 +48,8 @@ La dashboard è disponibile su `http://localhost:8098` se il nome risolve verso 
 
 L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo inventario locale, con nomi dei campi in inglese. `POST /api/v1/node-checks` accetta un oggetto JSON vuoto per controllare tutti gli stack, oppure `{"stack":"nome"}` per uno stack già rilevato. Restituisce 202 se avviato, 409 se un'operazione è già in corso e 404 se lo stack non è noto. Il risultato è consultabile nell'inventario; non è ancora disponibile un identificativo operazione. Le API usano per ora le stesse credenziali Basic della dashboard. Il contratto è iniziale e non comprende ancora autenticazione dedicata ai client o uno schema OpenAPI.
 
+`POST /api/v1/project-operations` accetta `{"project":"nome","operation":"source"}`; le operazioni disponibili sono `source`, `image`, `renovate` e `build`. Le stesse verifiche e il blocco delle operazioni concorrenti sono condivisi con la dashboard. La pubblicazione richiede ancora la dashboard e la sua conferma esplicita.
+
 Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build.
 
 La configurazione attiva è `data/config.yaml`; `data/config.example.yaml` contiene un esempio. Lo stato è in `data/state.sqlite3`, la cache Trivy in `data/trivy-cache`. I file dei progetti locali sono sotto `data/projects`. Una configurazione modificata a mano viene riletta ai controlli successivi; nell'editor il salvataggio è rifiutato se il file è cambiato durante la modifica.

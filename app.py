@@ -718,6 +718,15 @@ def run_node_check(stack=None):
         CHECK_LOCK.release()
 
 
+def start_project_operation(name, kind):
+    with LOCK:
+        projects = validate(read_config())["projects"]
+    core_operations.start_project_operation(projects, name, kind, db, CHECK_LOCK, {
+        "source": run_single_check, "image": run_single_check,
+        "renovate": run_renovate, "build": build_candidate,
+    })
+
+
 def confirmed_from_updates(renovation):
     """Only a recognized FROM diff establishes the proposed action."""
     return [u for u in renovation.get("updates") or []
@@ -1316,20 +1325,29 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path == "/api/v1/node-checks":
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= 16384:
                     raise ValueError("invalid_request")
                 data = json.loads(self.rfile.read(length))
-                if not isinstance(data, dict) or set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                if not isinstance(data, dict):
                     raise ValueError("invalid_request")
-                core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
+                if self.path == "/api/v1/node-checks":
+                    if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                        raise ValueError("invalid_request")
+                    core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
+                else:
+                    if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
+                        raise ValueError("invalid_request")
+                    start_project_operation(data["project"], data["operation"])
                 status, result = 202, {"state": "started"}
             except core_operations.OperationError as exc:
-                status, result = (409 if exc.code == "operation_in_progress" else 404), {"error": {"code": exc.code}}
+                status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
             except (ValueError, UnicodeError):
                 status, result = 400, {"error": {"code": "invalid_request"}}
+            except (OSError, yaml.YAMLError):
+                status, result = 503, {"error": {"code": "configuration_unavailable"}}
             body = json.dumps(result).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1357,42 +1375,13 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError({"operation_in_progress": "Un'operazione è già in corso.", "stack_not_found": "Stack non presente nell'inventario; esegui il rilevamento generale."}[exc.code]) from exc
                     self.page("Controllo stack avviato: nessun container sarà aggiornato o riavviato.", watch_check=True)
                     return
-                if self.path in ("/source-check", "/trivy-check"):
-                    with LOCK:
-                        projects = validate(read_config())["projects"]
-                    project = next((p for p in projects if p["name"] == fields["name"][0]), None)
-                    if not project:
-                        raise ValueError("Progetto non trovato.")
-                    kind = "source" if self.path == "/source-check" else "image"
-                    if kind == "image":
-                        with db() as con:
-                            candidate = con.execute("SELECT image FROM candidate_ids WHERE name=?", (project["name"],)).fetchone()
-                            build = con.execute("SELECT state, image FROM builds WHERE name=?", (project["name"],)).fetchone()
-                        if not ((candidate and build and build[0] == "ready" and candidate[0] == build[1]) or project.get("image")):
-                            raise ValueError("Nessuna immagine disponibile per Trivy.")
-                    if not CHECK_LOCK.acquire(blocking=False):
-                        raise ValueError("Un'operazione è già in corso.")
+                if self.path in ("/source-check", "/trivy-check", "/renovate"):
+                    kind = {"/source-check": "source", "/trivy-check": "image", "/renovate": "renovate"}[self.path]
                     try:
-                        threading.Thread(target=run_single_check, args=(project, kind), daemon=True).start()
-                    except Exception:
-                        CHECK_LOCK.release()
-                        raise
-                    self.page("Controllo avviato; nessun sorgente sarà modificato e nessuna immagine pubblicata.", watch_check=True)
-                    return
-                if self.path == "/renovate":
-                    with LOCK:
-                        projects = validate(read_config())["projects"]
-                    project = next((p for p in projects if p["name"] == fields["name"][0] and "build" in p), None)
-                    if not project:
-                        raise ValueError("Progetto o configurazione build non trovati.")
-                    if not CHECK_LOCK.acquire(blocking=False):
-                        raise ValueError("Un'operazione è già in corso.")
-                    try:
-                        threading.Thread(target=run_renovate, args=(project,), daemon=True).start()
-                    except Exception:
-                        CHECK_LOCK.release()
-                        raise
-                    self.page("Controllo Renovate avviato; nessun file sarà modificato.", watch_check=True)
+                        start_project_operation(fields["name"][0], kind)
+                    except core_operations.OperationError as exc:
+                        raise ValueError({"project_not_found": "Progetto o configurazione build non trovati.", "image_not_available": "Nessuna immagine disponibile per Trivy.", "operation_in_progress": "Un'operazione è già in corso."}.get(exc.code, "Operazione non valida.")) from exc
+                    self.page("Controllo avviato; nessun file sarà modificato e nessuna immagine pubblicata.", watch_check=True)
                     return
                 if self.path == "/credentials":
                     save_credential(fields["credential"][0], fields["username"][0], fields["token"][0])
@@ -1468,19 +1457,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Richiesta non valida.")
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"))
                 name = fields["name"][0]
-                with LOCK:
-                    projects = validate(read_config())["projects"]
-                project = next((p for p in projects if p["name"] == name and "build" in p), None)
-                if project is None:
-                    raise ValueError("Progetto o configurazione build non trovati.")
-                if not CHECK_LOCK.acquire(blocking=False):
-                    self.page("Un'operazione è già in corso.", watch_check=True)
-                    return
                 try:
-                    threading.Thread(target=build_candidate, args=(project,), daemon=True).start()
-                except Exception:
-                    CHECK_LOCK.release()
-                    raise
+                    start_project_operation(name, "build")
+                except core_operations.OperationError as exc:
+                    if exc.code == "operation_in_progress":
+                        self.page("Un'operazione è già in corso.", watch_check=True)
+                        return
+                    raise ValueError("Progetto o configurazione build non trovati.") from exc
                 self.page("Build e scansione avviate; nessuna immagine sarà pubblicata.", watch_check=True)
             except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
                 self.page(f"Build non avviata: {exc}", 400)
