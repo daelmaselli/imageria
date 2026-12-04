@@ -6,5 +6,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py api.py dashboard.py dashboard_node.py core_operations.py core_configuration.py core_storage.py core_views.py node_inventory.py base_inspection.py compose_renovate.py ./
+COPY app.py api.py dashboard.py dashboard_node.py core_operations.py core_configuration.py core_storage.py core_views.py core_analysis.py node_inventory.py base_inspection.py compose_renovate.py ./
 CMD ["python", "-u", "app.py"]
