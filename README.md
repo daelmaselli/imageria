@@ -54,6 +54,8 @@ L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo invent
 
 `POST /api/v1/credentials` salva una credenziale GHCR tramite i campi JSON `name`, `username` e `token`. La risposta non restituisce il token. Come per la dashboard, usare HTTPS o un tunnel protetto quando si inviano credenziali.
 
+`GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione. Un controllo senza risultati è `null`, non un esito positivo.
+
 `POST /api/v1/project-operations` accetta `{"project":"nome","operation":"source"}`; le operazioni disponibili sono `source`, `image`, `renovate` e `build`. Le stesse verifiche e il blocco delle operazioni concorrenti sono condivisi con la dashboard. Per pubblicare, `POST /api/v1/publication-previews` con `{"project":"nome"}` restituisce la candidata, la destinazione e un ticket valido dieci minuti. Dopo aver verificato visibilità e candidata, `POST /api/v1/publications` richiede `{"ticket":"...","visibility_confirmed":true}`. Il ticket è monouso e la conferma ripete i controlli sulla candidata.
 
 Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build.

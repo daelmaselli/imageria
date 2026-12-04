@@ -88,6 +88,22 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(error.exception.code, "operation_in_progress")
             lock.release()
 
+    def test_projects_report_persisted_results_and_keep_missing_checks_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            with app.db() as con:
+                con.execute("INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, ?)",
+                            ("site", "nginx:stable", 123, json.dumps({"CRITICAL": 1}), json.dumps([{"id": "CVE-1"}]), None))
+                con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)",
+                            ("site", "ready", "candidate", "rev", "built", 124))
+            result = api.list_projects([{"name": "site", "source": {"path": "/private/source"}}, {"name": "new"}], app.db)
+            self.assertEqual([p["name"] for p in result["projects"]], ["new", "site"])
+            self.assertIsNone(result["projects"][0]["image_check"])
+            site = result["projects"][1]
+            self.assertEqual(site["image_check"]["counts"]["CRITICAL"], 1)
+            self.assertEqual(site["image_check"]["findings"][0]["id"], "CVE-1")
+            self.assertEqual(site["build"]["source_revision"], "rev")
+            self.assertNotIn("/private/source", json.dumps(result))
+
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "abc", "project": "site", "service": "web", "name": "site-web-1", "reference": "nginx:stable", "image_id": "sha256:123", "compose_files": "/private/compose.yaml", "scan": {"state": "complete", "eosl": False, "counts": {"CRITICAL": 1}}}

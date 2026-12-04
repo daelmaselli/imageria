@@ -1294,6 +1294,24 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if urlparse(self.path).path == "/api/v1/projects":
+            try:
+                with LOCK:
+                    projects = validate(read_config())["projects"]
+                result, status = api.list_projects(projects, db), 200
+            except (OSError, ValueError, yaml.YAMLError):
+                result, status = {"error": {"code": "configuration_unavailable"}}, 503
+            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if urlparse(self.path).path == "/api/v1/stacks":
             body = json.dumps(api.list_stacks(db), ensure_ascii=False).encode("utf-8")
             self.send_response(200)

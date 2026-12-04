@@ -24,3 +24,34 @@ def list_stacks(db):
         stacks.setdefault(item["project"], []).append(service)
     return {"stacks": [{"name": name, "services": sorted(services, key=lambda x: (x["name"], x["id"]))} for name, services in sorted(stacks.items())],
             "inventory": {"state": run[0] if run else "not_started", "updated_at": run[1] if run else None}}
+
+
+def list_projects(projects, db):
+    """Return configured projects and their latest persisted results.
+
+    Project source paths and credentials are intentionally excluded. Missing
+    records remain null: they do not imply a successful check.
+    """
+    queries = {
+        "source_check": ("SELECT name, fingerprint, previous, checked, error FROM checks", ("fingerprint", "previous", "checked_at", "error")),
+        "image_check": ("SELECT name, image, checked, counts, findings, error FROM image_checks", ("image", "checked_at", "counts", "findings", "error")),
+        "build": ("SELECT name, state, image, commit_id, details, updated FROM builds", ("state", "image", "source_revision", "details", "updated_at")),
+        "renovate": ("SELECT name, state, updates, details, revision, checked FROM renovate_checks", ("state", "updates", "details", "revision", "checked_at")),
+        "publication": ("SELECT name, image, image_id, state, details, updated FROM publications", ("image", "image_id", "state", "details", "updated_at")),
+    }
+    records = {}
+    with db() as con:
+        for kind, (query, fields) in queries.items():
+            records[kind] = {}
+            for row in con.execute(query):
+                result = dict(zip(fields, row[1:]))
+                for field in ("counts", "findings", "updates"):
+                    if field in result and result[field] is not None:
+                        try:
+                            result[field] = json.loads(result[field])
+                        except (TypeError, ValueError):
+                            result[field] = None
+                records[kind][row[0]] = result
+    return {"projects": [{"name": project["name"],
+                           **{kind: values.get(project["name"]) for kind, values in records.items()}}
+                          for project in sorted(projects, key=lambda project: project["name"])]}
