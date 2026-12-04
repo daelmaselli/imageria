@@ -279,15 +279,15 @@ class NodeInventoryTest(unittest.TestCase):
                     con.execute('INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)', ('p', 'alpine:3.21', 1, json.dumps(counts), '[]'))
                     con.execute('INSERT INTO scan_lifecycle VALUES (?, ?, ?)', ('p', 'alpine:3.21', 0))
                 page = app.render()
-                scan = page.split('<b>4 · Scansione Trivy</b>', 1)[1].split('</section>', 1)[0]
-                self.assertIn('class="ok">Scansione completata', scan)
-                self.assertIn('Critiche 3', scan)
-                self.assertIn('Alte 10', scan)
+                scan = page.split('<b>4 · Trivy scan</b>', 1)[1].split('</section>', 1)[0]
+                self.assertIn('class="ok">Scan complete', scan)
+                self.assertIn('Critical 3', scan)
+                self.assertIn('High 10', scan)
                 with app.db() as con:
                     con.execute('UPDATE scan_lifecycle SET eosl=1 WHERE name=?', ('p',))
                 page = app.render()
-                scan = page.split('<b>4 · Scansione Trivy</b>', 1)[1].split('</section>', 1)[0]
-                self.assertIn('class="warning">Fuori supporto', scan)
+                scan = page.split('<b>4 · Trivy scan</b>', 1)[1].split('</section>', 1)[0]
+                self.assertIn('class="warning">Out of support', scan)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
         with tempfile.TemporaryDirectory() as tmp:

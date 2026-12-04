@@ -32,10 +32,10 @@ class ChecksTest(unittest.TestCase):
         handler.wfile = io.BytesIO()
         handler.confirmation("ticket", {"name": "samba", "publish": {"image": "ghcr.io/a/b:latest"}}, {"image": "candidate:tag", "image_id": "sha256:" + "a" * 64, "revision": "rev", "eosl": True, "counts": {"CRITICAL": 1, "HIGH": 2}})
         page = handler.wfile.getvalue().decode()
-        self.assertIn("Non è stato ancora pubblicato nulla", page)
-        self.assertIn("fuori supporto", page)
-        self.assertIn("Critiche: 1", page)
-        self.assertIn("Visibilità GHCR non verificata", page)
+        self.assertIn("Nothing has been published yet", page)
+        self.assertIn("out of support", page)
+        self.assertIn("Critical: 1", page)
+        self.assertIn("GHCR visibility is not verified", page)
         self.assertIn('action="/publish"', page)
 
     def test_preview_cannot_publish_or_start_worker(self):
@@ -247,29 +247,29 @@ class ChecksTest(unittest.TestCase):
             with mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config):
                 with app.db() as con:
                     con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, NULL)", ("photo", after, before, 1))
-                    con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("photo", "ready", "old:tag", before, "Scansione completata", 1))
+                    con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("photo", "ready", "old:tag", before, "Scan complete", 1))
                     con.execute("INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", ("photo", "old:tag", 1, counts, findings))
                 page = app.render()
-                self.assertIn("Novità disponibili", page)
-                self.assertIn("Da aggiornare", page)
-                self.assertIn("Risultato della candidata precedente", page)
-                self.assertIn("Costruisci la nuova versione", page)
+                self.assertIn("Changes available", page)
+                self.assertIn("Update needed", page)
+                self.assertIn("Previous candidate result", page)
+                self.assertIn("Build the new version", page)
                 app.remember_success("photo")
                 app.save_build("photo", "error", "failed:tag", after, "Build fallita")
                 with app.db() as con:
-                    con.execute("UPDATE image_checks SET image=?, counts=NULL, findings=NULL, error=? WHERE name=?", ("failed:tag", "Errore Trivy", "photo"))
+                    con.execute("UPDATE image_checks SET image=?, counts=NULL, findings=NULL, error=? WHERE name=?", ("failed:tag", "Error Trivy", "photo"))
                 page = app.render()
                 self.assertIn("Build fallita", page)
                 self.assertIn("old:tag", page)
                 self.assertIn("CVE-1", page)
-                self.assertIn("Ultima candidata riuscita", page)
+                self.assertIn("Last successful candidate", page)
                 with app.db() as con:
                     con.execute("UPDATE checks SET fingerprint=? WHERE name=?", (before, "photo"))
                     con.execute("UPDATE builds SET state=?, image=?, commit_id=?, details=? WHERE name=?", ("ready", "old:tag", before, "Completata", "photo"))
                     con.execute("UPDATE image_checks SET image=?, counts=?, findings=?, error=NULL WHERE name=?", ("old:tag", counts, findings, "photo"))
                 page = app.render()
-                self.assertIn("Commit remoto e ultima candidata", page)
-                self.assertNotIn("Novità disponibili", page)
+                self.assertIn("Remote commit and last candidate", page)
+                self.assertNotIn("Changes available", page)
 
     def test_unknown_remote_never_claims_candidate_is_current(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -281,8 +281,8 @@ class ChecksTest(unittest.TestCase):
                     con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?)", ("p", "a" * 40, "a" * 40, 1, "offline"))
                     con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("p", "ready", "image:tag", "a" * 40, "ok", 1))
                 page = app.render()
-                self.assertIn("Stato remoto sconosciuto", page)
-                self.assertNotIn("Commit remoto e ultima candidata", page)
+                self.assertIn("Remote state unknown", page)
+                self.assertNotIn("Remote commit and last candidate", page)
 
     def test_build_rechecks_remote_after_clone(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -306,7 +306,7 @@ class ChecksTest(unittest.TestCase):
                 app.CHECK_LOCK.acquire()
                 app.build_candidate(project)
                 page = app.render()
-                self.assertIn("Novità disponibili", page)
+                self.assertIn("Changes available", page)
                 self.assertIn("aaaaaaaaaaaa", page)
                 self.assertIn("bbbbbbbbbbbb", page)
 
