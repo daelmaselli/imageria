@@ -875,8 +875,8 @@ def render_node(active):
         incomplete = not core_complete or extra_incomplete
         if needs_update:
             row_style, overall = "error", "Aggiornamento disponibile"
-        elif scan_state == "complete" and scan.get("eosl") and (local or third_party):
-            row_style, overall = "warning", "Sistema fuori supporto"
+        elif scan_state == "complete" and scan.get("eosl") is True and (local or third_party):
+            row_style, overall = "error", "Sistema fuori supporto"
         elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
             row_style, overall = "running", "In corso"
         elif not core_complete:

@@ -113,8 +113,7 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
-            self.assertIn('status-dot warning', page)
-            self.assertNotIn('status-dot error', page)
+            self.assertIn('status-dot error', page)
             self.assertIn('Sistema fuori supporto', page)
 
     def test_external_cves_are_details_and_scan_failure_leaves_lifecycle_unknown(self):
@@ -256,7 +255,7 @@ class NodeInventoryTest(unittest.TestCase):
             item['scan']['eosl'] = True
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
-            self.assertIn('status-dot warning', app.render_node(set()))
+            self.assertIn('status-dot error', app.render_node(set()))
 
     def test_unknown_lifecycle_is_not_reported_as_supported(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
