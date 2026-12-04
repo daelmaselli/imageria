@@ -33,8 +33,9 @@ document.addEventListener('submit', async (event) => {
     const response = await fetch(endpoint, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
     if (!response.ok) {
       let code = 'request_failed';
-      try { code = (await response.json()).error?.code || code; } catch (_) {}
-      throw new Error(code);
+      let message;
+      try { const error = (await response.json()).error; code = error?.code || code; message = error?.message; } catch (_) {}
+      throw new Error(message || code);
     }
     window.location.reload();
   } catch (error) {

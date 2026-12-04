@@ -61,6 +61,21 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         self.assertNotIn(b"sensitive-token", handler.wfile.getvalue())
 
+    def test_configuration_api_reports_validation_errors(self):
+        data = {"content": "projects: invalid", "revision": "original"}
+        body = json.dumps(data).encode()
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/configuration"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.do_POST()
+        handler.send_response.assert_called_once_with(400)
+        error = json.loads(handler.wfile.getvalue())["error"]
+        self.assertEqual(error["code"], "invalid_configuration")
+        self.assertIn("projects list", error["message"])
+
     def test_configuration_rejects_stale_revision_without_overwriting(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.yaml"

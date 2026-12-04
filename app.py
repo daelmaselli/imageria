@@ -776,8 +776,14 @@ class Handler(BaseHTTPRequestHandler):
             except core_operations.OperationError as exc:
                 status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
             except (ValueError, UnicodeError) as exc:
-                status, result = 400, {"error": {"code": "invalid_request" if str(exc) == "invalid_request" or isinstance(exc, UnicodeError) else "operation_not_available"}}
-            except (OSError, yaml.YAMLError):
+                code = "invalid_request" if str(exc) == "invalid_request" or isinstance(exc, UnicodeError) else "operation_not_available"
+                error = {"code": code}
+                if self.path in ("/api/v1/configuration", "/api/v1/credentials") and code != "invalid_request":
+                    error = {"code": "invalid_configuration" if self.path.endswith("configuration") else "invalid_credential", "message": str(exc)}
+                status, result = 400, {"error": error}
+            except yaml.YAMLError:
+                status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if self.path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
+            except OSError:
                 status, result = 503, {"error": {"code": "configuration_unavailable"}}
             body = json.dumps(result).encode("utf-8")
             self.send_response(status)
