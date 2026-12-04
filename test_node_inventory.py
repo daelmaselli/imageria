@@ -50,7 +50,10 @@ class NodeInventoryTest(unittest.TestCase):
     def test_rows_grouped_by_stack_show_all_checks_and_cve_counts(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item["registry"] = {"state": "unknown", "detail": "Registry privato"}
+            item["source"] = {"kind": "local"}
+            item["base_digest"] = {"state": "ok"}
+            item["renovate"] = {"state": "ok"}
+            item["registry"] = {"state": "not_applicable"}
             item["scan"] = {"state": "complete", "counts": {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4, "UNKNOWN": 5}, "findings": [], "eosl": False}
             other = dict(item, id="second", service="api", name="stack-api-1", scan={"state": "error"}, registry={"state": "ok"})
             foreign = dict(other, id="third", project="altro", name="altro-api-1")
@@ -77,9 +80,11 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (base_item["id"], json.dumps(base_item)))
             page = app.render_node(set())
-            self.assertIn('status-dot warning', page)
-            self.assertIn('CVE da monitorare · controlli incompleti', page)
-            self.assertIn('3 critiche', page)
+            self.assertIn('status-dot ok', page)
+            self.assertIn('Nessun aggiornamento rilevato', page)
+            summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
+            self.assertNotIn('CVE', summary)
+            self.assertIn('Critiche 3', page)
             self.assertIn('Nuove versioni del tag Compose', page)
             # A different registry digest is an available pull, not a proven CVE fix.
             changed = dict(base_item, id="changed", service="api", registry={"state": "changed", "version": 2})
@@ -93,7 +98,7 @@ class NodeInventoryTest(unittest.TestCase):
     def test_renovate_partial_proposal_and_eol_are_actionable(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "local"}, registry={"state": "not_applicable"}, renovate={"state": "partial", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20"}]}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            item.update(source={"kind": "local"}, registry={"state": "not_applicable"}, renovate={"state": "partial", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20", "diff": "--- Dockerfile\n+++ Dockerfile\n-FROM alpine:3.19\n+FROM alpine:3.20\n"}]}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
@@ -103,8 +108,57 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
-            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot warning', page)
+            self.assertNotIn('status-dot error', page)
             self.assertIn('Sistema fuori supporto', page)
+
+    def test_external_cves_are_details_only_even_if_scan_fails(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "remote"}, actual_origin="remote", registry={"state": "ok", "version": 2}, compose_tag={"state": "complete"}, scan={"state": "complete", "counts": {"CRITICAL": 3, "HIGH": 77}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot ok', page)
+            summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
+            self.assertNotIn('CVE', summary)
+            self.assertIn('Critiche 3', page)
+            item['scan'] = {"state": "error", "detail": "Scansione non disponibile"}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            page = app.render_node(set())
+            self.assertIn('status-dot ok', page)
+            self.assertIn('Scansione non disponibile', page)
+
+    def test_local_cves_are_yellow_and_only_from_updates_are_red(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {"CRITICAL": 4}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot warning', page)
+            self.assertIn('4 critiche', page)
+            item['renovate'] = {"state": "updates", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20", "diff": ""}]}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            page = app.render_node(set())
+            self.assertNotIn('status-dot error', page)
+            self.assertIn('non è stato possibile confermare un cambio nel FROM', page)
+            item['base_digest'] = {"state": "changed"}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            self.assertIn('status-dot error', app.render_node(set()))
+
+    def test_unknown_origin_never_inherits_a_guess_from_registry(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot pending', page)
+            self.assertIn('tipo di sorgente non è accertato', page)
 
     def test_green_for_completed_core_checks_indicates_unchecked_new_tag(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -149,7 +203,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('Tag confrontato con il registry', page)
-            self.assertIn('status-dot warning', page)
+            self.assertIn('status-dot pending', page)
             self.assertIn('tipo di sorgente non è accertato', page)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
@@ -265,7 +319,7 @@ class NodeInventoryTest(unittest.TestCase):
         local_base = {'state': 'ok'}
         no_tag = {'state': 'unknown'}
         no_renovate = {'state': 'unknown'}
-        text = app.node_next_steps(False, 'ok', scan, {}, no_renovate, no_tag)
+        text = app.node_next_steps(True, 'not_applicable', scan, local_base, no_renovate, no_tag)
         self.assertIn('Nessuna correzione verificata', text)
         self.assertIn('controlli incompleti possono nascondere', text)
         self.assertNotIn('fai pull e ricrea', text)

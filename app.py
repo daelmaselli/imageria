@@ -710,16 +710,23 @@ def run_node_check(stack=None):
         CHECK_LOCK.release()
 
 
+def confirmed_from_updates(renovation):
+    """Only a recognized FROM diff establishes the proposed action."""
+    return [u for u in renovation.get("updates") or []
+            if isinstance(u, dict) and isinstance(u.get("diff"), str)
+            and re.search(r"^\+\s*FROM\s+", u["diff"], re.IGNORECASE | re.MULTILINE)]
+
+
 def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
-    if registry_state == "changed":
+    if not local and not origin_unknown and registry_state == "changed":
         actions.append("È disponibile una nuova immagine per questo tag: fai pull e ricrea il servizio, poi ripeti il controllo. Non è ancora noto se risolverà le CVE.")
     if local and base.get("state") == "changed":
         actions.append("Una base usata dalla build è cambiata: valuta una nuova build locale e ricrea il servizio, poi ripeti la scansione. La risoluzione delle CVE non è ancora verificata.")
-    if local and (renovation.get("state") == "updates" or renovation.get("updates")):
+    if local and confirmed_from_updates(renovation):
         actions.append("Renovate propone un aggiornamento del Dockerfile: esamina la proposta, poi valuta una build locale e una nuova scansione.")
-    if not local and compose_tag.get("updates"):
+    if not local and not origin_unknown and compose_tag.get("updates"):
         actions.append("Renovate propone un tag diverso nel Compose: esamina la proposta e la compatibilità; se la adotti, aggiorna il file, fai pull e ricrea il servizio.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
         actions.append("Il sistema è fuori supporto: cerca una versione supportata e verifica la compatibilità prima di aggiornare.")
@@ -731,6 +738,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Altre versioni della base non sono state verificate. Per cercarle, rendi accessibile il Dockerfile e ripeti il controllo.")
     elif local and renovation.get("state") == "partial":
         missing.append("Renovate ha completato solo parte dell'analisi del Dockerfile: consulta i dettagli del controllo.")
+    if local and renovation.get("updates") and not confirmed_from_updates(renovation):
+        missing.append("Renovate propone modifiche, ma non è stato possibile confermare un cambio nel FROM: verifica i dettagli.")
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
         missing.append("Per cercare altri tag, verifica l'accesso al file Compose e ripeti il controllo; consulta i dettagli se Renovate segnala un'analisi parziale.")
     if local:
@@ -743,7 +752,7 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Il tipo di sorgente non è accertato: eventuali modifiche ai file di build non sono state controllate.")
     if actions:
         heading = "Puoi intervenire"
-    elif scan.get("state") == "complete" and sum((scan.get("counts") or {}).values()):
+    elif local and scan.get("state") == "complete" and sum((scan.get("counts") or {}).values()):
         heading = "Nessuna correzione verificata"
         actions.append("Sono presenti CVE, ma i controlli riusciti non hanno individuato un aggiornamento da applicare. Monitora il servizio e ripeti le verifiche; i controlli incompleti possono nascondere altre possibilità.")
     elif registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
@@ -754,7 +763,7 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         if local:
             actions.append("Le basi registrate risultano attuali e Trivy non ha rilevato CVE. Non è stata individuata una build necessaria nei controlli eseguiti.")
         else:
-            actions.append("Il tag in esecuzione coincide con il registry e Trivy non ha rilevato CVE. Non è stato individuato un pull necessario nei controlli eseguiti.")
+            actions.append("Il tag in esecuzione coincide con il registry. Non è stato individuato un pull necessario nei controlli eseguiti; i risultati CVE sono disponibili nei dettagli.")
     elif missing:
         heading = "Verifica da completare"
         actions.append("Non ci sono abbastanza informazioni per indicare un intervento affidabile.")
@@ -799,7 +808,7 @@ def render_node(active):
         elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "CVE gravi"
         elif total: scan_label = "CVE rilevate"
         else: scan_label = "Nessuna CVE rilevata"
-        local = source.get("kind") == "local"
+        local = item.get("actual_origin") == "local" or (source.get("kind") == "local" and item.get("actual_origin") != "remote")
         ren_state = renovation.get("state", "unknown")
         base = item.get("base_digest") or {"state": "unknown"}
         compose_tag = item.get("compose_tag") or {"state": "unknown", "detail": "Controllo non ancora eseguito."}
@@ -809,22 +818,25 @@ def render_node(active):
         tag_updates = compose_tag.get("updates") or []
         # Color represents whether there is an actionable next step; the CVE
         # severity remains visible separately in the Trivy badges and details.
-        needs_update = registry_state == "changed" or base.get("state") == "changed" or ren_state == "updates" or bool(renovation.get("updates")) or bool(tag_updates)
-        # Green means no action found in the core checks, not that every
-        # optional source/tag check was possible.
-        core_complete = (scan_state == "complete" and scan.get("eosl") is not None and
-                         (base.get("state") == "ok" if local else registry_state == "ok"))
+        third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote")
+        origin_unknown = not local and not third_party
+        from_updates = confirmed_from_updates(renovation)
+        needs_update = ((base.get("state") == "changed" or bool(from_updates)) if local else
+                        (registry_state == "changed" or bool(tag_updates)) if third_party else False)
+        # For third-party images the operational state tracks available updates;
+        # Trivy results are still retained and displayed in the details.
+        core_complete = ((scan_state == "complete" and scan.get("eosl") is not None and base.get("state") == "ok") if local else
+                         (registry_state == "ok" if third_party else False))
         # Runtime builds are not yet compared to the current source tree.
         extra_incomplete = True if local else tag_state not in ("complete", "updates")
-        origin_unknown = not local and item.get("actual_origin") not in ("local", "remote")
         if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
             extra_incomplete = True
         incomplete = not core_complete or extra_incomplete
         if needs_update:
             row_style, overall = "error", "Aggiornamento disponibile"
-        elif scan_state == "complete" and scan.get("eosl"):
-            row_style, overall = "error", "Sistema fuori supporto"
-        elif scan_state == "complete" and total:
+        elif scan_state == "complete" and scan.get("eosl") and (local or third_party):
+            row_style, overall = "warning", "Sistema fuori supporto"
+        elif local and scan_state == "complete" and total:
             row_style, overall = "warning", "CVE rilevate" + (" · controlli incompleti" if incomplete else "")
         elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
             row_style, overall = "running", "In corso"
@@ -832,17 +844,17 @@ def render_node(active):
             row_style, overall = "pending", "Controlli essenziali incompleti"
         else:
             row_style, overall = "ok", "Regolare"
-        if registry_state == "changed":
+        if third_party and registry_state == "changed":
             row_next = "Disponibile un pull: apri per i dettagli"
         elif local and base.get("state") == "changed":
             row_next = "Base aggiornata: valuta una build locale"
-        elif local and (ren_state == "updates" or renovation.get("updates")):
+        elif local and from_updates:
             row_next = "Modifica Dockerfile proposta: apri per valutarla"
-        elif not local and tag_updates:
+        elif third_party and tag_updates:
             row_next = "Nuovo tag proposto: apri per valutarlo"
-        elif scan_state == "complete" and scan.get("eosl"):
+        elif (local or third_party) and scan_state == "complete" and scan.get("eosl"):
             row_next = "Sistema fuori supporto: valuta la migrazione"
-        elif scan_state == "complete" and total:
+        elif local and scan_state == "complete" and total:
             row_next = "CVE da monitorare · " + ("controlli incompleti" if incomplete else "nessun aggiornamento individuato")
         elif row_style == "running":
             row_next = "Controllo in corso"
@@ -850,7 +862,9 @@ def render_node(active):
             row_next = "Verifica da completare: apri per i dettagli"
         else:
             row_next = "Nessun aggiornamento rilevato" + (" · altre verifiche incomplete" if extra_incomplete else "")
-        if scan_state == "complete":
+        if not local:
+            cve_summary = ""
+        elif scan_state == "complete":
             critical = counts.get("CRITICAL", 0)
             other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
             cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critiche</span> <span class="cve-pill {"warning" if other else "ok"}">{other} altre</span>'
@@ -899,7 +913,7 @@ def render_node(active):
             tag_warnings_html = f'<p>Verifiche incomplete:</p><ul>{tag_warnings}</ul>' if tag_warnings else ''
             tag_detail = compose_tag.get("detail") or ("Renovate analizza solo i riferimenti alle immagini; nessun file viene modificato." if tag_state != "running" else "Analisi in corso.")
             registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}<h4>Nuove versioni del tag Compose · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks"><span>{cve_summary}</span><span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Risultati dei controlli e dettagli tecnici</summary><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</details></div></details>'''
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Risultati dei controlli e dettagli tecnici</summary><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}
@@ -908,7 +922,7 @@ def render_node(active):
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
         groups.append(f'<article class="stack"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}" open><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Il bollino riassume gli interventi rilevati; le verifiche aggiuntive mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Per le immagini di terzi il bollino segnala aggiornamenti e fine supporto; per le build locali include le CVE. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
 
 
 
