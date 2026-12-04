@@ -23,7 +23,8 @@ def _launch(db, lock, kind, target, worker, args):
     def run():
         state = "finished"
         try:
-            worker(*args, release_lock=False)
+            if worker(*args, release_lock=False) is False:
+                state = "failed"
         except Exception:
             state = "failed"
             logging.getLogger("imageria").exception("Operation worker failed")

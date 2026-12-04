@@ -57,10 +57,12 @@ def run_renovate(project, *, data, projects_root, db, active, directory_hash, re
         with db() as con:
             con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, ?, ?, ?, ?, ?)", (name, "partial" if partial else "complete", json.dumps(proposals), details, revision, time.time()))
         log.info("%s: Renovate complete, %d proposals%s", name, len(proposals), " (partial)" if partial else "")
+        return True
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
         log.warning("%s: Renovate check failed (%s)", name, type(exc).__name__)
         with db() as con:
             con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, 'error', NULL, ?, ?, ?)", (name, str(exc) if isinstance(exc, ValueError) else "Renovate analysis failed; check network and Docker.", revision, time.time()))
+        return False
     finally:
         active(name, "renovate", False)
         if release_lock:

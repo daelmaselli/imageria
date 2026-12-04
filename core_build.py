@@ -83,9 +83,11 @@ def build_candidate(project, *, data, projects_root, db, active, remember_succes
                 con.execute("INSERT OR REPLACE INTO candidate_ids VALUES (?, ?, ?, ?)", (name, image, image_id, commit))
                 con.execute("INSERT OR REPLACE INTO candidate_specs VALUES (?, ?, ?)", (name, image_id, build_spec_hash(project)))
         log.info("%s: build %s", name, "and scan complete" if success else "completed, scan failed")
+        return success
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         log.warning("%s: build failed: %s", name, type(exc).__name__)
         save_build(name, "error", image, commit, str(exc) if isinstance(exc, ValueError) else "Clone or build failed; check Docker logs.")
+        return False
     finally:
         active(name, "build", False)
         if release_lock:

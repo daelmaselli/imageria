@@ -64,11 +64,13 @@ def publish_candidate(project, expected_id, destination, credential, *, db, fing
         with db() as con:
             con.execute("UPDATE publications SET state='complete', details=?, updated=? WHERE name=?", ("Push complete. Verify package visibility on GHCR.", time.time(), name))
         log.info("%s: publication complete to %s", name, destination)
+        return True
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         detail = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else "Publication failed; check credentials, network and GHCR permissions."
         log.warning("%s: publication failed (%s)", name, type(exc).__name__)
         with db() as con:
             con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'error', ?, ?)", (name, destination, expected_id, detail, time.time()))
+        return False
     finally:
         active(name, "publish", False)
         if release_lock:

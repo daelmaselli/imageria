@@ -75,5 +75,6 @@ def run_check(project, db, fingerprint, log):
         log.info("%s: changes detected; baseline %s, current value %s", name, baseline[:12], current[:12])
     else:
         log.info("%s: no changes; value %s", name, current[:12])
+    return not bool(error)
 
 

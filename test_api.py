@@ -216,6 +216,14 @@ class InventoryApiTest(unittest.TestCase):
                 data = json.loads(handler.wfile.getvalue())
                 self.assertEqual(data["id"] if expected == 200 else data["error"]["code"], "abc" if expected == 200 else "operation_not_found")
 
+    def test_operation_records_reported_failure_without_throwing(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            operation_id = core_operations.start_all_project_checks(app.db, lock, lambda *args, **kwargs: False)
+            self.assertTrue(lock.acquire(timeout=3))
+            lock.release()
+            self.assertEqual(core_operations.get_operation(app.db, operation_id)["state"], "failed")
+
     def test_operation_worker_exception_is_failed_and_releases_lock(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             lock = threading.Lock()
