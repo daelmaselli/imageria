@@ -291,6 +291,17 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(api.list_stacks(app.db, active=True)["stacks"][0]["services"][0]["status"], "running")
             self.assertEqual(api.list_stacks(app.db)["stacks"][0]["services"][0]["status"], "incomplete")
 
+    def test_old_or_interrupted_inventory_does_not_report_live_results(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "source": {"kind": "checking"}, "registry": {"state": "changed"}, "scan": {"state": "running"}}
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))
+            service = api.list_stacks(app.db)["stacks"][0]["services"][0]
+            self.assertEqual(service["registry_state"], "unknown")
+            self.assertEqual(service["scan_state"], "error")
+            self.assertEqual(service["status"], "incomplete")
+            self.assertIn('status-dot pending', app.render_node(set()))
+
     def test_inventory_exposes_update_evidence_without_source_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "source": {"dockerfile": "/secret/path"}, "registry": {"state": "changed", "version": 2, "remote_config": "sha256:new"}, "scan": {"state": "complete", "eosl": False, "findings": [{"id": "CVE-1"}]}, "compose_tag": {"updates": [{"old": "image:1", "new": "image:2", "file": "/secret/path"}]}}

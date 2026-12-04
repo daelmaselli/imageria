@@ -132,6 +132,7 @@ def render_node(active, run, items, csrf_token):
         if not running:
             if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Check interrupted."}
             if scan.get("state") == "running": scan = {"state": "error", "detail": "Scan interrupted."}
+            if source.get("kind") == "checking": source = {"kind": "unknown", "detail": "Check interrupted."}
         stale_registry = registry.get("version") != 2 and registry.get("state") in ("ok", "changed")
         if stale_registry:
             registry = {"state": "unknown", "detail": "Previous result requires rechecking: the comparison method changed."}

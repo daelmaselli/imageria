@@ -4,7 +4,7 @@ import core_node_status
 
 
 def list_stacks(db, active=False, include_details=False):
-    """Return a stable subset of inventory, without internal paths or messages."""
+    """Return inventory; optional details include paths needed for guidance."""
     run, items = core_views.node_results(db)
     stacks = {}
     for item in items:
@@ -19,6 +19,8 @@ def list_stacks(db, active=False, include_details=False):
                 scan = {"state": "error"}
             if compose_tag.get("state") == "running":
                 compose_tag = {"state": "unknown"}
+            if source.get("kind") == "checking":
+                source = {"kind": "unknown"}
         stale_registry = registry.get("version") != 2 and registry.get("state") in ("ok", "changed")
         if stale_registry:
             registry = {"state": "unknown"}
@@ -31,8 +33,8 @@ def list_stacks(db, active=False, include_details=False):
             "container_name": item["name"], "image": item["reference"],
             "image_id": item["image_id"],
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
-            "registry_state": (item.get("registry") or {}).get("state", "unknown"),
-            "scan_state": (item.get("scan") or {}).get("state", "unknown"),
+            "registry_state": registry.get("state", "unknown"),
+            "scan_state": scan.get("state", "unknown"),
             "operating_system": {"family": (item.get("scan") or {}).get("family"), "release": (item.get("scan") or {}).get("release"), "end_of_support": (item.get("scan") or {}).get("eosl")},
             "vulnerabilities": (item.get("scan") or {}).get("counts"),
             "findings": scan.get("findings") or [],
