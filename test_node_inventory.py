@@ -65,7 +65,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('1 critiche', page)
             self.assertIn('14 altre', page)
             self.assertIn('Non verificato', page)
-            self.assertIn('Trivy: CVE gravi', page)
+            self.assertIn('CVE da monitorare', page)
             self.assertIn('CVE: non verificate', page)
             self.assertIn('data-detail="service-container"', page)
             self.assertIn('2 servizi', page)
@@ -78,7 +78,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (base_item["id"], json.dumps(base_item)))
             page = app.render_node(set())
             self.assertIn('status-dot warning', page)
-            self.assertIn('CVE rilevate · controlli incompleti', page)
+            self.assertIn('CVE da monitorare · controlli incompleti', page)
             self.assertIn('3 critiche', page)
             self.assertIn('Nuove versioni del tag Compose', page)
             # A different registry digest is an available pull, not a proven CVE fix.
@@ -189,6 +189,57 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertEqual(node.compare_registry(item)["state"], "changed")
         with mock.patch.object(node, "inspect_remote", side_effect=values[:2] + [subprocess.CalledProcessError(1, "skopeo")]):
             self.assertEqual(node.compare_registry(item)["state"], "unknown")
+
+    def test_untagged_pulled_image_uses_verified_origin_and_descriptor(self):
+        item = self.item()
+        old = json.dumps({"config": {"digest": "sha256:" + "a" * 64}}).encode()
+        current = json.dumps({"config": {"digest": "sha256:" + "b" * 64}}).encode()
+        old_digest = 'sha256:' + hashlib.sha256(old).hexdigest()
+        item.update(image_id=old_digest, descriptor=old_digest, repo_digests=[], pull_repositories=['docker.io/library/nginx'])
+        with mock.patch.object(node, 'inspect_remote', side_effect=[(current, json.loads(current)), (old, json.loads(old))]):
+            self.assertEqual(node.compare_registry(item)['state'], 'changed')
+        item['pull_repositories'] = ['docker.io/library/other']
+        with mock.patch.object(node, 'inspect_remote') as inspect:
+            self.assertEqual(node.compare_registry(item)['state'], 'unknown')
+            inspect.assert_not_called()
+        item['pull_repositories'] = ['docker.io/library/nginx']
+        item['descriptor'] = ''
+        with mock.patch.object(node, 'inspect_remote') as inspect:
+            self.assertEqual(node.compare_registry(item)['state'], 'unknown')
+            inspect.assert_not_called()
+
+    def test_pull_identity_fallback_is_used_only_for_matching_unambiguous_origin(self):
+        import base_inspection
+        item = self.item()
+        image = {'Id': item['image_id'], 'Descriptor': {'digest': item['image_id']}, 'Identity': {'Pull': [{'Repository': 'docker.io/library/nginx'}]}}
+        with mock.patch.object(base_inspection, 'docker_api', return_value=image):
+            info = base_inspection.docker_pull_identity(item)
+        self.assertEqual(info['repositories'], ['docker.io/library/nginx'])
+        self.assertEqual(info['descriptor'], item['image_id'])
+        image['Identity']['Build'] = [{'Ref': 'x'}]
+        with mock.patch.object(base_inspection, 'docker_api', return_value=image):
+            self.assertEqual(base_inspection.docker_pull_identity(item), {})
+        image['Identity'].pop('Build')
+        image['Id'] = 'sha256:' + 'f' * 64
+        with mock.patch.object(base_inspection, 'docker_api', return_value=image):
+            self.assertEqual(base_inspection.docker_pull_identity(item), {})
+
+    def test_service_guidance_distinguishes_known_actions_from_unknown_fixes(self):
+        scan = {'state': 'complete', 'counts': {'CRITICAL': 1}, 'eosl': False}
+        local_base = {'state': 'ok'}
+        no_tag = {'state': 'unknown'}
+        no_renovate = {'state': 'unknown'}
+        text = app.node_next_steps(False, 'ok', scan, {}, no_renovate, no_tag)
+        self.assertIn('Nessuna correzione verificata', text)
+        self.assertIn('controlli incompleti possono nascondere', text)
+        self.assertNotIn('fai pull e ricrea', text)
+        text = app.node_next_steps(False, 'changed', scan, {}, no_renovate, no_tag)
+        self.assertIn('fai pull e ricrea', text)
+        self.assertIn('Non è ancora noto se risolverà le CVE', text)
+        text = app.node_next_steps(True, 'not_applicable', scan, {'state': 'changed'}, {'state': 'ok'}, {'state': 'not_applicable'})
+        self.assertIn('nuova build locale', text)
+        text = app.node_next_steps(False, 'ok', {'state': 'complete', 'counts': {}, 'eosl': True}, {}, no_renovate, no_tag)
+        self.assertIn('versione supportata', text)
 
     def test_stack_check_keeps_other_stack_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

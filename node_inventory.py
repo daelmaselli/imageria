@@ -126,8 +126,13 @@ def compare_registry(item):
         return {"state": "unknown", "detail": "Riferimento registry non disponibile.", "version": 2}
     repo = normalized_repo(ref)
     local_digests = [d.split("@", 1)[1] for d in item["repo_digests"] if "@" in d and normalized_repo(d) == repo and DIGEST.fullmatch(d.split("@", 1)[1])]
+    # Containerd may keep an untagged image alive without RepoDigests. Only
+    # use its descriptor when the daemon confirms the matching pull origin.
+    descriptor = item.get("descriptor", "")
+    if not local_digests and DIGEST.fullmatch(descriptor) and any(normalized_repo(r) == repo for r in item.get("pull_repositories", [])):
+        local_digests = [descriptor]
     if not local_digests:
-        return {"state": "unknown", "detail": "Origine registry non confermata: potrebbe essere un'immagine costruita localmente.", "version": 2}
+        return {"state": "unknown", "detail": "Docker non conserva un riferimento al registry e un digest confrontabili per questa immagine.", "version": 2}
     try:
         raw, manifest = inspect_remote(remote_ref(ref))
         top, selected, config = platform_manifest(repo, raw, manifest, item)
@@ -277,6 +282,11 @@ def perform(db, scan_image, stack=None, renovate=None):
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configura una build, ma Docker non conferma l'origine dell'immagine in esecuzione."}
             else:
+                if origin == "remote" and not item.get("repo_digests"):
+                    pull_identity = base_inspection.docker_pull_identity(item)
+                    item["pull_repositories"] = pull_identity.get("repositories", [])
+                    if not item.get("descriptor"):
+                        item["descriptor"] = pull_identity.get("descriptor", "")
                 key = (item["reference"], item["image_id"], item["os"], item["arch"], item["variant"])
                 if key not in cache:
                     cache[key] = compare_registry(item)

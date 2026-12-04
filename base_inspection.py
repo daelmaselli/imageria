@@ -41,6 +41,20 @@ def docker_origin(item):
         return 'unknown'
 
 
+def docker_pull_identity(item):
+    """Return daemon-verified pull origins and descriptor for the immutable image."""
+    try:
+        image = docker_api('/images/' + quote(item['image_id'], safe='') + '/json?identity=true')
+        identity = image.get('Identity') or {}
+        if image.get('Id') != item['image_id'] or identity.get('Build') or not isinstance(identity.get('Pull'), list):
+            return {}
+        repositories = [entry['Repository'] for entry in identity['Pull'] if isinstance(entry, dict) and isinstance(entry.get('Repository'), str) and node.REFERENCE.fullmatch(entry['Repository'])]
+        descriptor = (image.get('Descriptor') or {}).get('digest', '')
+        return {'repositories': repositories, 'descriptor': descriptor if node.DIGEST.fullmatch(descriptor) else ''}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, http.client.HTTPException):
+        return {}
+
+
 def provenance(item):
     """Return Docker image materials bound to the exact running manifest.
 
