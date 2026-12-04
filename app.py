@@ -24,6 +24,7 @@ import yaml
 import node_inventory
 import api
 import core_operations
+import core_configuration
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -1341,6 +1342,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authenticate():
             return
+        if urlparse(self.path).path == "/api/v1/configuration":
+            try:
+                result = core_configuration.read_locked(LOCK, read_config)
+                status = 200
+            except OSError:
+                result, status = {"error": {"code": "configuration_unavailable"}}, 503
+            body = json.dumps(result).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if urlparse(self.path).path == "/api/v1/stacks":
             body = json.dumps(api.list_stacks(db), ensure_ascii=False).encode("utf-8")
             self.send_response(200)
@@ -1374,10 +1392,11 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications"):
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= 16384:
+                limit = 1048576 if self.path == "/api/v1/configuration" else 16384
+                if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= limit:
                     raise ValueError("invalid_request")
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
@@ -1395,12 +1414,19 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("invalid_request")
                     ticket, project, candidate = prepare_publication(data["project"])
                     status, result = 200, {"ticket": ticket, "project": project["name"], "destination": project["publish"]["image"], "candidate": candidate, "expires_in": 600}
-                else:
+                elif self.path == "/api/v1/publications":
                     if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
                         raise ValueError("invalid_request")
                     confirm_publication(data["ticket"], True)
-                if self.path != "/api/v1/publication-previews":
+                else:
+                    if set(data) != {"content", "revision"} or not all(isinstance(data[k], str) for k in data):
+                        raise ValueError("invalid_request")
+                    core_configuration.save_locked(data["content"], data["revision"], validate, LOCK, read_config, CONFIG)
+                    status, result = 200, {"revision": core_configuration.revision(data["content"])}
+                if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration"):
                     status, result = 202, {"state": "started"}
+            except core_configuration.ConfigurationConflict:
+                status, result = 409, {"error": {"code": "configuration_conflict"}}
             except core_operations.OperationError as exc:
                 status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
             except (ValueError, UnicodeError) as exc:
@@ -1495,14 +1521,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Dimensione configurazione non valida.")
             data = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
             raw, revision = data["config"][0], data["revision"][0]
-            validate(raw)
-            with LOCK:
-                if hashlib.sha256(read_config().encode()).hexdigest() != revision:
-                    self.page("Il file è cambiato: ricarica la pagina prima di salvare.", 409)
-                    return
-                temp = CONFIG.with_suffix(".tmp")
-                temp.write_text(raw, encoding="utf-8")
-                os.replace(temp, CONFIG)
+            try:
+                core_configuration.save_locked(raw, revision, validate, LOCK, read_config, CONFIG)
+            except core_configuration.ConfigurationConflict:
+                self.page("Il file è cambiato: ricarica la pagina prima di salvare.", 409)
+                return
             self.page("Configurazione salvata.")
         except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
             self.page(f"Configurazione non salvata: {exc}", 400)

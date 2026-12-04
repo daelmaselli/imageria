@@ -9,9 +9,22 @@ from unittest import mock
 import api
 import app
 import core_operations
+import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_configuration_rejects_stale_revision_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yaml"
+            path.write_text("projects: []\n")
+            lock = threading.Lock()
+            read = lambda: path.read_text(encoding="utf-8")
+            original = core_configuration.read_locked(lock, read)
+            path.write_text("projects: []\n# external edit\n")
+            with self.assertRaises(core_configuration.ConfigurationConflict):
+                core_configuration.save_locked("projects: []\n# new\n", original["revision"], lambda raw: None, lock, read, path)
+            self.assertIn("external edit", read())
+
     def test_publication_api_requires_explicit_visibility_confirmation(self):
         body = json.dumps({"ticket": "example", "visibility_confirmed": False}).encode()
         handler = object.__new__(app.Handler)
