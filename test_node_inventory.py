@@ -60,7 +60,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertEqual(page.count('class="stack"'), 2)
             self.assertEqual(page.count('class="service-row"'), 3)
-            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot warning', page)
             self.assertIn('status-dot pending', page)
             self.assertIn('1 critiche', page)
             self.assertIn('14 altre', page)
@@ -69,6 +69,52 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('CVE: non verificate', page)
             self.assertIn('data-detail="service-container"', page)
             self.assertIn('2 servizi', page)
+
+    def test_bollino_depends_on_possible_action_and_worst_stack_service(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            base_item = self.item()
+            base_item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {"CRITICAL": 3, "HIGH": 77}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (base_item["id"], json.dumps(base_item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot warning', page)
+            self.assertIn('CVE rilevate · controlli incompleti', page)
+            self.assertIn('3 critiche', page)
+            self.assertIn('Nuove versioni del tag Compose', page)
+            # A different registry digest is an available pull, not a proven CVE fix.
+            changed = dict(base_item, id="changed", service="api", registry={"state": "changed", "version": 2})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (changed["id"], json.dumps(changed)))
+            page = app.render_node(set())
+            self.assertIn('status-dot error', page)
+            self.assertIn('Aggiornamento disponibile', page)
+            self.assertIn('<span class="status-dot error"></span><h3>stack</h3>', page)
+
+    def test_renovate_partial_proposal_and_eol_are_actionable(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, registry={"state": "not_applicable"}, renovate={"state": "partial", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20"}]}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('Aggiornamento disponibile', page)
+            self.assertIn('Analisi parziale', page)
+            item.update(renovate={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": True})
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            page = app.render_node(set())
+            self.assertIn('status-dot error', page)
+            self.assertIn('Sistema fuori supporto', page)
+
+    def test_no_cves_and_unchecked_new_tag_is_not_green(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot pending', page)
+            self.assertIn('controllo di nuovi tag nei file Compose non è ancora disponibile', page)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
         with tempfile.TemporaryDirectory() as tmp:

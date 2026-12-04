@@ -745,13 +745,21 @@ def render_node(active):
         local = source.get("kind") == "local"
         ren_state = renovation.get("state", "unknown")
         base = item.get("base_digest") or {"state": "unknown"}
-        if scan_state == "complete" and (scan.get("eosl") or counts.get("CRITICAL", 0) or counts.get("HIGH", 0)):
-            row_style, overall = "error", "Critico"
-        elif registry_state == "changed" or ren_state == "updates" or base.get("state") == "changed" or (scan_state == "complete" and total):
-            row_style, overall = "warning", "Attenzione"
+        # Color represents whether there is an actionable next step; the CVE
+        # severity remains visible separately in the Trivy badges and details.
+        needs_update = registry_state == "changed" or base.get("state") == "changed" or ren_state == "updates" or bool(renovation.get("updates"))
+        incomplete = (scan_state != "complete" or scan.get("eosl") is None or
+                      (local and (ren_state != "ok" or base.get("state") != "ok")) or
+                      (not local and (source.get("kind") != "remote" or registry_state != "ok" or not item.get("compose_tag_check_complete", False))))
+        if needs_update:
+            row_style, overall = "error", "Aggiornamento disponibile"
+        elif scan_state == "complete" and scan.get("eosl"):
+            row_style, overall = "error", "Sistema fuori supporto"
+        elif scan_state == "complete" and total:
+            row_style, overall = "warning", "CVE rilevate" + (" · controlli incompleti" if incomplete else "")
         elif registry_state == "running" or scan_state == "running" or source.get("kind") == "checking":
             row_style, overall = "running", "In corso"
-        elif scan_state != "complete" or scan.get("eosl") is None or (local and (ren_state != "ok" or base.get("state") != "ok")) or (not local and (source.get("kind") != "remote" or registry_state != "ok")):
+        elif incomplete:
             row_style, overall = "pending", "Non verificato"
         else:
             row_style, overall = "ok", "Regolare"
@@ -789,7 +797,7 @@ def render_node(active):
             registry_html = f'<section><h4>Versioni dei FROM · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Analisi del Dockerfile senza modifiche."))}</p>{updates_html}<h4>Basi usate nella build · Docker / Skopeo</h4><p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Provenienza della build non disponibile."))}</p>{base_list}<p>Compose prevede una build locale: nessun registry di destinazione richiesto.</p></section>'
 
         else:
-            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
+            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}<h4>Nuove versioni del tag Compose · Renovate</h4><p><b>Non verificato.</b> Il controllo di nuovi tag nei file Compose non è ancora disponibile.</p>{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
         row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks"><span>{cve_summary}</span><span>{overall} · Trivy: {escape(scan_label)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
@@ -799,7 +807,7 @@ def render_node(active):
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
         groups.append(f'<article class="stack"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}" open><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Il bollino indica lo stato complessivo. I conteggi Trivy sono rilevamenti, anche ripetuti su pacchetti diversi.</small></p><div class="stack-list">{content}</div>'
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Il bollino evidenzia interventi disponibili e controlli incompleti; le CVE restano visibili a parte. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
 
 
 
