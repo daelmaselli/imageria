@@ -1371,7 +1371,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration"):
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 limit = 1048576 if self.path == "/api/v1/configuration" else 16384
@@ -1397,12 +1397,17 @@ class Handler(BaseHTTPRequestHandler):
                     if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
                         raise ValueError("invalid_request")
                     confirm_publication(data["ticket"], True)
-                else:
+                elif self.path == "/api/v1/configuration":
                     if set(data) != {"content", "revision"} or not all(isinstance(data[k], str) for k in data):
                         raise ValueError("invalid_request")
                     core_configuration.save_locked(data["content"], data["revision"], validate, LOCK, read_config, CONFIG)
                     status, result = 200, {"revision": core_configuration.revision(data["content"])}
-                if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration"):
+                else:
+                    if set(data) != {"name", "username", "token"} or not all(isinstance(data[k], str) for k in data):
+                        raise ValueError("invalid_request")
+                    save_credential(data["name"], data["username"], data["token"])
+                    status, result = 200, {"state": "saved"}
+                if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials"):
                     status, result = 202, {"state": "started"}
             except core_configuration.ConfigurationConflict:
                 status, result = 409, {"error": {"code": "configuration_conflict"}}

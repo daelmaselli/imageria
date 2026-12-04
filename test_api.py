@@ -13,6 +13,23 @@ import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_credentials_api_does_not_return_secret(self):
+        body = json.dumps({"name": "registry", "username": "alice", "token": "sensitive-token"}).encode()
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/credentials"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        handler.rfile = io.BytesIO(body)
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        with mock.patch.object(app, "save_credential") as save:
+            handler.do_POST()
+        save.assert_called_once_with("registry", "alice", "sensitive-token")
+        handler.send_response.assert_called_once_with(200)
+        self.assertNotIn(b"sensitive-token", handler.wfile.getvalue())
+
     def test_configuration_rejects_stale_revision_without_overwriting(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.yaml"
