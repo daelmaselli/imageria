@@ -187,3 +187,17 @@ def check_stack(items, runner=renovate_images):
         return selected
     except (OSError, ValueError, TypeError, json.JSONDecodeError, yaml.YAMLError, subprocess.SubprocessError):
         return {item['id']: {'state': 'unknown', 'detail': 'Impossibile leggere i file Compose autorizzati o completare Renovate.'} for item in items}
+
+
+def check_running_image(reference, runner=renovate_images):
+    """Suggest tags for the observed image without claiming its Compose source."""
+    if not valid_image(reference):
+        return {'state': 'unknown', 'scope': 'running', 'detail': 'Riferimento in esecuzione non riconosciuto.'}
+    try:
+        result = copy.deepcopy(runner([reference]).get(reference) or {'state': 'unknown'})
+        result['scope'] = 'running'
+        result['state'] = 'partial' if result.get('state') in ('complete', 'updates', 'partial') else 'unknown'
+        result['detail'] = 'Proposta basata sull’immagine in esecuzione: il file Compose e il riferimento configurato non sono stati verificati.'
+        return result
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, yaml.YAMLError, subprocess.SubprocessError):
+        return {'state': 'unknown', 'scope': 'running', 'detail': 'Ricerca di tag alternativi non riuscita; ripeti il controllo.'}

@@ -192,9 +192,15 @@ def set_active(name, check, active):
             ACTIVE.discard((name, check))
 
 
-def scan_image(image, source):
+def scan_image(image, source, platform=None):
+        command = ["trivy", "image", "--image-src", source, "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(DATA / "trivy-cache")]
+        if platform:
+            if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?", platform):
+                raise ValueError("Piattaforma non valida.")
+            command.extend(["--platform", platform])
+        command.append(image)
         result = subprocess.run(
-            ["trivy", "image", "--image-src", source, "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(DATA / "trivy-cache"), image],
+            command,
             capture_output=True, text=True, timeout=900, env=dict(os.environ, HOME="/nonexistent"),
         )
         if result.returncode:
@@ -717,7 +723,7 @@ def confirmed_from_updates(renovation):
             and re.search(r"^\+\s*FROM\s+", u["diff"], re.IGNORECASE | re.MULTILINE)]
 
 
-def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False):
+def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files=""):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
     if not local and not origin_unknown and registry_state == "changed":
@@ -726,10 +732,30 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         actions.append("Una base usata dalla build è cambiata: valuta una nuova build locale e ricrea il servizio, poi ripeti la scansione. La risoluzione delle CVE non è ancora verificata.")
     if local and confirmed_from_updates(renovation):
         actions.append("Renovate propone un aggiornamento del Dockerfile: esamina la proposta, poi valuta una build locale e una nuova scansione.")
-    if not local and not origin_unknown and compose_tag.get("updates"):
-        actions.append("Renovate propone un tag diverso nel Compose: esamina la proposta e la compatibilità; se la adotti, aggiorna il file, fai pull e ricrea il servizio.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
-        actions.append("Il sistema è fuori supporto: cerca una versione supportata e verifica la compatibilità prima di aggiornare.")
+        os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Il sistema operativo"
+        actions.append(f"Trivy segnala {os_name} fuori supporto nell'immagine in esecuzione. Questo riguarda la distribuzione contenuta nell'immagine, non verifica il supporto del tag applicativo. Per rientrare nel supporto serve un'immagine con una versione supportata della distribuzione.")
+        if local:
+            actions.append("Per la build locale, valuta una base supportata nel Dockerfile e verifica una nuova build prima di applicarla.")
+    if not local and not origin_unknown and compose_tag.get("updates"):
+        updates = compose_tag["updates"]
+        if compose_tag.get("scope") == "running":
+            actions.append("Renovate propone un tag alternativo partendo dal riferimento in esecuzione. Il Compose non è stato letto: verifica quale file e quale riga aggiornare.")
+        else:
+            actions.append("Renovate propone un tag diverso nel Compose: esamina la proposta e la compatibilità; se la adotti, aggiorna il file, fai pull e ricrea il servizio.")
+        for update in updates:
+            actions.append(f"Candidata non applicata: {update.get('old', '')} → {update.get('new', '')}.")
+        if candidate:
+            if candidate.get("state") == "complete":
+                system = ' '.join(filter(None, (candidate.get("family"), candidate.get("release")))) or "Sistema operativo non identificato"
+                state = "supportato secondo Trivy" if candidate.get("eosl") is False else "fuori supporto secondo Trivy" if candidate.get("eosl") is True else "con supporto non determinato da Trivy"
+                actions.append(f"Verifica della candidata {candidate.get('reference', '')}: {system}, {state}. La scansione riguarda il digest indicato nei dettagli e non verifica la compatibilità con il servizio.")
+            else:
+                actions.append(f"La candidata {candidate.get('reference', '')} non è stata verificata: {candidate.get('detail', 'ripeti il controllo.')}")
+        else:
+            actions.append("La candidata non è ancora stata verificata con Trivy: ripeti «Controlla stack».")
+    elif scan.get("state") == "complete" and scan.get("eosl") is True and not local:
+        actions.append("Non è ancora stata individuata una proposta verificata: premi «Controlla stack» per cercare un tag alternativo.")
     if registry_state == "unknown" and not local:
         missing.append("Il registry non è confrontabile: ripeti «Controlla stack» e, se serve, verifica rete e accesso al registry.")
     if scan.get("state") not in ("complete", "running"):
@@ -743,7 +769,11 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     if local and renovation.get("updates") and not confirmed_from_updates(renovation):
         missing.append("Renovate propone modifiche, ma non è stato possibile confermare un cambio nel FROM: verifica i dettagli.")
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
-        missing.append("Per cercare altri tag, verifica l'accesso al file Compose e ripeti il controllo; consulta i dettagli se Renovate segnala un'analisi parziale.")
+        if compose_tag.get("scope") == "running":
+            paths = ', '.join(p for p in compose_files.split(',') if p)
+            missing.append("Il Compose non è accessibile: la proposta riguarda il riferimento in esecuzione e non identifica una modifica al file." + (" Docker indica: " + paths + "." if paths else "") + " Per individuare la riga da cambiare, rendi accessibile il file Compose e ripeti il controllo.")
+        else:
+            missing.append("Per cercare altri tag, verifica l'accesso al file Compose e ripeti il controllo; consulta i dettagli se Renovate segnala un'analisi parziale.")
     if local:
         missing.append("Le modifiche ai sorgenti non sono ancora confrontate con la build in esecuzione.")
     if local and base.get("state") not in ("ok", "changed"):
@@ -850,9 +880,11 @@ def render_node(active):
         elif local and from_updates:
             row_next = "Modifica Dockerfile proposta: apri per valutarla"
         elif third_party and tag_updates:
-            row_next = "Nuovo tag proposto: apri per valutarlo"
+            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Sistema operativo"
+            row_next = f"{os_name} fuori supporto · tag proposto" if scan_state == "complete" and scan.get("eosl") else "Nuovo tag proposto: apri per valutarlo"
         elif (local or third_party) and scan_state == "complete" and scan.get("eosl"):
-            row_next = "Sistema fuori supporto: valuta la migrazione"
+            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Sistema operativo"
+            row_next = f"{os_name} nell'immagine è fuori supporto"
         elif row_style == "running":
             row_next = "Controllo in corso"
         elif row_style == "pending" and stale_registry:
@@ -861,12 +893,10 @@ def render_node(active):
             row_next = "Verifica da completare: apri per i dettagli"
         else:
             row_next = "Nessun aggiornamento rilevato" + (" · altre verifiche incomplete" if extra_incomplete else "")
-        if not local:
-            cve_summary = ""
-        elif scan_state == "complete":
+        if scan_state == "complete":
             critical = counts.get("CRITICAL", 0)
             other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
-            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill pending">{critical} critiche</span> <span class="cve-pill pending">{other} altre</span>'
+            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critiche</span> <span class="cve-pill {"warning" if other else "ok"}">{other} altre</span>'
         else:
             cve_summary = f'<span class="cve-pill pending">CVE: {"in corso" if scan_state == "running" else "non verificate"}</span>'
         scan_detail = (f"{total} rilevamenti · Critiche {counts.get('CRITICAL', 0)} · Alte {counts.get('HIGH', 0)} · Medie {counts.get('MEDIUM', 0)} · Basse {counts.get('LOW', 0)} · Sconosciute {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scansione in corso."))
@@ -908,20 +938,23 @@ def render_node(active):
             tag_items = ''.join(f'<li><code>{escape(u.get("old", ""))}</code> → <code>{escape(u.get("new", ""))}</code> ({escape(u.get("kind") or "aggiornamento")})</li>' for u in tag_updates)
             tag_warnings = ''.join(f'<li>{escape(w)}</li>' for w in compose_tag.get("warnings") or [])
             tag_file = f'<p>File: <code>{escape(compose_tag["file"])}</code> · riferimento configurato: <code>{escape(compose_tag.get("configured", ""))}</code></p>' if compose_tag.get("file") else ''
-            tag_proposals = f'<p>Modifiche proposte — non applicate:</p><ul>{tag_items}</ul>' if tag_items else ''
+            tag_caption = "Tag candidati dall'immagine in esecuzione — file Compose non verificato:" if compose_tag.get("scope") == "running" else "Modifiche proposte — non applicate:"
+            tag_proposals = f'<p>{escape(tag_caption)}</p><ul>{tag_items}</ul>' if tag_items else ''
             tag_warnings_html = f'<p>Verifiche incomplete:</p><ul>{tag_warnings}</ul>' if tag_warnings else ''
             tag_detail = compose_tag.get("detail") or ("Renovate analizza solo i riferimenti alle immagini; nessun file viene modificato." if tag_state != "running" else "Analisi in corso.")
-            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}<h4>Nuove versioni del tag Compose · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Risultati dei controlli e dettagli tecnici</summary><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</details></div></details>'''
+            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}<h4>Nuove versioni del tag · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
+        candidate = item.get("candidate_check") or {}
+        candidate_details = (f'<p>Digest della candidata verificata: <code>{escape(candidate.get("digest", ""))}</code> · piattaforma: {escape(candidate.get("platform", ""))}. Una scansione non verifica compatibilità o comportamento del servizio.</p>' if candidate.get("state") == "complete" else '')
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "")}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Risultati dei controlli e dettagli tecnici</summary><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}
     for name, rows in stacks.items():
         label = "servizio" if len(rows) == 1 else "servizi"
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
-        groups.append(f'<article class="stack"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}" open><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
+        groups.append(f'<article class="stack" data-status="{group_style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}"{' open' if group_style != "ok" else ''}><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>I bollini indicano aggiornamenti e fine supporto; le CVE sono conteggiate separatamente. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>I bollini indicano aggiornamenti e fine supporto; le etichette CVE indicano la gravità ma non cambiano il bollino. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
 
 
 
@@ -1114,6 +1147,7 @@ def render(message="", watch_check=False):
     .tabs{{display:flex;gap:4px;border-bottom:1px solid #d6ddd6;margin-top:25px}}.tab{{color:#6b786f;background:transparent;border-radius:0;padding:13px 22px;border-bottom:3px solid transparent;font-size:16px;font-weight:600}}.tab[aria-selected="true"]{{color:#285c3e;border-bottom-color:#285c3e}}.tab-panel[hidden]{{display:none}}.stack-list{{display:grid;gap:16px}}.stack{{padding:20px}}.stack .stack-title{{display:flex;align-items:center;margin-bottom:16px}}.stack-title span{{font-size:13px}}.stack .stack-columns{{display:grid;grid-template-columns:26% 32% 42%;padding:0 16px 8px 36px;color:#77837a;font-size:11px;text-transform:uppercase;font-weight:bold}}.service-row{{margin:6px 0;border-radius:8px;font-size:14px;overflow:hidden}}.service-row.ok{{background:#edf5ef}}.service-row.warning{{background:#fff5df}}.service-row.error{{background:#fce9e7}}.service-row.pending{{background:#eff1ef}}.service-row.running{{background:#e8f1fc}}.service-summary{{cursor:pointer;display:grid;grid-template-columns:20px 26% 32% 1fr;gap:0;align-items:center;padding:12px 16px;list-style:none;color:#242b28}}.service-summary::-webkit-details-marker{{display:none}}.service-summary::before{{content:"▸";color:currentColor;font-size:18px}}.service-row[open]>.service-summary::before{{content:"▾"}}.service-name{{font-size:15px;display:flex;flex-direction:column;gap:3px}}.service-name small{{overflow-wrap:anywhere}}.service-image{{overflow-wrap:anywhere;padding-right:10px}}.service-checks{{display:flex;flex-direction:column;gap:4px;color:#405046;font-size:12px}}.stack .service-details{{display:block;border-top:1px solid #dce5dc;background:#fff;padding:14px 20px 20px 36px;overflow-wrap:anywhere}}.stack .service-details p{{font-size:13px}}.stack .service-detail-columns{{display:grid;grid-template-columns:1fr 1fr;gap:24px}}.stack .service-details section{{margin:0;padding:0;border:0}}.service-details h4{{margin:8px 0}}.vulnerabilities{{font-size:13px}}@media(max-width:700px){{.stack .stack-columns{{display:none}}.service-summary{{grid-template-columns:20px 1fr;gap:5px}}.service-image,.service-checks{{grid-column:2}}.stack .service-detail-columns{{grid-template-columns:1fr;gap:8px}}}}
     .stack .next-steps{{display:block;background:#f4f8f3;border:1px solid #dfe9dc;border-radius:8px;padding:12px 16px;margin:12px 0;color:#263c2d}}.next-steps ul{{margin:8px 0;padding-left:20px}}.next-steps li{{margin:4px 0}}.next-steps details,.checks-more{{font-size:13px}}.checks-more>summary{{cursor:pointer;color:#285c3e;font-weight:600;padding:8px 0}}
     .stack{{position:relative}}.stack .stack-title{{display:flex;align-items:center;gap:10px;margin-bottom:16px;cursor:pointer;padding-right:160px;list-style:none}}.stack-title::-webkit-details-marker{{display:none}}.stack-title::before{{content:"▸"}}.stack-toggle[open]>.stack-title::before{{content:"▾"}}.stack-check{{position:absolute;right:20px;top:15px;z-index:1}}.stack-check button{{background:#fff;color:#285c3e;border:1px solid #adc4b3;padding:8px 12px}}.status-dot{{display:inline-block;width:12px;height:12px;min-width:12px;border-radius:50%}}.status-dot.ok{{background:#398b59}}.status-dot.warning{{background:#dca329}}.status-dot.error{{background:#c73c34}}.status-dot.pending{{background:#98a39c}}.status-dot.running{{background:#4286c5}}.service-row{{background:#fff;border:1px solid #e1e6df}}.service-summary{{grid-template-columns:20px 20px 25% 31% 1fr}}.service-image{{display:flex;flex-direction:column;gap:4px}}.cve-pill{{display:inline-block;border-radius:20px;padding:4px 8px;font-size:12px;font-weight:bold}}.cve-label{{font-weight:bold}}.service-details pre{{white-space:pre-wrap;overflow-wrap:anywhere}}@media(max-width:700px){{.service-summary{{grid-template-columns:20px 20px 1fr}}.service-image,.service-checks{{grid-column:3}}.stack .stack-title{{padding-right:130px}}.stack-check button{{font-size:12px}}}}
+    .stack[data-status="ok"]{{background:#f3faf4;border-color:#dbeadd}}.stack[data-status="warning"]{{background:#fffaf0;border-color:#f0e5c7}}.stack[data-status="error"]{{background:#fff5f3;border-color:#f0dfda}}.stack[data-status="running"]{{background:#f1f7fd;border-color:#dce9f5}}.stack[data-status="pending"]{{background:#f7f8f6;border-color:#e1e6df}}
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub">La tua officina per immagini container</p></div><span class="badge">PROTOTIPO</span></header>
     {f'<div class="notice">{escape(message)}</div>' if message else ''}{f'<div class="notice">Configurazione non valida: {escape(config_error)}</div>' if config_error else ''}
     <nav class="tabs" aria-label="Sezioni dashboard"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true">Local</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false">Remote</button></nav>

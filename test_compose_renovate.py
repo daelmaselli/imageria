@@ -111,6 +111,62 @@ class ComposeRenovateTest(unittest.TestCase):
             self.assertIn('non coincide', results['replica']['warnings'][0])
             runner.assert_called_once_with(['alpine:3.17'])
 
+    def test_running_reference_proposal_never_claims_compose_was_read(self):
+        runner = mock.Mock(return_value={'nginx:1.27-alpine': {'state': 'updates', 'updates': [{'old': 'nginx:1.27-alpine', 'new': 'nginx:1.31-alpine'}], 'warnings': []}})
+        result = cr.check_running_image('nginx:1.27-alpine', runner)
+        self.assertEqual(result['state'], 'partial')
+        self.assertEqual(result['scope'], 'running')
+        self.assertEqual(result['updates'][0]['new'], 'nginx:1.31-alpine')
+        self.assertIn('Compose', result['detail'])
+        self.assertNotIn('file', result)
+        bad = cr.check_running_image('user:secret@registry.example/image:1', runner)
+        self.assertEqual(bad['state'], 'unknown')
+        runner.assert_called_once()
+
+    def test_eol_candidate_appears_in_primary_guidance_without_false_file_claim(self):
+        scan = {'state': 'complete', 'counts': {}, 'family': 'alpine', 'release': '3.21.3', 'eosl': True}
+        tag = {'state': 'partial', 'scope': 'running', 'updates': [{'old': 'nginx:1.27-alpine', 'new': 'nginx:1.31-alpine'}]}
+        candidate = {'state': 'complete', 'reference': 'nginx:1.31-alpine', 'family': 'alpine', 'release': '3.24.4', 'eosl': False}
+        page = app.node_next_steps(False, 'ok', scan, {}, {}, tag, candidate=candidate, compose_files='/root/docker/test/compose.yaml')
+        self.assertIn('alpine 3.21.3 fuori supporto', page)
+        self.assertIn('distribuzione contenuta', page)
+        self.assertIn('nginx:1.27-alpine → nginx:1.31-alpine', page)
+        self.assertIn('alpine 3.24.4, supportato secondo Trivy', page)
+        self.assertIn('non verifica la compatibilità', page)
+        self.assertIn('file Compose e il riferimento configurato non sono stati verificati', cr.check_running_image('nginx:1.27-alpine', lambda _: {'nginx:1.27-alpine': {'state': 'complete'}})['detail'])
+        self.assertIn('/root/docker/test/compose.yaml', page)
+        self.assertNotIn('propone un tag diverso nel Compose', page)
+
+    def test_candidate_remote_scan_pins_digest_and_platform(self):
+        item = {'os': 'linux', 'arch': 'amd64', 'variant': ''}
+        digest = 'sha256:' + 'b' * 64
+        scanner = mock.Mock(return_value=([{'severity': 'HIGH'}], 'alpine', '3.24.4', False))
+        with mock.patch.object(node, 'inspect_remote', return_value=(b'{}', {})), mock.patch.object(node, 'platform_manifest', return_value=(digest, 'sha256:' + 'c' * 64, 'sha256:' + 'd' * 64)):
+            result = node.verify_tag_candidate('nginx:1.31-alpine', item, scanner)
+        scanner.assert_called_once_with('docker.io/library/nginx@' + digest, 'remote', platform='linux/amd64')
+        self.assertEqual(result['state'], 'complete')
+        self.assertFalse(result['eosl'])
+        self.assertEqual(result['counts']['HIGH'], 1)
+        with mock.patch.object(node, 'inspect_remote', side_effect=OSError()):
+            result = node.verify_tag_candidate('nginx:1.31-alpine', item, scanner)
+        self.assertEqual(result['state'], 'unknown')
+        self.assertNotIn('eosl', result)
+
+    def test_worker_only_looks_up_running_reference_for_remote_eol(self):
+        import base_inspection
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            item = {'id': 'remote', 'project': 'p', 'service': 'web', 'name': 'web', 'reference': 'nginx:1.27-alpine', 'compose_dir': '/unavailable', 'compose_files': '/unavailable/compose.yaml', 'image_id': 'sha256:' + 'a' * 64, 'os': 'linux', 'arch': 'amd64', 'variant': '', 'repo_digests': []}
+            proposal = {'state': 'partial', 'scope': 'running', 'updates': [{'old': item['reference'], 'new': 'nginx:1.31-alpine'}]}
+            candidate = {'state': 'complete', 'reference': 'nginx:1.31-alpine', 'eosl': False}
+            with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(base_inspection, 'docker_origin', return_value='remote'), mock.patch.object(base_inspection, 'docker_pull_identity', return_value={}), mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}), mock.patch.object(cr, 'check_stack', return_value={'remote': {'state': 'unknown'}}), mock.patch.object(cr, 'check_running_image', return_value=proposal) as lookup, mock.patch.object(node, 'verify_tag_candidate', return_value=candidate) as verify:
+                node.perform(app.db, mock.Mock(return_value=([], 'alpine', '3.21.3', True)), stack='p')
+            lookup.assert_called_once_with('nginx:1.27-alpine')
+            verify.assert_called_once()
+            with app.db() as con:
+                stored = json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0])
+            self.assertEqual(stored['candidate_check'], candidate)
+            self.assertEqual(stored['compose_tag']['scope'], 'running')
+
     def test_stack_worker_records_remote_tag_result_without_touching_local_build(self):
         import base_inspection
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):

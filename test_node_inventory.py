@@ -83,9 +83,11 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot ok', page)
             self.assertIn('Nessun aggiornamento rilevato', page)
             summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
-            self.assertNotIn('CVE', summary)
+            self.assertIn('CVE', summary)
+            self.assertIn('cve-pill error', summary)
+            self.assertIn('cve-pill warning', summary)
             self.assertIn('Critiche 3', page)
-            self.assertIn('Nuove versioni del tag Compose', page)
+            self.assertIn('Nuove versioni del tag · Renovate', page)
             # A different registry digest is an available pull, not a proven CVE fix.
             changed = dict(base_item, id="changed", service="api", registry={"state": "changed", "version": 2})
             with app.db() as con:
@@ -94,6 +96,8 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot error', page)
             self.assertIn('Aggiornamento disponibile', page)
             self.assertIn('<span class="status-dot error"></span><h3>stack</h3>', page)
+            self.assertIn('data-status="error"', page)
+            self.assertIn('data-detail="stack-stack" open><summary', page)
 
     def test_renovate_partial_proposal_and_eol_are_actionable(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -121,7 +125,9 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
             summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
-            self.assertNotIn('CVE', summary)
+            self.assertIn('CVE', summary)
+            self.assertIn('cve-pill error', summary)
+            self.assertIn('cve-pill warning', summary)
             self.assertIn('Critiche 3', page)
             item['scan'] = {"state": "error", "detail": "Scansione non disponibile"}
             with app.db() as con:
@@ -139,7 +145,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
             self.assertIn('4 critiche', page)
-            self.assertNotIn('cve-pill error', page)
+            self.assertIn('cve-pill error', page)
             self.assertNotIn('cve-pill warning', page)
             item['renovate'] = {"state": "updates", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20", "diff": ""}]}
             with app.db() as con:
@@ -219,9 +225,11 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot ok', summary)
             self.assertIn('99 critiche', summary)
             self.assertIn('5 altre', summary)
-            self.assertNotIn('cve-pill error', summary)
-            self.assertNotIn('cve-pill warning', summary)
+            self.assertIn('cve-pill error', summary)
+            self.assertIn('cve-pill warning', summary)
             self.assertIn('<span class="status-dot ok"></span><h3>stack</h3>', page)
+            self.assertIn('data-status="ok"', page)
+            self.assertIn('data-detail="stack-stack"><summary', page)
             self.assertIn('rilevamenti Trivy restano disponibili', page)
             item['base_digest'] = {'state': 'changed'}
             with app.db() as con:

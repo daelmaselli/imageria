@@ -214,6 +214,27 @@ def scan_local(item, scan_image):
         return {"state": "error", "detail": "Scansione Trivy non riuscita; risultato sconosciuto."}
 
 
+def verify_tag_candidate(reference, item, scan_image):
+    """Scan one candidate by immutable registry digest and requested platform."""
+    import compose_renovate
+    if not compose_renovate.valid_image(reference):
+        return {"state": "unknown", "reference": "", "detail": "Riferimento candidato non valido."}
+    platform = '/'.join(filter(None, (item.get("os"), item.get("arch"), item.get("variant"))))
+    if not item.get("os") or not item.get("arch"):
+        return {"state": "unknown", "reference": reference, "detail": "Piattaforma del container non disponibile."}
+    try:
+        repo = normalized_repo(reference)
+        raw, manifest = inspect_remote(remote_ref(reference))
+        digest, selected, _ = platform_manifest(repo, raw, manifest, item)
+        immutable = repo + '@' + digest
+        findings, family, release, eosl = scan_image(immutable, "remote", platform=platform)
+        counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
+        return {"state": "complete", "reference": reference, "digest": digest, "platform_manifest": selected, "platform": platform,
+                "family": family, "release": release, "eosl": eosl, "counts": counts}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+        return {"state": "unknown", "reference": reference, "detail": "Non è stato possibile verificare l'immagine candidata per questa piattaforma."}
+
+
 def perform(db, scan_image, stack=None, renovate=None):
     """Refresh only the requested stack; preserve all other observations."""
     try:
@@ -240,6 +261,7 @@ def perform(db, scan_image, stack=None, renovate=None):
         import base_inspection
         import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
+        runtime_tag_checks, candidate_checks = {}, {}
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             if source_key not in sources:
@@ -295,6 +317,23 @@ def perform(db, scan_image, stack=None, renovate=None):
             if item["image_id"] not in scans:
                 scans[item["image_id"]] = scan_local(item, scan_image)
             item["scan"] = scans[item["image_id"]]
+            # When the OS is EOL, find an alternative even if the Compose file
+            # is unavailable; this is advice about the observed reference only.
+            if origin == "remote" and item["scan"].get("state") == "complete" and item["scan"].get("eosl") is True:
+                tag = item["compose_tag"]
+                if tag.get("state") == "unknown":
+                    if item["reference"] not in runtime_tag_checks:
+                        log.info("%s/%s: ricerca di tag alternativi per sistema fuori supporto", item["project"], item["service"])
+                        runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
+                    tag = item["compose_tag"] = runtime_tag_checks[item["reference"]]
+                updates = tag.get("updates") or []
+                if updates:
+                    candidate = updates[0].get("new", "")
+                    candidate_key = (candidate, item.get("os"), item.get("arch"), item.get("variant"))
+                    if candidate_key not in candidate_checks:
+                        log.info("%s/%s: verifica Trivy della prima candidata Renovate", item["project"], item["service"])
+                        candidate_checks[candidate_key] = verify_tag_candidate(candidate, item, scan_image)
+                    item["candidate_check"] = candidate_checks[candidate_key]
             item["checked"] = time.time()
             tag_state = item["compose_tag"].get("state")
             if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["scan"].get("state") == "complete" and tag_state in ("complete", "updates", "not_applicable"):
