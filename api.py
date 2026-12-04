@@ -35,6 +35,16 @@ def list_stacks(db, active=False):
             "scan_state": (item.get("scan") or {}).get("state", "unknown"),
             "operating_system": {"family": (item.get("scan") or {}).get("family"), "release": (item.get("scan") or {}).get("release"), "end_of_support": (item.get("scan") or {}).get("eosl")},
             "vulnerabilities": (item.get("scan") or {}).get("counts"),
+            "findings": scan.get("findings") or [],
+            "registry": {key: registry.get(key) for key in ("state", "remote_manifest", "remote_config")},
+            "origin": item.get("actual_origin", "unknown"),
+            "base": {"state": (item.get("base_digest") or {}).get("state", "unknown"),
+                     "materials": [{key: material.get(key) for key in ("reference", "state", "recorded_digest", "pinned")}
+                                   for material in ((item.get("base_digest") or {}).get("materials") or [])]},
+            "tag_proposals": [{key: update.get(key) for key in ("old", "new", "kind")}
+                              for update in (compose_tag.get("updates") or [])],
+            "base_proposals": [{key: update.get(key) for key in ("dependency", "current", "new", "digest", "diff")}
+                               for update in ((item.get("renovate") or {}).get("updates") or [])],
             "checked_at": item.get("checked"),
         }
         stacks.setdefault(item["project"], []).append(service)
