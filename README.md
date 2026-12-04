@@ -18,6 +18,7 @@ Imageria è un coordinatore self-hosted per la manutenzione delle immagini conta
 | Funzione | Stato |
 | --- | --- |
 | Docker Compose, dashboard HTTP e autenticazione Basic | Disponibili; solo un'istanza |
+| API HTTP | Prima API di sola lettura sperimentale per l'inventario locale; la dashboard usa ancora il codice integrato |
 | YAML modificabile da web o disco, con controllo conflitti | Disponibile come editor testuale; un file non valido sospende i controlli |
 | Controllo variazioni directory locale e branch Git HTTPS pubblico | Disponibile; il branch è confrontato con il commit della candidata riuscita; per le directory resta la baseline iniziale |
 | Scansione Trivy immagine pubblica o candidata locale | Disponibile; risultati nell'archivio locale |
@@ -44,6 +45,8 @@ docker compose up -d --build
 ```
 
 La dashboard è disponibile su `http://localhost:8098` se il nome risolve verso la macchina Docker e la porta è raggiungibile. Al primo avvio genera la password in `data/dashboard-password` (permessi 600); il nome utente è `imageria`. Per leggere la password: `cat data/dashboard-password`. L'accesso usa autenticazione HTTP Basic: senza HTTPS la password viaggia in chiaro; usa una rete fidata oppure configura un proxy HTTPS prima di esporla su reti non fidate.
+
+L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo inventario locale, con nomi dei campi in inglese. Usa per ora le stesse credenziali Basic della dashboard. Non avvia controlli; i risultati sono riferiti all'ultimo controllo eseguito. Il contratto è iniziale e non comprende ancora operazioni, autenticazione dedicata ai client o uno schema OpenAPI.
 
 Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build.
 
