@@ -26,6 +26,7 @@ import dashboard
 import core_operations
 import core_configuration
 import core_storage
+import core_views
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -715,9 +716,7 @@ def confirm_publication(ticket, visibility_confirmed):
 
 
 def render_node(active):
-    with db() as con:
-        run = con.execute("SELECT state, detail, updated FROM node_run WHERE id=1").fetchone()
-        items = [json.loads(row[0]) for row in con.execute("SELECT data FROM node_containers")]
+    run, items = core_views.node_results(db)
     return dashboard_node.render_node(active, run, items, csrf_token)
 
 
@@ -747,18 +746,7 @@ def render(message="", watch_check=False):
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raw = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else ""
         projects, config_error = [], str(exc)
-    with db() as con:
-        states = {row[0]: row[1:] for row in con.execute("SELECT name, fingerprint, previous, checked, error FROM checks")}
-        scans = {row[0]: row[1:] for row in con.execute("SELECT name, image, checked, counts, findings, error FROM image_checks")}
-        builds = {row[0]: row[1:] for row in con.execute("SELECT name, state, image, commit_id, details, updated FROM builds")}
-        trials = {row[0]: row[1:] for row in con.execute("SELECT name, baseline_image, baseline_findings, candidate_image, candidate_findings, proposal, reason FROM trials")}
-        repairs = {row[0]: row[1:] for row in con.execute("SELECT name, reference_image, reference_id, distro, packages, command, image, state, findings, details FROM repair_trials")}
-        snapshots = {row[0]: json.loads(row[1]) for row in con.execute("SELECT name, snapshot FROM last_success")}
-        publications = {row[0]: row[1:] for row in con.execute("SELECT name, image, image_id, state, details, updated FROM publications")}
-        candidate_specs = {row[0]: row[1:] for row in con.execute("SELECT name, image_id, spec_hash FROM candidate_specs")}
-        candidate_ids = {row[0]: row[1:] for row in con.execute("SELECT name, image, image_id FROM candidate_ids")}
-        lifecycles = {row[0]: row[1:] for row in con.execute("SELECT name, image, eosl FROM scan_lifecycle")}
-        renovations = {row[0]: row[1:] for row in con.execute("SELECT name, state, updates, details, revision FROM renovate_checks")}
+    (states, scans, builds, trials, repairs, snapshots, publications, candidate_specs, candidate_ids, lifecycles, renovations) = core_views.dashboard_results(db)
     with ACTIVE_LOCK:
         active = set(ACTIVE)
     view = (raw, projects, config_error, states, scans, builds, trials, repairs,
