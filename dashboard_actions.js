@@ -40,7 +40,8 @@ document.addEventListener('submit', async (event) => {
       try { const error = (await response.json()).error; code = error?.code || code; message = error?.message; } catch (_) {}
       throw new Error(message || code);
     }
-    window.location.reload();
+    if (path === "/publish") window.location.assign("/");
+    else window.location.reload();
   } catch (error) {
     window.alert(error.message === 'configuration_conflict' ? 'The configuration changed. Reload the page before saving.' : 'The request could not be completed: ' + error.message);
     buttons.forEach(button => { button.disabled = false; });
