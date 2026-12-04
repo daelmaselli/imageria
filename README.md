@@ -56,6 +56,8 @@ L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo invent
 
 `GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione. Un controllo senza risultati è `null`, non un esito positivo.
 
+`GET /api/v1/status` indica se è in corso un controllo o un’altra operazione.
+
 `POST /api/v1/project-checks` accetta `{}` e avvia il controllo globale delle sorgenti e delle immagini pubbliche.
 
 `POST /api/v1/project-operations` accetta `{"project":"nome","operation":"source"}`; le operazioni disponibili sono `source`, `image`, `renovate` e `build`. Le stesse verifiche e il blocco delle operazioni concorrenti sono condivisi con la dashboard. Per pubblicare, `POST /api/v1/publication-previews` con `{"project":"nome"}` restituisce la candidata, la destinazione e un ticket valido dieci minuti. Dopo aver verificato visibilità e candidata, `POST /api/v1/publications` richiede `{"ticket":"...","visibility_confirmed":true}`. Il ticket è monouso e la conferma ripete i controlli sulla candidata.

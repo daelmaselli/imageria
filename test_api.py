@@ -75,6 +75,19 @@ class InventoryApiTest(unittest.TestCase):
                 thread.assert_called_once_with(target=worker, args=(projects[0], "source"), daemon=True)
             lock.release()
 
+    def test_status_api_reports_shared_operation_lock(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/status"
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        with app.CHECK_LOCK:
+            handler.do_GET()
+        handler.send_response.assert_called_once_with(200)
+        self.assertEqual(json.loads(handler.wfile.getvalue()), {"checking": True})
+
     def test_global_project_check_api_starts_shared_worker(self):
         handler = object.__new__(app.Handler)
         handler.path = "/api/v1/project-checks"

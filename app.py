@@ -858,7 +858,7 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
-        if urlparse(self.path).path == "/status":
+        if urlparse(self.path).path in ("/status", "/api/v1/status"):
             body = json.dumps({"checking": CHECK_LOCK.locked()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

@@ -180,7 +180,7 @@ def render(view, message="", watch_check=False):
     history.replaceState(null, "", "/");
     async function waitForCheck() {
       try {
-        const response = await fetch('/status', {cache: 'no-store'});
+        const response = await fetch('/api/v1/status', {cache: 'no-store'});
         if (!response.ok) throw new Error('status');
         const status = await response.json();
         if (!status.checking) { location.reload(); return; }
