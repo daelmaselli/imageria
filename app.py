@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import yaml
+import node_inventory
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -56,6 +57,8 @@ def db():
         connection.execute("CREATE TABLE IF NOT EXISTS scan_lifecycle (name TEXT PRIMARY KEY, image TEXT NOT NULL, eosl INTEGER)")
         connection.execute("CREATE TABLE IF NOT EXISTS publications (name TEXT PRIMARY KEY, image TEXT, image_id TEXT, state TEXT NOT NULL, details TEXT, updated REAL NOT NULL)")
         connection.execute("CREATE TABLE IF NOT EXISTS renovate_checks (name TEXT PRIMARY KEY, state TEXT NOT NULL, updates TEXT, details TEXT, revision TEXT, checked REAL NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS node_containers (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS node_run (id INTEGER PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, updated REAL NOT NULL)")
         with connection:
             yield connection
     finally:
@@ -690,6 +693,59 @@ def run_single_check(project, kind):
         CHECK_LOCK.release()
 
 
+def run_node_check():
+    set_active("__node__", "inventory", True)
+    log.info("Nodo locale: rilevamento stack Compose e controllo immagini avviati")
+    try:
+        node_inventory.perform(db, scan_image)
+        log.info("Nodo locale: controllo completato")
+    except Exception:
+        log.exception("Nodo locale: controllo interrotto")
+    finally:
+        set_active("__node__", "inventory", False)
+        CHECK_LOCK.release()
+
+
+def render_node(active):
+    with db() as con:
+        run = con.execute("SELECT state, detail, updated FROM node_run WHERE id=1").fetchone()
+        items = [json.loads(row[0]) for row in con.execute("SELECT data FROM node_containers")]
+    running = ("__node__", "inventory") in active
+    status = "In corso" if running else ("Interrotto" if run and run[0] == "running" else {"complete": "Completato", "error": "Errore"}.get(run[0], "In attesa") if run else "In attesa")
+    detail = (run[1] + " Ultimo stato: " + time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(run[2])) + ".") if run else "Non ancora rilevati. Il controllo è manuale."
+    if run and run[0] == "running" and not running:
+        detail = "Il controllo precedente è stato interrotto; i risultati potrebbero essere incompleti."
+    cards = []
+    for item in sorted(items, key=lambda x: (x["project"], x["service"], x["name"])):
+        registry = item.get("registry") or {}
+        scan = item.get("scan") or {}
+        previous = item.get("previous") or {}
+        if not running:
+            if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Controllo interrotto."}
+            if scan.get("state") == "running": scan = {"state": "error", "detail": "Scansione interrotta."}
+        registry_label, registry_style = {"running": ("In corso", "running"), "unknown": ("Non verificato", "warning"), "changed": ("Novità disponibili", "warning"), "ok": ("Configurazione invariata", "ok")}.get(registry.get("state"), ("Non verificato", "warning"))
+        scan_state = scan.get("state")
+        counts = scan.get("counts") or {}
+        total = sum(counts.values())
+        if scan_state == "running": scan_label, scan_style = "In corso", "running"
+        elif scan_state != "complete": scan_label, scan_style = "Non verificato", "error"
+        elif scan.get("eosl"): scan_label, scan_style = "Sistema fuori supporto", "error"
+        elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label, scan_style = "CVE gravi", "error"
+        elif total: scan_label, scan_style = "CVE rilevate", "warning"
+        else: scan_label, scan_style = "Nessuna CVE rilevata", "ok"
+        scan_detail = (f"{total} rilevamenti · Critiche {counts.get('CRITICAL', 0)} · Alte {counts.get('HIGH', 0)} · Medie {counts.get('MEDIUM', 0)} · Basse {counts.get('LOW', 0)} · Sconosciute {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scansione in corso."))
+        findings = scan.get("findings") or []
+        findings_html = "".join(f'<li>{escape(f.get("id", ""))} · {escape(f.get("severity", ""))} · {escape(f.get("package", ""))} {escape(f.get("installed", ""))} · fix: {escape(f.get("fixed") or "non indicato")}</li>' for f in findings)
+        previous_html = ''
+        if previous:
+            old_registry = previous.get("registry") or {}
+            old_scan = previous.get("scan") or {}
+            old_counts = old_scan.get("counts") or {}
+            previous_html = f'<p>Risultati precedenti per la stessa immagine: registry {escape(old_registry.get("state", "sconosciuto"))}; Trivy {escape(old_scan.get("state", "sconosciuto"))}, {sum(old_counts.values())} rilevamenti. I risultati precedenti sono conservati separatamente.</p>'
+        cards.append(f'<article><div><h3>{escape(item["project"])} / {escape(item["service"])}</h3><span>{escape(item["name"])}</span></div><p>Immagine in esecuzione: <code>{escape(item["reference"])}</code><br>ID: <code>{escape(item["image_id"])}</code><br>Piattaforma: {escape(item["os"])}/{escape(item["arch"])}/{escape(item["variant"])}</p><section><div><b>Tag nel registry · Skopeo</b><strong class="{registry_style}">{escape(registry_label)}</strong></div><p>{escape(registry.get("detail", "Controllo in corso."))}</p>{f"<p>Digest manifest remoto: <code>{escape(registry['remote_manifest'])}</code><br>Digest configurazione remoto: <code>{escape(registry['remote_config'])}</code></p>" if registry.get("remote_manifest") else ""}</section><section><div><b>Immagine in esecuzione · Trivy</b><strong class="{scan_style}">{escape(scan_label)}</strong></div><p>{escape(scan_detail)}</p>{f"<p>Sistema rilevato: {escape(scan.get('family'))} {escape(scan.get('release'))}</p>" if scan.get("family") else ""}{f"<details><summary>Dettagli CVE (prime {len(findings)})</summary><ul>{findings_html}</ul></details>" if findings else ""}{previous_html}</section></article>')
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Rileva stack e controlla immagini</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><div class="grid">{"".join(cards) if cards else "<div class=empty>Inventario non disponibile oppure nessun container Compose rilevato.</div>"}</div>'
+
+
 def scheduler():
     while True:
         try:
@@ -871,12 +927,14 @@ def render(message="", watch_check=False):
         cards.append(f'<article><div><h3>{escape(project["name"])}</h3><span>{escape(src["type"])}</span></div><section><div><b>1 · Controlla sorgente</b><strong class="{style}">{escape(status)}</strong></div><p>{escape(details)}</p><p>{escape(source_explanation)}</p>{source_button}</section>{renovate_html}<section><div><b>3 · Costruisci candidata</b><strong class="{build_style}">{escape(build_status)}</strong></div><p>{escape(build_details)}</p><p>La build scarica o copia il sorgente, costruisce l’immagine e avvia Trivy; non pubblica.</p>{build_button}{comparison}</section><section><div><b>4 · Scansione Trivy</b><strong class="{image_style}">{escape(image_status)}</strong></div>{f"<p><code>{escape(image)}</code></p>" if image else ""}<p>{escape(image_details)}</p>{findings_html}{scan_button}</section>{publishing}</article>')
     if not cards:
         cards.append('<div class="empty">Nessun progetto configurato. Aggiungine uno nel file YAML qui sotto.</div>')
+    node_html = render_node(active)
     digest = hashlib.sha256(raw.encode()).hexdigest()
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Imageria</title><style>
     *{{box-sizing:border-box}}body{{margin:0;background:#f7f5f0;color:#242b28;font:15px system-ui,sans-serif}}main{{max-width:1080px;margin:auto;padding:42px 24px}}header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}h1{{font-size:30px;margin:0}}h2{{margin:36px 0 15px}}h3{{margin:0}}.sub,p{{color:#5d6b62}}.badge{{background:#e5eee7;color:#285d3b;border-radius:20px;padding:7px 12px;font-size:12px;font-weight:bold}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}}article,.empty,.box{{background:white;border:1px solid #e1e6df;border-radius:12px;padding:20px}}article div{{display:flex;justify-content:space-between;gap:10px}}article span{{color:#77837a;font-size:12px}}article section{{margin-top:20px;border-top:1px solid #e1e6df;padding-top:14px}}article strong{{font-size:12px;border-radius:20px;padding:4px 9px}}.ok{{background:#e5eee7;color:#285d3b}}.warning{{background:#fff0c8;color:#805600}}.error{{background:#fbe2df;color:#9c3129}}.running{{background:#dcecff;color:#20558c}}.pending{{background:#eee;color:#555}}article p{{font-size:13px;overflow-wrap:anywhere}}details{{font-size:12px}}details ul{{padding-left:20px;max-height:250px;overflow:auto}}button{{border:0;background:#285c3e;color:white;border-radius:8px;padding:10px 16px;cursor:pointer}}textarea{{width:100%;min-height:260px;resize:vertical;font:13px monospace;border:1px solid #d6ddd6;border-radius:8px;padding:14px}}.bar{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}.notice{{padding:14px;background:#fff2d6;border-radius:8px;margin:18px 0}}small{{color:#68756b}}a{{color:#285c3e}}
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub">La tua officina per immagini container</p></div><span class="badge">PROTOTIPO</span></header>
     {f'<div class="notice">{escape(message)}</div>' if message else ''}{f'<div class="notice">Configurazione non valida: {escape(config_error)}</div>' if config_error else ''}
     <div class="bar"><h2>Progetti</h2><form method="post" action="/check"><button>Controlla tutti i sorgenti e le immagini pubbliche</button></form></div><p>Questo controllo non esegue pull, Renovate, build o push. Usa i pulsanti dei singoli passaggi per quelle operazioni.</p><div class="grid" id="project-grid">{''.join(cards)}</div>
+    <div id="node-grid">{node_html}</div>
     <h2>Configurazione</h2><div class="box"><p>Il file YAML è condiviso con il server. Le directory sorgenti sono sotto <code>data/projects</code>.</p><form method="post" action="/config"><input type="hidden" name="revision" value="{digest}"><textarea name="config" spellcheck="false">{escape(raw)}</textarea><div class="bar"><small>Non inserire password o token nel file.</small><button>Salva configurazione</button></div></form></div>
     <h2>Credenziali GHCR</h2><div class="box"><p>Il token viene salvato in un file privato sul server. Usa HTTPS o un tunnel SSH: con HTTP può essere intercettato.</p><form method="post" action="/credentials"><input type="hidden" name="csrf" value="{csrf_token()}"><p><label>Nome credenziale <input required name="credential" autocomplete="off" placeholder="ghcr-personale"></label></p><p><label>Utente GitHub <input required name="username" autocomplete="off"></label></p><p><label>Token <input required type="password" name="token" autocomplete="new-password"></label></p><button>Salva credenziale</button></form></div>
     <p><small>Pubblicazione GHCR solo su conferma. Non ancora disponibili: repository privati e notifiche.</small></p></main>
@@ -900,6 +958,9 @@ def render(message="", watch_check=False):
         const next = page.getElementById('project-grid');
         const current = document.getElementById('project-grid');
         if (next && current && !current.querySelector('details[open]')) current.innerHTML = next.innerHTML;
+        const nodeNext = page.getElementById('node-grid');
+        const nodeCurrent = document.getElementById('node-grid');
+        if (nodeNext && nodeCurrent && !nodeCurrent.querySelector('details[open]')) nodeCurrent.innerHTML = nodeNext.innerHTML;
       }} catch (_) {{}}
     }}, 2000);
     </script></body></html>'''
@@ -976,7 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check"):
+        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check", "/node-check"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
@@ -984,6 +1045,16 @@ class Handler(BaseHTTPRequestHandler):
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
                 if not hmac.compare_digest(fields.get("csrf", [""])[0], csrf_token()):
                     raise ValueError("Sessione scaduta: ricarica la pagina.")
+                if self.path == "/node-check":
+                    if not CHECK_LOCK.acquire(blocking=False):
+                        raise ValueError("Un'operazione è già in corso.")
+                    try:
+                        threading.Thread(target=run_node_check, daemon=True).start()
+                    except Exception:
+                        CHECK_LOCK.release()
+                        raise
+                    self.page("Controllo stack avviato: nessun container sarà aggiornato o riavviato.", watch_check=True)
+                    return
                 if self.path in ("/source-check", "/trivy-check"):
                     with LOCK:
                         projects = validate(read_config())["projects"]

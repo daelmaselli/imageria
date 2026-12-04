@@ -28,6 +28,7 @@ Imageria è un coordinatore self-hosted per la manutenzione delle immagini conta
 | Applicazione proposte, modifiche automatiche, commit/push Git | Non implementati |
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Renovate: controllo manuale delle dipendenze del Dockerfile | Disponibile in modalità locale sperimentale, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
+| Inventario manuale degli stack Compose locali, confronto registry e Trivy | Prototipo in sola lettura; registry pubblici senza credenziali, senza aggiornamenti o notifiche |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
 | Build da repository Git locali e worker remoti | Non implementati |
@@ -87,6 +88,14 @@ Il pulsante «Controlla con Renovate» esegue Renovate 44.263.6 in un container 
 Per un aggiornamento di una singola istruzione `FROM` riconosciuta senza ambiguità, Imageria mostra un diff di sola lettura derivato dalla proposta Renovate; altrimenti segnala che l'anteprima non è disponibile. Il diff non è una modifica applicata né una candidata verificata. Applicazione della proposta, build e scansione automatiche delle versioni suggerite non sono ancora implementate: Trivy verifica le candidate costruite esplicitamente dall'utente.
 
 Per monitorare una immagine pubblicata, aggiungere per esempio `image: docker.io/library/alpine:3.21`; lo scanner legge dal registry, senza bisogno del socket. Il primo download del database di Trivy può richiedere tempo. «Attenzione» indica almeno un rilevamento o un sistema operativo fuori supporto secondo Trivy; un errore è distinto da un risultato senza vulnerabilità. Il numero zero di CVE su un sistema fuori supporto non garantisce sicurezza. La dashboard mostra fino a 100 dettagli.
+
+## Stack Compose del nodo locale
+
+Nella sezione «Stack Compose sul nodo locale», il pulsante «Rileva stack e controlla immagini» avvia manualmente l’inventario dei container Compose in esecuzione e due controlli indipendenti. Docker fornisce i metadati dei container e l’ID dell’immagine effettivamente in uso; Skopeo interroga il registry senza scaricare o aggiornare l’immagine; Trivy scansiona l’immagine locale tramite il suo ID. Non sono eseguiti pull, modifiche ai file Compose, build, push, ricreazioni o riavvii. Gli esiti vengono salvati in SQLite; il rilevamento è un’istantanea riferita al momento dell’avvio. Le immagini condivise tra container sono scansionate una volta per controllo. La scansione può richiedere tempo e rete per aggiornare il database di Trivy.
+
+Il controllo registry confronta il digest della configurazione dell’immagine in esecuzione con quello indicato dal manifest remoto per la stessa piattaforma, mostrando anche il digest del manifest remoto. Questo confronto tiene conto delle immagini multiarchitettura; un cambiamento del solo indice o manifest con configurazione identica non viene indicato come aggiornamento. Un riferimento fissato a digest resta fisso: per proporre un nuovo tag o modificare Compose servirà un’integrazione dedicata. Se la piattaforma è ambigua, l’origine non è confermata, l’immagine è stata rimossa dall’archivio Docker, o il registry non risponde, il risultato è «Non verificato», non «OK». Immagini costruite localmente senza origine registry riconoscibile non vengono confrontate. Gli esiti Trivy, incluse le CVE e il fine supporto segnalato da Trivy, riguardano l’immagine locale, non quella eventualmente disponibile nel registry. Risultati precedenti della stessa immagine restano indicati durante una nuova verifica o un errore; se cambia immagine non sono attribuiti a quella nuova.
+
+Questo prototipo interroga i registry **solo in forma anonima**, anche se sono state salvate credenziali GHCR per la pubblicazione: i registry privati possono quindi risultare non verificabili. Un futuro accesso dovrà usare credenziali di sola lettura per ogni registry, senza riutilizzarle implicitamente. Nessun controllo è pianificato e non ci sono ancora notifiche, suggerimenti di cambio tag o azioni di aggiornamento dei servizi. Il socket Docker già montato basta per il nodo locale, ma concede poteri molto ampi sull’host: la sola lettura è una proprietà di questo flusso, non una limitazione tecnica del socket. Il prototipo non gestisce altri nodi e non legge i file Compose dell’host.
 
 ## Limiti operativi
 
