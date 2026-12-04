@@ -118,7 +118,8 @@ class InventoryApiTest(unittest.TestCase):
             worker = mock.Mock()
             with mock.patch.object(core_operations.threading, "Thread") as thread:
                 core_operations.start_project_operation(projects, "p", "source", app.db, lock, {"source": worker})
-                thread.assert_called_once_with(target=worker, args=(projects[0], "source"), daemon=True)
+                self.assertEqual(thread.call_count, 1)
+                self.assertTrue(callable(thread.call_args.kwargs["target"]))
             lock.release()
 
     def test_status_api_reports_shared_operation_lock(self):
@@ -144,22 +145,73 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response = mock.Mock()
         handler.send_header = mock.Mock()
         handler.end_headers = mock.Mock()
-        with mock.patch.object(core_operations, "start_all_project_checks") as start:
+        with mock.patch.object(core_operations, "start_all_project_checks", return_value="op-id") as start:
             handler.do_POST()
-        start.assert_called_once_with(app.CHECK_LOCK, app.check_all)
+        start.assert_called_once_with(app.db, app.CHECK_LOCK, app.check_all)
+        self.assertEqual(json.loads(handler.wfile.getvalue())["operation_id"], "op-id")
         handler.send_response.assert_called_once_with(202)
 
     def test_global_check_obeys_lock_and_releases_it_if_thread_fails(self):
-        lock = threading.Lock()
-        with mock.patch.object(core_operations.threading, "Thread", side_effect=RuntimeError("no thread")):
-            with self.assertRaises(RuntimeError):
-                core_operations.start_all_project_checks(lock, lambda *_: None)
-        self.assertFalse(lock.locked())
-        lock.acquire()
-        with self.assertRaises(core_operations.OperationError) as error:
-            core_operations.start_all_project_checks(lock, lambda *_: None)
-        self.assertEqual(error.exception.code, "operation_in_progress")
-        lock.release()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            with mock.patch.object(core_operations.threading, "Thread", side_effect=RuntimeError("no thread")):
+                with self.assertRaises(RuntimeError):
+                    core_operations.start_all_project_checks(app.db, lock, lambda *_: None)
+            self.assertFalse(lock.locked())
+            with app.db() as con:
+                self.assertEqual(con.execute("SELECT state FROM operations").fetchone()[0], "failed")
+            lock.acquire()
+            with self.assertRaises(core_operations.OperationError) as error:
+                core_operations.start_all_project_checks(app.db, lock, lambda *_: None)
+            self.assertEqual(error.exception.code, "operation_in_progress")
+            lock.release()
+
+    def test_operation_lifecycle_records_finish_without_claiming_success_and_recovers_interruptions(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            done = threading.Event()
+            def worker(force, locked, release_lock=True):
+                self.assertTrue(force and locked)
+                self.assertFalse(release_lock)
+                done.wait(2)
+            operation_id = core_operations.start_all_project_checks(app.db, lock, worker)
+            self.assertEqual(core_operations.get_operation(app.db, operation_id)["state"], "running")
+            done.set()
+            self.assertTrue(lock.acquire(timeout=3))
+            lock.release()
+            record = core_operations.get_operation(app.db, operation_id)
+            self.assertEqual(record["state"], "finished")
+            self.assertIsNotNone(record["finished_at"])
+            with app.db() as con:
+                con.execute("INSERT INTO operations VALUES (?, ?, NULL, 'running', 1, NULL)", ("old", "node_check"))
+            core_operations.interrupt_running(app.db)
+            self.assertEqual(core_operations.get_operation(app.db, "old")["state"], "interrupted")
+
+    def test_operation_api_returns_record_or_not_found(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            with app.db() as con:
+                con.execute("INSERT INTO operations VALUES (?, ?, ?, ?, ?, ?)", ("abc", "source", "site", "finished", 1, 2))
+            for operation_id, expected in (("abc", 200), ("missing", 404)):
+                handler = object.__new__(app.Handler)
+                handler.path = "/api/v1/operations/" + operation_id
+                handler.wfile = io.BytesIO()
+                handler.authenticate = mock.Mock(return_value=True)
+                handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                handler.do_GET()
+                handler.send_response.assert_called_once_with(expected)
+                data = json.loads(handler.wfile.getvalue())
+                self.assertEqual(data["id"] if expected == 200 else data["error"]["code"], "abc" if expected == 200 else "operation_not_found")
+
+    def test_operation_worker_exception_is_failed_and_releases_lock(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            def worker(*args, **kwargs):
+                raise RuntimeError("unexpected failure")
+            with self.assertLogs("imageria", level="ERROR"):
+                operation_id = core_operations.start_all_project_checks(app.db, lock, worker)
+                self.assertTrue(lock.acquire(timeout=3))
+                lock.release()
+            self.assertEqual(core_operations.get_operation(app.db, operation_id)["state"], "failed")
 
     def test_node_check_validates_stack_and_releases_lock_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

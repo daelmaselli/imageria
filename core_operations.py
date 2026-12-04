@@ -1,6 +1,9 @@
 """Entry points for operations shared by HTTP clients."""
 import json
+import logging
 import threading
+import time
+import uuid
 
 
 class OperationError(Exception):
@@ -9,12 +12,55 @@ class OperationError(Exception):
         self.code = code
 
 
-def start_all_project_checks(lock, worker):
+
+def _launch(db, lock, kind, target, worker, args):
+    """Record execution, without claiming that the underlying checks succeeded."""
+    operation_id = uuid.uuid4().hex
+    with db() as con:
+        con.execute("INSERT INTO operations VALUES (?, ?, ?, 'running', ?, NULL)",
+                    (operation_id, kind, target, time.time()))
+
+    def run():
+        state = "finished"
+        try:
+            worker(*args, release_lock=False)
+        except Exception:
+            state = "failed"
+            logging.getLogger("imageria").exception("Operation worker failed")
+        finally:
+            try:
+                with db() as con:
+                    con.execute("UPDATE operations SET state=?, finished=? WHERE id=?",
+                                (state, time.time(), operation_id))
+            finally:
+                lock.release()
+
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        with db() as con:
+            con.execute("UPDATE operations SET state='failed', finished=? WHERE id=?", (time.time(), operation_id))
+        raise
+    return operation_id
+
+
+def get_operation(db, operation_id):
+    with db() as con:
+        row = con.execute("SELECT id, kind, target, state, started, finished FROM operations WHERE id=?", (operation_id,)).fetchone()
+    return dict(zip(("id", "kind", "target", "state", "started_at", "finished_at"), row)) if row else None
+
+
+def interrupt_running(db):
+    """Mark operations left by a previous process as interrupted on startup."""
+    with db() as con:
+        con.execute("UPDATE operations SET state='interrupted', finished=? WHERE state='running'", (time.time(),))
+
+def start_all_project_checks(db, lock, worker):
     """Start the same global check used by the dashboard."""
     if not lock.acquire(blocking=False):
         raise OperationError("operation_in_progress")
     try:
-        threading.Thread(target=worker, args=(True, True), daemon=True).start()
+        return _launch(db, lock, "project_checks", None, worker, (True, True))
     except Exception:
         lock.release()
         raise
@@ -29,7 +75,7 @@ def start_node_check(db, lock, worker, stack=None):
                 known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
             if not known:
                 raise OperationError("stack_not_found")
-        threading.Thread(target=worker, args=(stack,), daemon=True).start()
+        return _launch(db, lock, "node_check", stack, worker, (stack,))
     except Exception:
         lock.release()
         raise
@@ -51,7 +97,7 @@ def start_project_operation(projects, name, kind, db, lock, workers):
         raise OperationError("operation_in_progress")
     try:
         args = (project, kind) if kind in ("source", "image") else (project,)
-        threading.Thread(target=workers[kind], args=args, daemon=True).start()
+        return _launch(db, lock, kind, name, workers[kind], args)
     except Exception:
         lock.release()
         raise

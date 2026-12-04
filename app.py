@@ -288,7 +288,7 @@ def renovate_dockerfile(content, filename):
     return core_renovate.renovate_dockerfile(content, filename)
 
 
-def run_renovate(project):
+def run_renovate(project, release_lock=True):
     name = project["name"]
     set_active(name, "renovate", True)
     revision = None
@@ -328,10 +328,11 @@ def run_renovate(project):
             con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, 'error', NULL, ?, ?, ?)", (name, str(exc) if isinstance(exc, ValueError) else "Errore durante l'analisi Renovate; verifica rete e Docker.", revision, time.time()))
     finally:
         set_active(name, "renovate", False)
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
-def build_candidate(project):
+def build_candidate(project, release_lock=True):
     name = project["name"]
     src = project["source"]
     image = f"imageria-candidate:{name.lower()}-{secrets.token_hex(6)}"
@@ -409,10 +410,11 @@ def build_candidate(project):
         save_build(name, "error", image, commit, str(exc) if isinstance(exc, ValueError) else "Errore durante clone o build; consulta i log Docker.")
     finally:
         set_active(name, "build", False)
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
-def check_all(force=False, already_locked=False):
+def check_all(force=False, already_locked=False, release_lock=True):
     if not already_locked and not CHECK_LOCK.acquire(blocking=False):
         if force:
             log.info("Controllo manuale ignorato: un controllo è già in corso")
@@ -447,10 +449,11 @@ def check_all(force=False, already_locked=False):
     except Exception:
         log.exception("Impossibile completare il controllo")
     finally:
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
-def run_single_check(project, kind):
+def run_single_check(project, kind, release_lock=True):
     name = project["name"]
     set_active(name, kind, True)
     try:
@@ -471,10 +474,11 @@ def run_single_check(project, kind):
         log.exception("%s: controllo %s fallito", name, kind)
     finally:
         set_active(name, kind, False)
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
-def run_node_check(stack=None):
+def run_node_check(stack=None, release_lock=True):
     set_active("__node__", "inventory", True)
     log.info("Nodo locale: rilevamento stack Compose e controllo immagini avviati")
     try:
@@ -484,13 +488,14 @@ def run_node_check(stack=None):
         log.exception("Nodo locale: controllo interrotto")
     finally:
         set_active("__node__", "inventory", False)
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
 def start_project_operation(name, kind):
     with LOCK:
         projects = validate(read_config())["projects"]
-    core_operations.start_project_operation(projects, name, kind, db, CHECK_LOCK, {
+    return core_operations.start_project_operation(projects, name, kind, db, CHECK_LOCK, {
         "source": run_single_check, "image": run_single_check,
         "renovate": run_renovate, "build": build_candidate,
     })
@@ -678,6 +683,20 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if urlparse(self.path).path.startswith("/api/v1/operations/"):
+            operation_id = urlparse(self.path).path.removeprefix("/api/v1/operations/")
+            operation = core_operations.get_operation(db, operation_id)
+            body = json.dumps(operation if operation else {"error": {"code": "operation_not_found"}}).encode("utf-8")
+            self.send_response(200 if operation else 404)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if urlparse(self.path).path == "/api/v1/projects":
             try:
                 with LOCK:
@@ -741,15 +760,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/v1/project-checks":
                     if data:
                         raise ValueError("invalid_request")
-                    core_operations.start_all_project_checks(CHECK_LOCK, check_all)
+                    operation_id = core_operations.start_all_project_checks(db, CHECK_LOCK, check_all)
                 elif self.path == "/api/v1/node-checks":
                     if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
                         raise ValueError("invalid_request")
-                    core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
+                    operation_id = core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
                 elif self.path == "/api/v1/project-operations":
                     if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
                         raise ValueError("invalid_request")
-                    start_project_operation(data["project"], data["operation"])
+                    operation_id = start_project_operation(data["project"], data["operation"])
                 elif self.path == "/api/v1/publication-previews":
                     if set(data) != {"project"} or not isinstance(data["project"], str) or not data["project"]:
                         raise ValueError("invalid_request")
@@ -771,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
                     status, result = 200, {"state": "saved"}
                 if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials"):
                     status, result = 202, {"state": "started"}
+                    if self.path != "/api/v1/publications":
+                        result["operation_id"] = operation_id
             except core_configuration.ConfigurationConflict:
                 status, result = 409, {"error": {"code": "configuration_conflict"}}
             except core_operations.OperationError as exc:
@@ -836,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if self.path == "/check":
             try:
-                core_operations.start_all_project_checks(CHECK_LOCK, check_all)
+                core_operations.start_all_project_checks(db, CHECK_LOCK, check_all)
                 message = "Controllo in corso: la pagina si aggiornerà al termine."
             except core_operations.OperationError:
                 message = "Un controllo è già in corso: la pagina si aggiornerà al termine."
@@ -894,5 +915,6 @@ if __name__ == "__main__":
         CONFIG.write_text("projects: []\n", encoding="utf-8")
     with db():
         pass
+    core_operations.interrupt_running(db)
     threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

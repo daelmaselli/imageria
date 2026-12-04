@@ -20,6 +20,7 @@ def database(path):
         connection.execute("CREATE TABLE IF NOT EXISTS publications (name TEXT PRIMARY KEY, image TEXT, image_id TEXT, state TEXT NOT NULL, details TEXT, updated REAL NOT NULL)")
         connection.execute("CREATE TABLE IF NOT EXISTS renovate_checks (name TEXT PRIMARY KEY, state TEXT NOT NULL, updates TEXT, details TEXT, revision TEXT, checked REAL NOT NULL)")
         connection.execute("CREATE TABLE IF NOT EXISTS node_containers (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT, state TEXT NOT NULL, started REAL NOT NULL, finished REAL)")
         connection.execute("CREATE TABLE IF NOT EXISTS node_run (id INTEGER PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, updated REAL NOT NULL)")
         with connection:
             yield connection

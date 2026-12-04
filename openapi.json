@@ -1,22 +1,462 @@
 {
   "openapi": "3.0.3",
-  "info": {"title": "Imageria API", "version": "0.1.0", "description": "Experimental API. Results and operation tracking may change before stabilization."},
-  "servers": [{"url": "/api/v1"}],
-  "security": [{"basicAuth": []}],
-  "paths": {
-    "/status": {"get": {"summary": "Get the shared operation lock", "responses": {"200": {"description": "Current lock state"}}}},
-    "/stacks": {"get": {"summary": "Get the most recent local inventory", "responses": {"200": {"description": "Inventory and services"}}}},
-    "/projects": {"get": {"summary": "Get configured projects and saved results", "responses": {"200": {"description": "Projects and results"}, "503": {"description": "Configuration unavailable"}}}},
-    "/configuration": {
-      "get": {"summary": "Read configuration and revision", "responses": {"200": {"description": "YAML content and revision"}, "503": {"description": "Configuration unavailable"}}},
-      "post": {"summary": "Save configuration if its revision is current", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["content", "revision"], "additionalProperties": false, "properties": {"content": {"type": "string"}, "revision": {"type": "string"}}}}}}, "responses": {"200": {"description": "Saved revision"}, "400": {"description": "Invalid configuration"}, "409": {"description": "Revision conflict"}}}
-    },
-    "/credentials": {"post": {"summary": "Store a registry credential", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "username", "token"], "additionalProperties": false, "properties": {"name": {"type": "string"}, "username": {"type": "string"}, "token": {"type": "string", "format": "password", "writeOnly": true}}}}}}, "responses": {"200": {"description": "Credential saved"}, "400": {"description": "Invalid request"}}}},
-    "/node-checks": {"post": {"summary": "Start a local inventory check", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"stack": {"type": "string", "minLength": 1}}}}}}, "responses": {"202": {"description": "Check started"}, "404": {"description": "Stack not found"}, "409": {"description": "Operation in progress"}}}},
-    "/project-checks": {"post": {"summary": "Start all project checks", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}, "responses": {"202": {"description": "Check started"}, "409": {"description": "Operation in progress"}}}},
-    "/project-operations": {"post": {"summary": "Start a project operation", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["project", "operation"], "additionalProperties": false, "properties": {"project": {"type": "string"}, "operation": {"type": "string", "enum": ["source", "image", "renovate", "build"]}}}}}}, "responses": {"202": {"description": "Operation started"}, "400": {"description": "Invalid request"}, "404": {"description": "Project not found"}, "409": {"description": "Operation unavailable or in progress"}}}},
-    "/publication-previews": {"post": {"summary": "Preview publication without pushing", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["project"], "additionalProperties": false, "properties": {"project": {"type": "string"}}}}}}, "responses": {"200": {"description": "Candidate, destination and one-use ticket"}, "400": {"description": "Publication unavailable"}}}},
-    "/publications": {"post": {"summary": "Confirm publication of a previewed candidate", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["ticket", "visibility_confirmed"], "additionalProperties": false, "properties": {"ticket": {"type": "string"}, "visibility_confirmed": {"type": "boolean", "enum": [true]}}}}}}, "responses": {"202": {"description": "Publication started"}, "400": {"description": "Confirmation invalid or publication unavailable"}}}}
+  "info": {
+    "title": "Imageria API",
+    "version": "0.1.0",
+    "description": "Experimental API. Results and operation tracking may change before stabilization."
   },
-  "components": {"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "basicAuth": []
+    }
+  ],
+  "paths": {
+    "/status": {
+      "get": {
+        "summary": "Get the shared operation lock",
+        "responses": {
+          "200": {
+            "description": "Current lock state"
+          }
+        }
+      }
+    },
+    "/stacks": {
+      "get": {
+        "summary": "Get the most recent local inventory",
+        "responses": {
+          "200": {
+            "description": "Inventory and services"
+          }
+        }
+      }
+    },
+    "/projects": {
+      "get": {
+        "summary": "Get configured projects and saved results",
+        "responses": {
+          "200": {
+            "description": "Projects and results"
+          },
+          "503": {
+            "description": "Configuration unavailable"
+          }
+        }
+      }
+    },
+    "/configuration": {
+      "get": {
+        "summary": "Read configuration and revision",
+        "responses": {
+          "200": {
+            "description": "YAML content and revision"
+          },
+          "503": {
+            "description": "Configuration unavailable"
+          }
+        }
+      },
+      "post": {
+        "summary": "Save configuration if its revision is current",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "content",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved revision"
+          },
+          "400": {
+            "description": "Invalid configuration"
+          },
+          "409": {
+            "description": "Revision conflict"
+          }
+        }
+      }
+    },
+    "/credentials": {
+      "post": {
+        "summary": "Store a registry credential",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "username",
+                  "token"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credential saved"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/node-checks": {
+      "post": {
+        "summary": "Start a local inventory check",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stack": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Check started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "operation_id"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "operation_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stack not found"
+          },
+          "409": {
+            "description": "Operation in progress"
+          }
+        }
+      }
+    },
+    "/project-checks": {
+      "post": {
+        "summary": "Start all project checks",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Check started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "operation_id"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "operation_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation in progress"
+          }
+        }
+      }
+    },
+    "/project-operations": {
+      "post": {
+        "summary": "Start a project operation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "project",
+                  "operation"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "source",
+                      "image",
+                      "renovate",
+                      "build"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Operation started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "operation_id"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "operation_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "409": {
+            "description": "Operation unavailable or in progress"
+          }
+        }
+      }
+    },
+    "/publication-previews": {
+      "post": {
+        "summary": "Preview publication without pushing",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "project"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Candidate, destination and one-use ticket"
+          },
+          "400": {
+            "description": "Publication unavailable"
+          }
+        }
+      }
+    },
+    "/publications": {
+      "post": {
+        "summary": "Confirm publication of a previewed candidate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ticket",
+                  "visibility_confirmed"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ticket": {
+                    "type": "string"
+                  },
+                  "visibility_confirmed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Publication started"
+          },
+          "400": {
+            "description": "Confirmation invalid or publication unavailable"
+          }
+        }
+      }
+    },
+    "/operations/{id}": {
+      "get": {
+        "summary": "Get an operation execution record",
+        "description": "Finished means the worker stopped; consult the corresponding result for success or failure. Interrupted means the process restarted while it was running.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "kind",
+                    "target",
+                    "state",
+                    "started_at",
+                    "finished_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "finished",
+                        "failed",
+                        "interrupted"
+                      ]
+                    },
+                    "started_at": {
+                      "type": "number"
+                    },
+                    "finished_at": {
+                      "type": "number",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operation not found"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "basicAuth": {
+        "type": "http",
+        "scheme": "basic"
+      }
+    }
+  }
 }
