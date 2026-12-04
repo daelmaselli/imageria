@@ -21,82 +21,82 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
     if not local and not origin_unknown and registry_state == "changed":
-        actions.append("È disponibile una nuova immagine per questo tag: fai pull e ricrea il servizio, poi ripeti il controllo. Non è ancora noto se risolverà le CVE.")
+        actions.append("A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.")
     if local and base.get("state") == "changed":
-        actions.append("Una base usata dalla build è cambiata: valuta una nuova build locale e ricrea il servizio, poi ripeti la scansione. La risoluzione delle CVE non è ancora verificata.")
+        actions.append("A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.")
     if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
-        actions.append("Renovate propone un nuovo tag per una base già cambiata nel registry: esamina la proposta, poi valuta una build locale e una nuova scansione.")
+        actions.append("Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
-        os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Il sistema operativo"
-        actions.append(f"Trivy segnala {os_name} fuori supporto nell'immagine in esecuzione. Questo riguarda la distribuzione contenuta nell'immagine, non verifica il supporto del tag applicativo. Per rientrare nel supporto serve un'immagine con una versione supportata della distribuzione.")
+        os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "The operating system"
+        actions.append(f"Trivy reports {os_name} as out of support in the running image. This concerns the distribution inside the image and does not check support for the application tag. A supported distribution version is needed.")
         if local:
-            actions.append("Per la build locale, valuta una base supportata nel Dockerfile e verifica una nuova build prima di applicarla.")
+            actions.append("For a local build, consider a supported base in the Dockerfile and verify a new build before applying it.")
     if not local and not origin_unknown and compose_tag.get("updates"):
         updates = compose_tag["updates"]
         if compose_tag.get("scope") == "running":
-            actions.append("Renovate propone un tag alternativo partendo dal riferimento in esecuzione. Il Compose non è stato letto: verifica quale file e quale riga aggiornare.")
+            actions.append("Renovate suggests an alternative tag based on the running reference. Compose was not read: identify the file and line to update.")
         else:
-            actions.append("Renovate propone un tag diverso nel Compose: esamina la proposta e la compatibilità; se la adotti, aggiorna il file, fai pull e ricrea il servizio.")
+            actions.append("Renovate suggests a different tag in Compose: review the proposal and compatibility; if adopted, update the file, pull and recreate the service.")
         for update in updates:
-            actions.append(f"Candidata non applicata: {update.get('old', '')} → {update.get('new', '')}.")
+            actions.append(f"Candidate not applied: {update.get('old', '')} → {update.get('new', '')}.")
         if candidate:
             if candidate.get("state") == "complete":
-                system = ' '.join(filter(None, (candidate.get("family"), candidate.get("release")))) or "Sistema operativo non identificato"
-                state = "supportato secondo Trivy" if candidate.get("eosl") is False else "fuori supporto secondo Trivy" if candidate.get("eosl") is True else "con supporto non determinato da Trivy"
-                actions.append(f"Verifica della candidata {candidate.get('reference', '')}: {system}, {state}. La scansione riguarda il digest indicato nei dettagli e non verifica la compatibilità con il servizio.")
+                system = ' '.join(filter(None, (candidate.get("family"), candidate.get("release")))) or "Operating system unidentified"
+                state = "supported according to Trivy" if candidate.get("eosl") is False else "out of support according to Trivy" if candidate.get("eosl") is True else "support not determined by Trivy"
+                actions.append(f"Candidate check {candidate.get('reference', '')}: {system}, {state}. The scan covers the digest shown in the details and does not verify service compatibility.")
             else:
-                actions.append(f"La candidata {candidate.get('reference', '')} non è stata verificata: {candidate.get('detail', 'ripeti il controllo.')}")
+                actions.append(f"Candidate {candidate.get('reference', '')} was not verified: {candidate.get('detail', 'repeat the check.')}")
         else:
-            actions.append("La candidata non è ancora stata verificata con Trivy: ripeti «Controlla stack».")
+            actions.append("The candidate has not yet been checked with Trivy: repeat the stack check.")
     elif scan.get("state") == "complete" and scan.get("eosl") is True and not local:
-        actions.append("Non è ancora stata individuata una proposta verificata: premi «Controlla stack» per cercare un tag alternativo.")
+        actions.append("No verified proposal has been identified: check the stack to search for an alternative tag.")
     if registry_state == "unknown" and not local:
-        missing.append("Il registry non è confrontabile: ripeti «Controlla stack» e, se serve, verifica rete e accesso al registry.")
+        missing.append("The registry cannot be compared: check the stack again and verify network and registry access if needed.")
     if scan.get("state") not in ("complete", "running"):
-        missing.append("La scansione Trivy non è disponibile: ripeti «Controlla stack».")
+        missing.append("The Trivy scan is unavailable: check the stack again.")
     elif scan.get("state") == "complete" and scan.get("eosl") is None:
-        missing.append("Trivy non ha determinato il supporto del sistema operativo: consulta i dettagli.")
+        missing.append("Trivy did not determine operating system support: see the details.")
     if local and renovation.get("state") in (None, "unknown", "error"):
-        missing.append("Altre versioni della base non sono state verificate. Per cercarle, rendi accessibile il Dockerfile e ripeti il controllo.")
+        missing.append("Other base versions were not checked. Make the Dockerfile accessible and retry to look for them.")
     elif local and renovation.get("state") == "partial":
-        missing.append("Renovate ha completato solo parte dell'analisi del Dockerfile: consulta i dettagli del controllo.")
+        missing.append("Renovate completed only part of the Dockerfile analysis: see the check details.")
     if local and renovation.get("updates") and not confirmed_from_updates(renovation):
-        missing.append("Renovate propone modifiche, ma non è stato possibile confermare un cambio nel FROM: verifica i dettagli.")
+        missing.append("Renovate suggests changes, but a FROM change could not be confirmed: see the details.")
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
         if compose_tag.get("scope") == "running":
             paths = ', '.join(p for p in compose_files.split(',') if p)
-            missing.append("Il Compose non è accessibile: la proposta riguarda il riferimento in esecuzione e non identifica una modifica al file." + (" Docker indica: " + paths + "." if paths else "") + " Per individuare la riga da cambiare, rendi accessibile il file Compose e ripeti il controllo.")
+            missing.append("Compose is inaccessible: the proposal concerns the running reference and does not identify a file change." + (" Docker reports: " + paths + "." if paths else "") + " Make the Compose file accessible and repeat the check to identify the line to change.")
         else:
-            missing.append("Per cercare altri tag, verifica l'accesso al file Compose e ripeti il controllo; consulta i dettagli se Renovate segnala un'analisi parziale.")
+            missing.append("To search for other tags, check access to the Compose file and retry; see details if Renovate reports a partial analysis.")
     if local:
-        missing.append("Le modifiche ai sorgenti non sono ancora confrontate con la build in esecuzione.")
+        missing.append("Source changes are not yet compared with the running build.")
     if local and base.get("state") not in ("ok", "changed"):
-        missing.append("La base effettiva non è verificata: consulta i dettagli della provenienza o degli strati.")
+        missing.append("The actual base is unverified: see provenance or layer details.")
     if local and any(m.get("pinned") for m in base.get("materials") or []):
-        missing.append("Una base è fissata a un digest: la disponibilità di versioni successive non è stata verificata dal confronto del digest fissato.")
+        missing.append("A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.")
     if origin_unknown:
-        missing.append("Il tipo di sorgente non è accertato: eventuali modifiche ai file di build non sono state controllate.")
+        missing.append("Source type is unconfirmed: changes to build files have not been checked.")
     if actions:
-        heading = "Puoi intervenire"
+        heading = "Action available"
     elif registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
-        heading = "Controllo in corso"
-        actions.append("Attendi il completamento prima di valutare gli interventi.")
+        heading = "Check in progress"
+        actions.append("Wait for completion before deciding on an action.")
     elif core_complete:
-        heading = "Nessun aggiornamento rilevato"
+        heading = "No update detected"
         if local:
-            actions.append("Le basi registrate risultano attuali. Non è stata individuata una build necessaria nei controlli eseguiti; i rilevamenti Trivy restano disponibili nel riepilogo e nei dettagli.")
+            actions.append("Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details.")
         else:
-            actions.append("Il tag in esecuzione coincide con il registry. Non è stato individuato un pull necessario nei controlli eseguiti; i risultati CVE sono disponibili nei dettagli.")
+            actions.append("The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details.")
     elif missing:
-        heading = "Verifica da completare"
-        actions.append("Non ci sono abbastanza informazioni per indicare un intervento affidabile.")
+        heading = "Check incomplete"
+        actions.append("There is not enough information to recommend a reliable action.")
     else:
-        heading = "Nessun intervento individuato"
-        actions.append("I controlli completati non hanno individuato aggiornamenti o vulnerabilità.")
+        heading = "No action identified"
+        actions.append("Completed checks did not identify updates or vulnerabilities.")
     body = ''.join(f'<li>{escape(action)}</li>' for action in actions)
     more = ''.join(f'<li>{escape(reason)}</li>' for reason in missing)
-    notice = '<p>Altre verifiche non sono state completate: il risultato riguarda soltanto i controlli eseguiti.</p>' if missing and core_complete else ''
-    return f'<div class="next-steps"><strong>{heading}</strong><ul>{body}</ul>{notice}{f"<details><summary>Come completare i controlli</summary><ul>{more}</ul></details>" if more else ""}</div>'
+    notice = '<p>Other checks are incomplete: this result covers only the checks performed.</p>' if missing and core_complete else ''
+    return f'<div class="next-steps"><strong>{heading}</strong><ul>{body}</ul>{notice}{f"<details><summary>How to complete the checks</summary><ul>{more}</ul></details>" if more else ""}</div>'
 
 
 def inventory_view(response):

@@ -128,14 +128,14 @@ class ComposeRenovateTest(unittest.TestCase):
         tag = {'state': 'partial', 'scope': 'running', 'updates': [{'old': 'nginx:1.27-alpine', 'new': 'nginx:1.31-alpine'}]}
         candidate = {'state': 'complete', 'reference': 'nginx:1.31-alpine', 'family': 'alpine', 'release': '3.24.4', 'eosl': False}
         page = app.node_next_steps(False, 'ok', scan, {}, {}, tag, candidate=candidate, compose_files='/root/docker/test/compose.yaml')
-        self.assertIn('alpine 3.21.3 fuori supporto', page)
-        self.assertIn('distribuzione contenuta', page)
+        self.assertIn('alpine 3.21.3 as out of support', page)
+        self.assertIn('distribution inside', page)
         self.assertIn('nginx:1.27-alpine → nginx:1.31-alpine', page)
-        self.assertIn('alpine 3.24.4, supportato secondo Trivy', page)
-        self.assertIn('non verifica la compatibilità', page)
+        self.assertIn('alpine 3.24.4, supported according to Trivy', page)
+        self.assertIn('does not verify service compatibility', page)
         self.assertIn('Compose file and configured reference were not verified', cr.check_running_image('nginx:1.27-alpine', lambda _: {'nginx:1.27-alpine': {'state': 'complete'}})['detail'])
         self.assertIn('/root/docker/test/compose.yaml', page)
-        self.assertNotIn('propone un tag diverso nel Compose', page)
+        self.assertNotIn('suggests a different tag in Compose', page)
 
     def test_candidate_remote_scan_pins_digest_and_platform(self):
         item = {'os': 'linux', 'arch': 'amd64', 'variant': ''}

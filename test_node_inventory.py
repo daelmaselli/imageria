@@ -68,7 +68,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('1 critiche', page)
             self.assertIn('14 altre', page)
             self.assertIn('Non verificato', page)
-            self.assertIn('Nessun aggiornamento rilevato', page)
+            self.assertIn('No update detected', page)
             self.assertIn('CVE: non verificate', page)
             self.assertIn('data-detail="service-container"', page)
             self.assertIn('2 servizi', page)
@@ -81,7 +81,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (base_item["id"], json.dumps(base_item)))
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
-            self.assertIn('Nessun aggiornamento rilevato', page)
+            self.assertIn('No update detected', page)
             summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
             self.assertIn('CVE', summary)
             self.assertIn('cve-pill error', summary)
@@ -152,7 +152,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
             self.assertNotIn('status-dot error', page)
-            self.assertIn('non è stato possibile confermare un cambio nel FROM', page)
+            self.assertIn('a FROM change could not be confirmed', page)
             item['renovate'] = {"state": "updates", "updates": [{"dependency": "php", "current": "8.4-fpm", "new": "8.6-fpm", "diff": "--- Dockerfile\n+++ Dockerfile\n-FROM php:8.4-fpm\n+FROM php:8.6-fpm\n"}]}
             item['base_digest'] = {"state": "unknown"}
             with app.db() as con:
@@ -175,7 +175,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
             self.assertNotIn('status-dot pending', page)
-            self.assertIn('tipo di sorgente non è accertato', page)
+            self.assertIn('Source type is unconfirmed', page)
 
     def test_green_for_completed_core_checks_indicates_unchecked_new_tag(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -197,8 +197,8 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
             self.assertIn('altre verifiche incomplete', page)
-            self.assertIn('modifiche ai sorgenti non sono ancora confrontate', page)
-            self.assertIn('Non è stata individuata una build necessaria nei controlli eseguiti', page)
+            self.assertIn('Source changes are not yet compared', page)
+            self.assertIn('checks did not identify a required build', page)
 
     def test_missing_core_and_probable_base_are_never_green(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -222,7 +222,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('Tag confrontato con il registry', page)
             self.assertIn('status-dot ok', page)
             self.assertNotIn('status-dot pending', page)
-            self.assertIn('tipo di sorgente non è accertato', page)
+            self.assertIn('Source type is unconfirmed', page)
             item['registry'] = {'state': 'changed', 'version': 2}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -246,7 +246,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('<span class="status-dot ok"></span><h3>stack</h3>', page)
             self.assertIn('data-status="ok"', page)
             self.assertIn('data-detail="stack-stack"><summary', page)
-            self.assertIn('rilevamenti Trivy restano disponibili', page)
+            self.assertIn('Trivy findings remain available', page)
             item['base_digest'] = {'state': 'changed'}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -265,7 +265,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('status-dot pending', page)
-            self.assertIn('non ha determinato il supporto del sistema operativo', page)
+            self.assertIn('did not determine operating system support', page)
             self.assertIn('Critiche 1', page)
 
     def test_remote_project_scan_badge_does_not_depend_on_cve_count(self):
@@ -403,16 +403,16 @@ class NodeInventoryTest(unittest.TestCase):
         no_tag = {'state': 'unknown'}
         no_renovate = {'state': 'unknown'}
         text = app.node_next_steps(True, 'not_applicable', scan, local_base, no_renovate, no_tag, core_complete=True)
-        self.assertIn('Nessun aggiornamento rilevato', text)
-        self.assertIn('rilevamenti Trivy restano disponibili', text)
-        self.assertNotIn('fai pull e ricrea', text)
+        self.assertIn('No update detected', text)
+        self.assertIn('Trivy findings remain available', text)
+        self.assertNotIn('pull it and recreate', text)
         text = app.node_next_steps(False, 'changed', scan, {}, no_renovate, no_tag)
-        self.assertIn('fai pull e ricrea', text)
-        self.assertIn('Non è ancora noto se risolverà le CVE', text)
+        self.assertIn('pull it and recreate', text)
+        self.assertIn('It is not yet known whether this will fix the CVEs', text)
         text = app.node_next_steps(True, 'not_applicable', scan, {'state': 'changed'}, {'state': 'ok'}, {'state': 'not_applicable'})
-        self.assertIn('nuova build locale', text)
+        self.assertIn('local rebuild', text)
         text = app.node_next_steps(False, 'ok', {'state': 'complete', 'counts': {}, 'eosl': True}, {}, no_renovate, no_tag)
-        self.assertIn('versione supportata', text)
+        self.assertIn('supported distribution version', text)
 
     def test_remote_descriptor_is_retrieved_even_with_repo_digest(self):
         import base_inspection
@@ -518,7 +518,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("metodo di confronto è cambiato", page)
             self.assertNotIn("status-dot error", page)
-            self.assertIn("Nessun aggiornamento rilevato", page)
+            self.assertIn("No update detected", page)
             self.assertNotIn("old false positive", page)
 
     def test_registry_errors_never_expose_raw_secrets(self):
