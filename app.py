@@ -32,6 +32,7 @@ import core_scanning
 import core_credentials
 import core_renovate
 import core_publication
+import core_build
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -283,85 +284,13 @@ def run_renovate(project, release_lock=True):
 
 
 def build_candidate(project, release_lock=True):
-    name = project["name"]
-    src = project["source"]
-    image = f"imageria-candidate:{name.lower()}-{secrets.token_hex(6)}"
-    commit = None
-    set_active(name, "build", True)
-    try:
-        remember_success(name)
-        baseline_image, baseline_findings = reference_scan(project)
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO trials VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?)", (name, baseline_image, baseline_findings, time.time()))
-        save_build(name, "running", details="Preparazione del sorgente")
-        BUILD_DIR = DATA / "builds"
-        BUILD_DIR.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", HOME="/nonexistent")
-        with tempfile.TemporaryDirectory(prefix="work-", dir=BUILD_DIR) as tmp:
-            root = Path(tmp) / "source"
-            if src["type"] == "git_remote":
-                log.info("%s: clonazione del branch %s", name, src.get("branch", "main"))
-                subprocess.run(["git", "clone", "--depth", "1", "--single-branch", "--branch", src.get("branch", "main"), "--", src["url"], str(root)], env=env, check=True, capture_output=True, timeout=300)
-                commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
-            elif src["type"] == "directory":
-                source_root = (PROJECTS / src["path"]).resolve()
-                if not source_root.is_relative_to(PROJECTS.resolve()):
-                    raise ValueError("Directory sorgente fuori da data/projects.")
-                before = directory_hash(source_root)
-                shutil.copytree(source_root, root, ignore=shutil.ignore_patterns(".git"), symlinks=True)
-                commit = directory_hash(root)
-                if commit != before or directory_hash(source_root) != before:
-                    raise ValueError("Il sorgente è cambiato durante la copia; riprova.")
-            else:
-                raise ValueError("Tipo sorgente non supportato.")
-            settings = project.get("build", {})
-            context = (root / settings.get("context", ".")).resolve()
-            dockerfile = (root / settings.get("dockerfile", "Dockerfile")).resolve()
-            if not context.is_relative_to(root.resolve()) or not dockerfile.is_relative_to(root.resolve()) or not context.is_dir() or not dockerfile.is_file():
-                raise ValueError("Contesto o Dockerfile non trovati all'interno del repository.")
-            dockerfile_text = dockerfile.read_text(encoding="utf-8")
-            save_build(name, "running", image, commit, "Build dell'immagine in corso")
-            log.info("%s: build candidata %s (sorgente %s)", name, image, commit[:12])
-            subprocess.run(["docker", "build", "--pull", "--no-cache", "-f", str(dockerfile), "-t", image, str(context)], check=True, timeout=1800)
-        image_id = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image], check=True, capture_output=True, text=True, timeout=30).stdout.strip()
-        if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
-            raise ValueError("Identificativo immagine non valido.")
-        save_build(name, "running", image, commit, "Scansione Trivy in corso")
-        set_active(name, "image", True)
-        try:
-            success = run_image_check({"name": name, "image": image}, source="docker")
-        finally:
-            set_active(name, "image", False)
-        if success:
-            current_id = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image], check=True, capture_output=True, text=True, timeout=30).stdout.strip()
-            if current_id != image_id:
-                raise ValueError("L'immagine è cambiata durante la scansione; riprova.")
-        if success:
-            with db() as con:
-                scan = con.execute("SELECT image, findings, error FROM image_checks WHERE name=?", (name,)).fetchone()
-            if scan and scan[0] == image and not scan[2] and scan[1] is not None:
-                candidate_findings = json.loads(scan[1])
-                save_build(name, "running", image, commit, "Verifica della proposta in corso")
-                proposal, reason = verify_proposal(project, image, dockerfile_text, settings.get("dockerfile", "Dockerfile"), candidate_findings)
-                with db() as con:
-                    con.execute("UPDATE trials SET candidate_image=?, candidate_findings=?, proposal=?, reason=?, updated=? WHERE name=?", (image, scan[1], proposal, reason, time.time(), name))
-        if success:
-            # The branch may have moved during the build; refresh before comparing.
-            run_check(project)
-        save_build(name, "ready" if success else "error", image, commit, "Scansione completata; immagine non pubblicata" if success else "Build completata, ma scansione fallita")
-        if success:
-            remember_success(name)
-            with db() as con:
-                con.execute("INSERT OR REPLACE INTO candidate_ids VALUES (?, ?, ?, ?)", (name, image, image_id, commit))
-                con.execute("INSERT OR REPLACE INTO candidate_specs VALUES (?, ?, ?)", (name, image_id, build_spec_hash(project)))
-        log.info("%s: build %s", name, "e scansione completate" if success else "completata, scansione fallita")
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        log.warning("%s: build fallita: %s", name, type(exc).__name__)
-        save_build(name, "error", image, commit, str(exc) if isinstance(exc, ValueError) else "Errore durante clone o build; consulta i log Docker.")
-    finally:
-        set_active(name, "build", False)
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_build.build_candidate(
+        project, data=DATA, projects_root=PROJECTS, db=db, active=set_active,
+        remember_success=remember_success, reference_scan=reference_scan, save_build=save_build,
+        directory_hash=directory_hash, run_image_check=run_image_check, verify_proposal=verify_proposal,
+        run_check=run_check, build_spec_hash=build_spec_hash, lock=CHECK_LOCK, log=log,
+        release_lock=release_lock,
+    )
 
 
 def check_all(force=False, already_locked=False, release_lock=True):
