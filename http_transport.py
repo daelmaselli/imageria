@@ -31,7 +31,8 @@ class Handler(BaseHTTPRequestHandler):
             kind, value = self.headers.get("Authorization", "").split(" ", 1)
             decoded = base64.b64decode(value, validate=True).decode("utf-8")
             username, password = decoded.split(":", 1)
-            valid = kind.lower() == "basic" and hmac.compare_digest(username, "imageria") and hmac.compare_digest(password, self.context.PASSWORD_FILE.read_text(encoding="utf-8").strip())
+            valid = (kind.lower() == "basic" and hmac.compare_digest(username.encode("utf-8"), b"imageria")
+                     and hmac.compare_digest(password.encode("utf-8"), self.context.PASSWORD_FILE.read_text(encoding="utf-8").strip().encode("utf-8")))
         except (ValueError, UnicodeError, OSError):
             valid = False
         if not valid:

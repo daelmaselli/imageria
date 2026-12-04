@@ -1,4 +1,5 @@
 import json
+import base64
 import io
 import tempfile
 import threading
@@ -21,6 +22,33 @@ class InventoryApiTest(unittest.TestCase):
             logged.assert_not_called()
             handler.log_message('%s %s', 'GET /api/v1/stacks HTTP/1.1', '200')
             logged.assert_called_once()
+
+    def test_api_basic_auth_accepts_configured_credentials_and_rejects_malformed_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            password_file = Path(tmp) / "password"
+            password_file.write_text("secret\n")
+            with mock.patch.object(app, "PASSWORD_FILE", password_file):
+                for credentials, expected in (("imageria:secret", True), ("imageria:wrong", False), ("imagerià:secret", False), ("imageria:pàss", False)):
+                    handler = object.__new__(app.Handler)
+                    encoded = base64.b64encode(credentials.encode()).decode()
+                    handler.headers = {"Authorization": "Basic " + encoded}
+                    handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                    self.assertEqual(handler.authenticate(), expected)
+                    if not expected:
+                        handler.send_response.assert_called_once_with(401)
+                handler.headers = {"Authorization": "Basic !invalid"}
+                self.assertFalse(handler.authenticate())
+
+    def test_cross_origin_api_write_is_rejected_before_operation(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/project-checks"
+        handler.headers = {"Origin": "https://other.example", "Host": "imageria.example"}
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_error = mock.Mock()
+        with mock.patch.object(core_operations, "start_all_project_checks") as start:
+            handler.do_POST()
+        handler.send_error.assert_called_once_with(403)
+        start.assert_not_called()
 
     def test_dashboard_actions_script_requires_authentication_and_is_served(self):
         handler = object.__new__(app.Handler)
