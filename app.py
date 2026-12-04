@@ -660,6 +660,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authenticate():
             return
+        if urlparse(self.path).path == "/api/v1/openapi.json":
+            body = Path(__file__).with_name("openapi.json").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if urlparse(self.path).path == "/api/v1/configuration":
             try:
                 result = core_configuration.read_locked(LOCK, read_config)

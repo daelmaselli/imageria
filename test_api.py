@@ -13,6 +13,22 @@ import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_openapi_is_served_and_describes_available_operations(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/openapi.json"
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.do_GET()
+        handler.send_response.assert_called_once_with(200)
+        spec = json.loads(handler.wfile.getvalue())
+        self.assertEqual(spec["servers"][0]["url"], "/api/v1")
+        for path in ("/stacks", "/projects", "/node-checks", "/project-checks", "/project-operations", "/publication-previews", "/publications", "/configuration", "/credentials", "/status"):
+            self.assertIn(path, spec["paths"])
+        self.assertIn("basicAuth", spec["components"]["securitySchemes"])
+
     def test_credentials_api_does_not_return_secret(self):
         body = json.dumps({"name": "registry", "username": "alice", "token": "sensitive-token"}).encode()
         handler = object.__new__(app.Handler)
