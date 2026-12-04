@@ -734,6 +734,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Il registry non è confrontabile: ripeti «Controlla stack» e, se serve, verifica rete e accesso al registry.")
     if scan.get("state") not in ("complete", "running"):
         missing.append("La scansione Trivy non è disponibile: ripeti «Controlla stack».")
+    elif scan.get("state") == "complete" and scan.get("eosl") is None:
+        missing.append("Trivy non ha determinato il supporto del sistema operativo: consulta i dettagli.")
     if local and renovation.get("state") in (None, "unknown", "error"):
         missing.append("Altre versioni della base non sono state verificate. Per cercarle, rendi accessibile il Dockerfile e ripeti il controllo.")
     elif local and renovation.get("state") == "partial":
@@ -752,16 +754,13 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Il tipo di sorgente non è accertato: eventuali modifiche ai file di build non sono state controllate.")
     if actions:
         heading = "Puoi intervenire"
-    elif local and scan.get("state") == "complete" and sum((scan.get("counts") or {}).values()):
-        heading = "Nessuna correzione verificata"
-        actions.append("Sono presenti CVE, ma i controlli riusciti non hanno individuato un aggiornamento da applicare. Monitora il servizio e ripeti le verifiche; i controlli incompleti possono nascondere altre possibilità.")
     elif registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
         heading = "Controllo in corso"
         actions.append("Attendi il completamento prima di valutare gli interventi.")
     elif core_complete:
         heading = "Nessun aggiornamento rilevato"
         if local:
-            actions.append("Le basi registrate risultano attuali e Trivy non ha rilevato CVE. Non è stata individuata una build necessaria nei controlli eseguiti.")
+            actions.append("Le basi registrate risultano attuali. Non è stata individuata una build necessaria nei controlli eseguiti; i rilevamenti Trivy restano disponibili nel riepilogo e nei dettagli.")
         else:
             actions.append("Il tag in esecuzione coincide con il registry. Non è stato individuato un pull necessario nei controlli eseguiti; i risultati CVE sono disponibili nei dettagli.")
     elif missing:
@@ -817,17 +816,18 @@ def render_node(active):
             compose_tag = {"state": "unknown", "detail": "Controllo Renovate interrotto; ripeti la verifica."}
         tag_state = compose_tag.get("state", "unknown")
         tag_updates = compose_tag.get("updates") or []
-        # Color represents whether there is an actionable next step; the CVE
-        # severity remains visible separately in the Trivy badges and details.
+        # CVE findings are informational; color reflects updates, lifecycle,
+        # and whether the essential checks have completed.
         third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote")
         origin_unknown = not local and not third_party
         from_updates = confirmed_from_updates(renovation)
         needs_update = ((base.get("state") == "changed" or bool(from_updates)) if local else
                         (registry_state == "changed" or bool(tag_updates)) if third_party else False)
-        # For third-party images the operational state tracks available updates;
-        # Trivy results are still retained and displayed in the details.
-        core_complete = ((scan_state == "complete" and scan.get("eosl") is not None and base.get("state") == "ok") if local else
-                         (registry_state == "ok" if third_party else False))
+        # An unknown lifecycle cannot be treated as supported. Vulnerability
+        # counts do not influence this decision for either type of image.
+        lifecycle_checked = scan_state == "complete" and scan.get("eosl") is not None
+        core_complete = (lifecycle_checked and base.get("state") == "ok" if local else
+                         lifecycle_checked and registry_state == "ok" if third_party else False)
         # Runtime builds are not yet compared to the current source tree.
         extra_incomplete = True if local else tag_state not in ("complete", "updates")
         if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
@@ -837,8 +837,6 @@ def render_node(active):
             row_style, overall = "error", "Aggiornamento disponibile"
         elif scan_state == "complete" and scan.get("eosl") and (local or third_party):
             row_style, overall = "warning", "Sistema fuori supporto"
-        elif local and scan_state == "complete" and total:
-            row_style, overall = "warning", "CVE rilevate" + (" · controlli incompleti" if incomplete else "")
         elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
             row_style, overall = "running", "In corso"
         elif not core_complete:
@@ -855,8 +853,6 @@ def render_node(active):
             row_next = "Nuovo tag proposto: apri per valutarlo"
         elif (local or third_party) and scan_state == "complete" and scan.get("eosl"):
             row_next = "Sistema fuori supporto: valuta la migrazione"
-        elif local and scan_state == "complete" and total:
-            row_next = "CVE da monitorare · " + ("controlli incompleti" if incomplete else "nessun aggiornamento individuato")
         elif row_style == "running":
             row_next = "Controllo in corso"
         elif row_style == "pending" and stale_registry:
@@ -870,7 +866,7 @@ def render_node(active):
         elif scan_state == "complete":
             critical = counts.get("CRITICAL", 0)
             other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
-            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critiche</span> <span class="cve-pill {"warning" if other else "ok"}">{other} altre</span>'
+            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill pending">{critical} critiche</span> <span class="cve-pill pending">{other} altre</span>'
         else:
             cve_summary = f'<span class="cve-pill pending">CVE: {"in corso" if scan_state == "running" else "non verificate"}</span>'
         scan_detail = (f"{total} rilevamenti · Critiche {counts.get('CRITICAL', 0)} · Alte {counts.get('HIGH', 0)} · Medie {counts.get('MEDIUM', 0)} · Basse {counts.get('LOW', 0)} · Sconosciute {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scansione in corso."))
@@ -925,7 +921,7 @@ def render_node(active):
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
         groups.append(f'<article class="stack"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}" open><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Per le immagini di terzi il bollino segnala aggiornamenti e fine supporto; per le build locali include le CVE. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>I bollini indicano aggiornamenti e fine supporto; le CVE sono conteggiate separatamente. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div>'
 
 
 
@@ -1012,10 +1008,11 @@ def render(message="", watch_check=False):
         else:
             counts = json.loads(scan[2])
             total = sum(counts.values())
-            image_status, image_style = ("Attenzione", "error" if counts['CRITICAL'] or counts['HIGH'] else "warning") if total else ("OK", "ok")
+            # This badge reports scan completion and lifecycle, not CVE count.
+            image_status, image_style = "Scansione completata", "ok"
             image_details = f"{total} rilevamenti · Critiche {counts['CRITICAL']} · Alte {counts['HIGH']} · Medie {counts['MEDIUM']} · Basse {counts['LOW']} · Sconosciute {counts['UNKNOWN']}"
             if lifecycle and lifecycle[0] == image and lifecycle[1]:
-                image_status, image_style = "Fuori supporto", "error"
+                image_status, image_style = "Fuori supporto", "warning"
                 image_details += " · Sistema operativo fuori supporto: la scansione potrebbe essere incompleta."
             elif not lifecycle or lifecycle[0] != image or lifecycle[1] is None:
                 image_status, image_style = "Attenzione", "warning"

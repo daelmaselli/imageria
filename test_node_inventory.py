@@ -63,12 +63,12 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertEqual(page.count('class="stack"'), 2)
             self.assertEqual(page.count('class="service-row"'), 3)
-            self.assertIn('status-dot warning', page)
+            self.assertIn('status-dot ok', page)
             self.assertIn('status-dot pending', page)
             self.assertIn('1 critiche', page)
             self.assertIn('14 altre', page)
             self.assertIn('Non verificato', page)
-            self.assertIn('CVE da monitorare', page)
+            self.assertIn('Nessun aggiornamento rilevato', page)
             self.assertIn('CVE: non verificate', page)
             self.assertIn('data-detail="service-container"', page)
             self.assertIn('2 servizi', page)
@@ -112,7 +112,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertNotIn('status-dot error', page)
             self.assertIn('Sistema fuori supporto', page)
 
-    def test_external_cves_are_details_only_even_if_scan_fails(self):
+    def test_external_cves_are_details_and_scan_failure_leaves_lifecycle_unknown(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "remote"}, actual_origin="remote", registry={"state": "ok", "version": 2}, compose_tag={"state": "complete"}, scan={"state": "complete", "counts": {"CRITICAL": 3, "HIGH": 77}, "eosl": False})
@@ -127,18 +127,20 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
-            self.assertIn('status-dot ok', page)
+            self.assertIn('status-dot pending', page)
             self.assertIn('Scansione non disponibile', page)
 
-    def test_local_cves_are_yellow_and_only_from_updates_are_red(self):
+    def test_local_cves_do_not_change_bollino_and_only_from_updates_are_red(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {"CRITICAL": 4}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot warning', page)
+            self.assertIn('status-dot ok', page)
             self.assertIn('4 critiche', page)
+            self.assertNotIn('cve-pill error', page)
+            self.assertNotIn('cve-pill warning', page)
             item['renovate'] = {"state": "updates", "updates": [{"dependency": "alpine", "current": "3.19", "new": "3.20", "diff": ""}]}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -205,6 +207,63 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('Tag confrontato con il registry', page)
             self.assertIn('status-dot pending', page)
             self.assertIn('tipo di sorgente non è accertato', page)
+
+    def test_cve_counts_do_not_change_local_or_stack_bollino(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {"CRITICAL": 99, "HIGH": 5}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            summary = page.split('class="service-summary">', 1)[1].split('</summary>', 1)[0]
+            self.assertIn('status-dot ok', summary)
+            self.assertIn('99 critiche', summary)
+            self.assertIn('5 altre', summary)
+            self.assertNotIn('cve-pill error', summary)
+            self.assertNotIn('cve-pill warning', summary)
+            self.assertIn('<span class="status-dot ok"></span><h3>stack</h3>', page)
+            self.assertIn('rilevamenti Trivy restano disponibili', page)
+            item['base_digest'] = {'state': 'changed'}
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            self.assertIn('status-dot error', app.render_node(set()))
+            item['base_digest'] = {'state': 'ok'}
+            item['scan']['eosl'] = True
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            self.assertIn('status-dot warning', app.render_node(set()))
+
+    def test_unknown_lifecycle_is_not_reported_as_supported(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "remote"}, actual_origin="remote", registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {"CRITICAL": 1}, "eosl": None})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot pending', page)
+            self.assertIn('non ha determinato il supporto del sistema operativo', page)
+            self.assertIn('Critiche 1', page)
+
+    def test_remote_project_scan_badge_does_not_depend_on_cve_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / 'config.yaml'
+            config.write_text('projects:\n- name: p\n  source:\n    type: directory\n    path: p\n  image: alpine:3.21\n')
+            counts = {"CRITICAL": 3, "HIGH": 10, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}
+            with mock.patch.object(app, 'DB', root / 'state.db'), mock.patch.object(app, 'CONFIG', config), mock.patch.object(app, 'PROJECTS', root / 'projects'):
+                with app.db() as con:
+                    con.execute('INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)', ('p', 'alpine:3.21', 1, json.dumps(counts), '[]'))
+                    con.execute('INSERT INTO scan_lifecycle VALUES (?, ?, ?)', ('p', 'alpine:3.21', 0))
+                page = app.render()
+                scan = page.split('<b>4 · Scansione Trivy</b>', 1)[1].split('</section>', 1)[0]
+                self.assertIn('class="ok">Scansione completata', scan)
+                self.assertIn('Critiche 3', scan)
+                self.assertIn('Alte 10', scan)
+                with app.db() as con:
+                    con.execute('UPDATE scan_lifecycle SET eosl=1 WHERE name=?', ('p',))
+                page = app.render()
+                scan = page.split('<b>4 · Scansione Trivy</b>', 1)[1].split('</section>', 1)[0]
+                self.assertIn('class="warning">Fuori supporto', scan)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -319,9 +378,9 @@ class NodeInventoryTest(unittest.TestCase):
         local_base = {'state': 'ok'}
         no_tag = {'state': 'unknown'}
         no_renovate = {'state': 'unknown'}
-        text = app.node_next_steps(True, 'not_applicable', scan, local_base, no_renovate, no_tag)
-        self.assertIn('Nessuna correzione verificata', text)
-        self.assertIn('controlli incompleti possono nascondere', text)
+        text = app.node_next_steps(True, 'not_applicable', scan, local_base, no_renovate, no_tag, core_complete=True)
+        self.assertIn('Nessun aggiornamento rilevato', text)
+        self.assertIn('rilevamenti Trivy restano disponibili', text)
         self.assertNotIn('fai pull e ricrea', text)
         text = app.node_next_steps(False, 'changed', scan, {}, no_renovate, no_tag)
         self.assertIn('fai pull e ricrea', text)
