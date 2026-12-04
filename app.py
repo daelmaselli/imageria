@@ -781,6 +781,8 @@ class Handler(BaseHTTPRequestHandler):
                 error = {"code": code}
                 if self.path in ("/api/v1/configuration", "/api/v1/credentials") and code != "invalid_request":
                     error = {"code": "invalid_configuration" if self.path.endswith("configuration") else "invalid_credential", "message": str(exc)}
+                elif self.path in ("/api/v1/publication-previews", "/api/v1/publications") and code != "invalid_request":
+                    error["message"] = str(exc)
                 status, result = 400, {"error": error}
             except yaml.YAMLError:
                 status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if self.path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
