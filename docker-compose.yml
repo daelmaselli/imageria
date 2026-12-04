@@ -15,6 +15,4 @@ services:
     volumes:
       - ./data:/data
       - /var/run/docker.sock:/var/run/docker.sock
-      - /root/docker/example-stack:/root/docker/example-stack:ro
-      - /root/docker/daelmaselli:/root/docker/daelmaselli:ro
-      - /root/docker/imageria:/root/docker/imageria:ro
+      - /root/docker:/root/docker:ro
