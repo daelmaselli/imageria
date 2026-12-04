@@ -84,23 +84,7 @@ def scan_image(image, source, platform=None):
 
 
 def run_image_check(project, source="remote", scan_ref=None):
-    name, image = project["name"], project["image"]
-    log.info("%s: scansione Trivy immagine %s", name, image)
-    try:
-        findings, family, release, eosl = scan_image(scan_ref or image, source)
-        counts = {level: sum(f["severity"] == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", (name, image, time.time(), json.dumps(counts), json.dumps(findings)))
-            con.execute("INSERT OR REPLACE INTO scan_metadata VALUES (?, ?, ?, ?)", (name, image, family, release))
-            con.execute("INSERT OR REPLACE INTO scan_lifecycle VALUES (?, ?, ?)", (name, image, eosl))
-        log.info("%s: scansione completata: %s", name, counts)
-        return True
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
-        # Do not log scanner output: registry errors can contain private information.
-        log.warning("%s: scansione Trivy fallita: %s", name, exc)
-        with db() as con:
-            con.execute("INSERT INTO image_checks VALUES (?, ?, ?, NULL, NULL, ?) ON CONFLICT(name) DO UPDATE SET image=excluded.image, checked=excluded.checked, counts=CASE WHEN image_checks.image=excluded.image THEN image_checks.counts ELSE NULL END, findings=CASE WHEN image_checks.image=excluded.image THEN image_checks.findings ELSE NULL END, error=excluded.error", (name, image, time.time(), str(exc)))
-        return False
+    return core_scanning.run_image_check(project, db, scan_image, log, source, scan_ref)
 
 
 def save_build(name, state, image=None, commit=None, details=""):
