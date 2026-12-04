@@ -28,6 +28,7 @@ import core_views
 import core_analysis
 import core_sources
 import core_scanning
+import core_credentials
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -214,21 +215,7 @@ def csrf_token():
 
 
 def save_credential(name, username, token):
-    if not NAME.fullmatch(name) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", username):
-        raise ValueError("Nome credenziale o utente GitHub non valido.")
-    if not token or len(token) > 4096 or "\n" in token or "\r" in token:
-        raise ValueError("Token non valido.")
-    SECRETS_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(SECRETS_DIR, 0o700)
-    fd, temporary = tempfile.mkstemp(prefix=".credential-", dir=SECRETS_DIR)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump({"username": username, "token": token}, stream)
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, SECRETS_DIR / (name + ".json"))
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    return core_credentials.save_credential(SECRETS_DIR, name, username, token)
 
 
 def publish_candidate(project, expected_id, destination, credential):
