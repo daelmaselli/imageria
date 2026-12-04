@@ -184,13 +184,13 @@ def probable_layers(item):
     result = subprocess.run(['docker', 'image', 'ls', '--quiet', '--no-trunc'], capture_output=True, text=True, check=True, timeout=60)
     ids = list(dict.fromkeys(result.stdout.splitlines()))
     if len(ids) > 1000:
-        raise ValueError('Troppe immagini locali per il confronto')
+        raise ValueError('Too many local images to compare')
     matches = []
     for start in range(0, len(ids), 50):
         try:
             images = node.docker_json(['image', 'inspect', *ids[start:start + 50]])
         except (OSError, ValueError, subprocess.SubprocessError):
-            raise ValueError('Inventario delle immagini locali incompleto')
+            raise ValueError('Local image inventory incomplete')
         for image in images:
             if image.get('Id') == item['image_id']:
                 continue

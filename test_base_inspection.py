@@ -139,7 +139,7 @@ class BaseInspectionTest(unittest.TestCase):
             with app.db() as con:
                 con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container', json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('Base probabile', page)
+            self.assertIn('Likely base', page)
             self.assertIn('php:8', page)
             self.assertIn('status-dot pending', page)
 
