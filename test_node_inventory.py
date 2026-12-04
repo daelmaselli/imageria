@@ -20,7 +20,7 @@ class NodeInventoryTest(unittest.TestCase):
         image = {"Os": "linux", "Architecture": "amd64", "RepoDigests": item["repo_digests"]}
         with mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout="container\n")) as ps, mock.patch.object(node, "docker_json", side_effect=[[docker_container], [image]]):
             results = node.inventory()
-        self.assertEqual(results, [item])
+        self.assertEqual({key: results[0][key] for key in item}, item)
         self.assertNotIn("private", json.dumps(results))
         self.assertEqual(ps.call_args.args[0][:3], ["docker", "ps", "--filter"])
 
@@ -59,11 +59,13 @@ class NodeInventoryTest(unittest.TestCase):
                     con.execute("INSERT INTO node_containers VALUES (?, ?)", (record["id"], json.dumps(record)))
             page = app.render_node(set())
             self.assertEqual(page.count('class="stack"'), 2)
-            self.assertEqual(page.count('class="service-row '), 3)
-            self.assertIn('service-row error', page)
-            self.assertIn('service-row pending', page)
-            self.assertIn('CVE: C 1 · A 2 · M 3 · B 4 · ? 5', page)
-            self.assertIn('Registry: Non verificato · Trivy: CVE gravi', page)
+            self.assertEqual(page.count('class="service-row"'), 3)
+            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot pending', page)
+            self.assertIn('1 critiche', page)
+            self.assertIn('14 altre', page)
+            self.assertIn('Non verificato', page)
+            self.assertIn('Trivy: CVE gravi', page)
             self.assertIn('CVE: non verificate', page)
             self.assertIn('data-detail="service-container"', page)
             self.assertIn('2 servizi', page)
@@ -79,7 +81,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('id="tab-remote"', page)
             self.assertIn('id="panel-remote" hidden', page)
             self.assertIn("sessionStorage.setItem('imageria-tab'", page)
-            self.assertIn("detail.open = true", page)
+            self.assertIn("detail.open = open.get(detail.dataset.detail)", page)
             self.assertEqual(page.count('id="node-grid"'), 1)
             self.assertEqual(page.count('id="project-grid"'), 1)
 
@@ -114,6 +116,99 @@ class NodeInventoryTest(unittest.TestCase):
         item["repo_digests"] = ["nginx@sha256:" + "b" * 64]
         with mock.patch.object(node, "inspect_remote", side_effect=subprocess.CalledProcessError(1, "skopeo")):
             self.assertEqual(node.compare_registry(item)["state"], "unknown")
+
+    def test_modern_index_digest_matching_remote_is_not_false_update(self):
+        item = self.item()
+        child = json.dumps({"config": {"digest": "sha256:" + "f" * 64}}).encode()
+        child_digest = "sha256:" + hashlib.sha256(child).hexdigest()
+        index = json.dumps({"manifests": [{"digest": child_digest, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode()
+        index_digest = "sha256:" + hashlib.sha256(index).hexdigest()
+        item.update(image_id=index_digest, descriptor=index_digest, repo_digests=["nginx@" + index_digest])
+        with mock.patch.object(node, "inspect_remote", side_effect=[(index, json.loads(index)), (child, json.loads(child))]):
+            self.assertEqual(node.compare_registry(item)["state"], "ok")
+
+    def test_modern_changed_index_compares_platform_configs(self):
+        item = self.item()
+        def manifest(config):
+            raw = json.dumps({"config": {"digest": config}}).encode()
+            digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+            index = json.dumps({"manifests": [{"digest": digest, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode()
+            return index, raw
+        new_index, new_child = manifest("sha256:" + "c" * 64)
+        old_index, old_child = manifest("sha256:" + "d" * 64)
+        old_digest = "sha256:" + hashlib.sha256(old_index).hexdigest()
+        item.update(image_id=old_digest, descriptor=old_digest, repo_digests=["nginx@" + old_digest])
+        values = [(v, json.loads(v)) for v in (new_index, new_child, old_index, old_child)]
+        with mock.patch.object(node, "inspect_remote", side_effect=values):
+            self.assertEqual(node.compare_registry(item)["state"], "changed")
+        with mock.patch.object(node, "inspect_remote", side_effect=values[:2] + [subprocess.CalledProcessError(1, "skopeo")]):
+            self.assertEqual(node.compare_registry(item)["state"], "unknown")
+
+    def test_stack_check_keeps_other_stack_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            other = dict(item, id="other", project="another", scan={"state": "complete", "counts": {"HIGH": 9}})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (other["id"], json.dumps(other)))
+            with mock.patch.object(node, "inventory", return_value=[item, other]), mock.patch.object(node, "compose_sources", return_value={"kind": "remote"}), mock.patch.object(node, "compare_registry", return_value={"state": "ok"}):
+                scanner = mock.Mock(return_value=([], "alpine", "3.20", False))
+                node.perform(app.db, scanner, stack="stack")
+            scanner.assert_called_once()
+            with app.db() as con:
+                stored = json.loads(con.execute("SELECT data FROM node_containers WHERE id=?", ("other",)).fetchone()[0])
+            self.assertEqual(stored, other)
+
+    def test_compose_local_source_and_renovate_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose = root / "compose.yaml"
+            compose.write_text("services: {}")
+            dockerfile = root / "Dockerfile"
+            dockerfile.write_text("FROM alpine:3.20\n")
+            item = dict(self.item(), compose_dir=str(root), compose_files=str(compose))
+            report = {"services": {"web": {"build": {"context": str(root), "dockerfile": "Dockerfile"}}}}
+            with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}), mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(report))):
+                source = node.compose_sources(item)
+            self.assertEqual(source["kind"], "local")
+            result = node.renovate_local(source, mock.Mock(return_value=([], ["versione non valutata"])))
+            self.assertEqual(result["state"], "partial")
+            self.assertEqual(result["warnings"], ["versione non valutata"])
+            self.assertEqual(dockerfile.read_text(), "FROM alpine:3.20\n")
+
+    def test_local_build_skips_destination_registry_and_base_stays_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            source = {"kind": "local", "dockerfile": str(Path(tmp) / "Dockerfile")}
+            Path(source["dockerfile"]).write_text("FROM alpine:3.20\n")
+            with mock.patch.object(node, "inventory", return_value=[item]), mock.patch.object(node, "compose_sources", return_value=source), mock.patch.object(node, "compare_registry") as registry:
+                node.perform(app.db, mock.Mock(return_value=([], "alpine", "3.20", False)), renovate=mock.Mock(return_value=([], [])))
+                registry.assert_not_called()
+            with app.db() as con:
+                record = json.loads(con.execute("SELECT data FROM node_containers").fetchone()[0])
+            self.assertEqual(record["registry"]["state"], "not_applicable")
+            self.assertEqual(record["renovate"]["state"], "ok")
+            self.assertEqual(record["base_digest"]["state"], "unknown")
+            page = app.render_node(set())
+            self.assertIn("status-dot pending", page)
+            self.assertIn("nessun registry di destinazione richiesto", page)
+            self.assertIn("provenienza della build", page.lower())
+
+    def test_obsolete_registry_result_is_not_displayed_as_current(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "remote"}, registry={"state": "changed", "detail": "old false positive"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn("metodo di confronto è cambiato", page)
+            self.assertIn("status-dot pending", page)
+            self.assertNotIn("old false positive", page)
+
+    def test_registry_errors_never_expose_raw_secrets(self):
+        error = subprocess.CalledProcessError(1, "skopeo", stderr=b"unauthorized token: private-secret")
+        detail = node.registry_failure(error)
+        self.assertIn("Accesso negato", detail)
+        self.assertNotIn("private-secret", detail)
 
     def test_failed_inventory_preserves_last_results(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

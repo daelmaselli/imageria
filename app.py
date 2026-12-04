@@ -499,6 +499,18 @@ def parse_renovate_output(output, content="", filename="Dockerfile"):
     return proposals, list(dict.fromkeys(warnings))
 
 
+def renovate_dockerfile(content, filename):
+    result = subprocess.run([
+            "docker", "run", "--rm", "-i", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--pids-limit", "128", "--memory", "1g", "-e", "LOG_LEVEL=debug", "-e", "LOG_FORMAT=json",
+            "-e", "RENOVATE_ENABLED_MANAGERS=dockerfile", "--entrypoint", "sh", "renovate/renovate:44.263.6", "-c",
+            "mkdir -p /tmp/imageria && cat > /tmp/imageria/Dockerfile && cd /tmp/imageria && exec renovate --platform=local --dry-run=lookup"
+        ], input=content, capture_output=True, timeout=900)
+    if result.returncode:
+        raise ValueError("Renovate non è riuscito a completare il controllo; verifica disponibilità immagine, rete e registry.")
+    return parse_renovate_output(result.stdout.decode("utf-8", errors="replace"), content.decode("utf-8"), filename)
+
+
 def run_renovate(project):
     name = project["name"]
     set_active(name, "renovate", True)
@@ -527,15 +539,7 @@ def run_renovate(project):
             if src["type"] == "directory" and directory_hash(root) != revision:
                 raise ValueError("Il sorgente è cambiato durante la lettura; riprova.")
         log.info("%s: controllo Renovate Dockerfile in copia isolata", name)
-        result = subprocess.run([
-            "docker", "run", "--rm", "-i", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--pids-limit", "128", "--memory", "1g", "-e", "LOG_LEVEL=debug", "-e", "LOG_FORMAT=json",
-            "-e", "RENOVATE_ENABLED_MANAGERS=dockerfile", "--entrypoint", "sh", "renovate/renovate:44.263.6", "-c",
-            "mkdir -p /tmp/imageria && cat > /tmp/imageria/Dockerfile && cd /tmp/imageria && exec renovate --platform=local --dry-run=lookup"
-        ], input=content, capture_output=True, timeout=900)
-        if result.returncode:
-            raise ValueError("Renovate non è riuscito a completare il controllo; verifica disponibilità immagine, rete e registry.")
-        proposals, warnings = parse_renovate_output(result.stdout.decode("utf-8", errors="replace"), content.decode("utf-8"), project.get("build", {}).get("dockerfile", "Dockerfile"))
+        proposals, warnings = renovate_dockerfile(content, project.get("build", {}).get("dockerfile", "Dockerfile"))
         partial = bool(warnings)
         details = ("Analisi parziale:\n" + "\n".join(warnings)) if partial else "Analisi Dockerfile completata; solo proposte, nessun file modificato."
         with db() as con:
@@ -693,11 +697,11 @@ def run_single_check(project, kind):
         CHECK_LOCK.release()
 
 
-def run_node_check():
+def run_node_check(stack=None):
     set_active("__node__", "inventory", True)
     log.info("Nodo locale: rilevamento stack Compose e controllo immagini avviati")
     try:
-        node_inventory.perform(db, scan_image)
+        node_inventory.perform(db, scan_image, stack=stack, renovate=renovate_dockerfile)
         log.info("Nodo locale: controllo completato")
     except Exception:
         log.exception("Nodo locale: controllo interrotto")
@@ -719,14 +723,16 @@ def render_node(active):
     for item in sorted(items, key=lambda x: (x["project"], x["service"], x["name"])):
         registry = item.get("registry") or {}
         scan = item.get("scan") or {}
+        source = item.get("source") or {"kind": "unknown"}
+        renovation = item.get("renovate") or {"state": "unknown"}
         previous = item.get("previous") or {}
         if not running:
-            if registry.get("state") == "running":
-                registry = {"state": "unknown", "detail": "Controllo interrotto."}
-            if scan.get("state") == "running":
-                scan = {"state": "error", "detail": "Scansione interrotta."}
+            if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Controllo interrotto."}
+            if scan.get("state") == "running": scan = {"state": "error", "detail": "Scansione interrotta."}
+        if registry.get("version") != 2 and registry.get("state") in ("ok", "changed"):
+            registry = {"state": "unknown", "detail": "Risultato precedente da ricontrollare: il metodo di confronto è cambiato."}
         registry_state = registry.get("state", "unknown")
-        registry_label = {"running": "In corso", "unknown": "Non verificato", "changed": "Novità disponibili", "ok": "Configurazione invariata"}.get(registry_state, "Non verificato")
+        registry_label = {"running": "In corso", "unknown": "Non verificato", "changed": "Novità disponibili", "ok": "Immagine attuale", "not_applicable": "Non applicabile"}.get(registry_state, "Non verificato")
         scan_state = scan.get("state")
         counts = scan.get("counts") or {}
         total = sum(counts.values())
@@ -736,41 +742,58 @@ def render_node(active):
         elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "CVE gravi"
         elif total: scan_label = "CVE rilevate"
         else: scan_label = "Nessuna CVE rilevata"
-        # Never let an incomplete check look like a successful one.
+        local = source.get("kind") == "local"
+        ren_state = renovation.get("state", "unknown")
+        base = item.get("base_digest") or {"state": "unknown"}
         if scan_state == "complete" and (scan.get("eosl") or counts.get("CRITICAL", 0) or counts.get("HIGH", 0)):
-            row_style = "error"
-        elif registry_state == "changed" or (scan_state == "complete" and total):
-            row_style = "warning"
-        elif registry_state == "running" or scan_state == "running":
-            row_style = "running"
-        elif registry_state != "ok" or scan_state != "complete" or scan.get("eosl") is None:
-            row_style = "pending"
+            row_style, overall = "error", "Critico"
+        elif registry_state == "changed" or ren_state == "updates" or (scan_state == "complete" and total):
+            row_style, overall = "warning", "Attenzione"
+        elif registry_state == "running" or scan_state == "running" or source.get("kind") == "checking":
+            row_style, overall = "running", "In corso"
+        elif scan_state != "complete" or scan.get("eosl") is None or (local and (ren_state != "ok" or base.get("state") != "ok")) or (not local and (source.get("kind") != "remote" or registry_state != "ok")):
+            row_style, overall = "pending", "Non verificato"
         else:
-            row_style = "ok"
-        cve_summary = (f"CVE: C {counts.get('CRITICAL', 0)} · A {counts.get('HIGH', 0)} · M {counts.get('MEDIUM', 0)} · B {counts.get('LOW', 0)} · ? {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else "CVE: scansione in corso" if scan_state == "running" else "CVE: non verificate")
-        os_summary = "Fuori supporto" if scan_state == "complete" and scan.get("eosl") is True else "Supportato" if scan_state == "complete" and scan.get("eosl") is False else "Non verificato"
+            row_style, overall = "ok", "Regolare"
+        if scan_state == "complete":
+            critical = counts.get("CRITICAL", 0)
+            other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
+            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critiche</span> <span class="cve-pill {"warning" if other else "ok"}">{other} altre</span>'
+        else:
+            cve_summary = f'<span class="cve-pill pending">CVE: {"in corso" if scan_state == "running" else "non verificate"}</span>'
         scan_detail = (f"{total} rilevamenti · Critiche {counts.get('CRITICAL', 0)} · Alte {counts.get('HIGH', 0)} · Medie {counts.get('MEDIUM', 0)} · Basse {counts.get('LOW', 0)} · Sconosciute {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scansione in corso."))
         findings = scan.get("findings") or []
         findings_html = "".join(f'<li>{escape(f.get("id", ""))} · {escape(f.get("severity", ""))} · {escape(f.get("package", ""))} {escape(f.get("installed", ""))} · fix: {escape(f.get("fixed") or "non indicato")}</li>' for f in findings)
         previous_html = ''
         if previous:
-            old_registry = previous.get("registry") or {}
             old_scan = previous.get("scan") or {}
-            old_counts = old_scan.get("counts") or {}
-            previous_html = f'<p>Risultati precedenti per la stessa immagine: registry {escape(old_registry.get("state", "sconosciuto"))}; Trivy {escape(old_scan.get("state", "sconosciuto"))}, {sum(old_counts.values())} rilevamenti.</p>'
+            previous_html = f'<p>Scansione precedente per la stessa immagine: {escape(old_scan.get("state", "sconosciuto"))}, {sum((old_scan.get("counts") or {}).values())} rilevamenti.</p>'
         distro = f'{escape(scan.get("family"))} {escape(scan.get("release"))}' if scan.get("family") else "Non identificato"
         eosl = "Fuori supporto" if scan.get("eosl") is True else "Supportato secondo Trivy" if scan.get("eosl") is False else "Non verificato"
         digests = f'<p>Digest manifest remoto: <code>{escape(registry["remote_manifest"])}</code><br>Digest configurazione remoto: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
         cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>Dettagli CVE (prime {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''
         version = f'{escape(item.get("os") or "?")}/{escape(item.get("arch") or "?")}' + (f'/{escape(item["variant"])}' if item.get("variant") else '')
-        row = f'''<details class="service-row {row_style}" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><code class="service-image">{escape(item["reference"])}</code><span class="service-checks"><span>{escape(cve_summary)}</span><span>Registry: {escape(registry_label)} · Trivy: {escape(scan_label)} · OS: {os_summary}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}</p><div class="service-detail-columns"><section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}</section><section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</div></details>'''
-        stacks.setdefault(item["project"], []).append(row)
+        origin = "Configurata per build locale" if local else "Configurata con image" if source.get("kind") == "remote" else "Origine non verificata"
+        if local:
+            ren_label = {"ok": "Nessun aggiornamento proposto", "updates": "Aggiornamento proposto", "partial": "Analisi parziale", "running": "In corso"}.get(ren_state, "Non verificato")
+            proposals = renovation.get("updates") or []
+            proposed = ''.join(f'<li>{escape(u.get("dependency", ""))}: {escape(u.get("current", ""))} → {escape(u.get("new") or u.get("digest", ""))}' + (f'<pre>{escape(u["diff"])}</pre>' if u.get("diff") else '') + '</li>' for u in proposals)
+            warnings = ''.join(f'<li>{escape(w)}</li>' for w in renovation.get("warnings") or [])
+            updates_html = f'<ul>{proposed}</ul>' if proposed else ''
+            if warnings: updates_html += f'<p>Verifiche incomplete:</p><ul>{warnings}</ul>'
+            registry_html = f'<section><h4>Versioni dei FROM · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Analisi del Dockerfile senza modifiche."))}</p>{updates_html}<h4>Basi usate nella build · Docker / Skopeo</h4><p><b>Non verificato.</b> {escape(base.get("detail", "Provenienza della build non disponibile."))}</p><p>Compose prevede una build locale: nessun registry di destinazione richiesto.</p></section>'
+        else:
+            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks"><span>{cve_summary}</span><span>{overall} · Trivy: {escape(scan_label)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</div></details>'''
+        stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
+    priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}
     for name, rows in stacks.items():
         label = "servizio" if len(rows) == 1 else "servizi"
-        groups.append(f'<article class="stack"><div class="stack-title"><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></div><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine</span><span>Situazione</span></div>{"".join(rows)}</article>')
+        group_style = max((style for _, style in rows), key=lambda style: priority[style])
+        groups.append(f'<article class="stack"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}" open><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Rileva stack e controlla immagini</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>CVE: C critiche · A alte · M medie · B basse · ? sconosciute. Apri una riga per i dettagli.</small></p><div class="stack-list">{content}</div>'
+    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>Il bollino indica lo stato complessivo. I conteggi Trivy sono rilevamenti, anche ripetuti su pacchetti diversi.</small></p><div class="stack-list">{content}</div>'
 
 
 
@@ -960,6 +983,7 @@ def render(message="", watch_check=False):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Imageria</title><style>
     *{{box-sizing:border-box}}body{{margin:0;background:#f7f5f0;color:#242b28;font:15px system-ui,sans-serif}}main{{max-width:1080px;margin:auto;padding:42px 24px}}header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}h1{{font-size:30px;margin:0}}h2{{margin:36px 0 15px}}h3{{margin:0}}.sub,p{{color:#5d6b62}}.badge{{background:#e5eee7;color:#285d3b;border-radius:20px;padding:7px 12px;font-size:12px;font-weight:bold}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}}article,.empty,.box{{background:white;border:1px solid #e1e6df;border-radius:12px;padding:20px}}article div{{display:flex;justify-content:space-between;gap:10px}}article span{{color:#77837a;font-size:12px}}article section{{margin-top:20px;border-top:1px solid #e1e6df;padding-top:14px}}article strong{{font-size:12px;border-radius:20px;padding:4px 9px}}.ok{{background:#e5eee7;color:#285d3b}}.warning{{background:#fff0c8;color:#805600}}.error{{background:#fbe2df;color:#9c3129}}.running{{background:#dcecff;color:#20558c}}.pending{{background:#eee;color:#555}}article p{{font-size:13px;overflow-wrap:anywhere}}details{{font-size:12px}}details ul{{padding-left:20px;max-height:250px;overflow:auto}}button{{border:0;background:#285c3e;color:white;border-radius:8px;padding:10px 16px;cursor:pointer}}textarea{{width:100%;min-height:260px;resize:vertical;font:13px monospace;border:1px solid #d6ddd6;border-radius:8px;padding:14px}}.bar{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}.notice{{padding:14px;background:#fff2d6;border-radius:8px;margin:18px 0}}small{{color:#68756b}}a{{color:#285c3e}}
     .tabs{{display:flex;gap:4px;border-bottom:1px solid #d6ddd6;margin-top:25px}}.tab{{color:#6b786f;background:transparent;border-radius:0;padding:13px 22px;border-bottom:3px solid transparent;font-size:16px;font-weight:600}}.tab[aria-selected="true"]{{color:#285c3e;border-bottom-color:#285c3e}}.tab-panel[hidden]{{display:none}}.stack-list{{display:grid;gap:16px}}.stack{{padding:20px}}.stack .stack-title{{display:flex;align-items:center;margin-bottom:16px}}.stack-title span{{font-size:13px}}.stack .stack-columns{{display:grid;grid-template-columns:26% 32% 42%;padding:0 16px 8px 36px;color:#77837a;font-size:11px;text-transform:uppercase;font-weight:bold}}.service-row{{margin:6px 0;border-radius:8px;font-size:14px;overflow:hidden}}.service-row.ok{{background:#edf5ef}}.service-row.warning{{background:#fff5df}}.service-row.error{{background:#fce9e7}}.service-row.pending{{background:#eff1ef}}.service-row.running{{background:#e8f1fc}}.service-summary{{cursor:pointer;display:grid;grid-template-columns:20px 26% 32% 1fr;gap:0;align-items:center;padding:12px 16px;list-style:none;color:#242b28}}.service-summary::-webkit-details-marker{{display:none}}.service-summary::before{{content:"▸";color:currentColor;font-size:18px}}.service-row[open]>.service-summary::before{{content:"▾"}}.service-name{{font-size:15px;display:flex;flex-direction:column;gap:3px}}.service-name small{{overflow-wrap:anywhere}}.service-image{{overflow-wrap:anywhere;padding-right:10px}}.service-checks{{display:flex;flex-direction:column;gap:4px;color:#405046;font-size:12px}}.stack .service-details{{display:block;border-top:1px solid #dce5dc;background:#fff;padding:14px 20px 20px 36px;overflow-wrap:anywhere}}.stack .service-details p{{font-size:13px}}.stack .service-detail-columns{{display:grid;grid-template-columns:1fr 1fr;gap:24px}}.stack .service-details section{{margin:0;padding:0;border:0}}.service-details h4{{margin:8px 0}}.vulnerabilities{{font-size:13px}}@media(max-width:700px){{.stack .stack-columns{{display:none}}.service-summary{{grid-template-columns:20px 1fr;gap:5px}}.service-image,.service-checks{{grid-column:2}}.stack .service-detail-columns{{grid-template-columns:1fr;gap:8px}}}}
+    .stack{{position:relative}}.stack .stack-title{{display:flex;align-items:center;gap:10px;margin-bottom:16px;cursor:pointer;padding-right:160px;list-style:none}}.stack-title::-webkit-details-marker{{display:none}}.stack-title::before{{content:"▸"}}.stack-toggle[open]>.stack-title::before{{content:"▾"}}.stack-check{{position:absolute;right:20px;top:15px;z-index:1}}.stack-check button{{background:#fff;color:#285c3e;border:1px solid #adc4b3;padding:8px 12px}}.status-dot{{display:inline-block;width:12px;height:12px;min-width:12px;border-radius:50%}}.status-dot.ok{{background:#398b59}}.status-dot.warning{{background:#dca329}}.status-dot.error{{background:#c73c34}}.status-dot.pending{{background:#98a39c}}.status-dot.running{{background:#4286c5}}.service-row{{background:#fff;border:1px solid #e1e6df}}.service-summary{{grid-template-columns:20px 20px 25% 31% 1fr}}.service-image{{display:flex;flex-direction:column;gap:4px}}.cve-pill{{display:inline-block;border-radius:20px;padding:4px 8px;font-size:12px;font-weight:bold}}.cve-label{{font-weight:bold}}.service-details pre{{white-space:pre-wrap;overflow-wrap:anywhere}}@media(max-width:700px){{.service-summary{{grid-template-columns:20px 20px 1fr}}.service-image,.service-checks{{grid-column:3}}.stack .stack-title{{padding-right:130px}}.stack-check button{{font-size:12px}}}}
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub">La tua officina per immagini container</p></div><span class="badge">PROTOTIPO</span></header>
     {f'<div class="notice">{escape(message)}</div>' if message else ''}{f'<div class="notice">Configurazione non valida: {escape(config_error)}</div>' if config_error else ''}
     <nav class="tabs" aria-label="Sezioni dashboard"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true">Local</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false">Remote</button></nav>
@@ -1005,11 +1029,11 @@ def render(message="", watch_check=False):
         const nodeNext = page.getElementById('node-grid');
         const nodeCurrent = document.getElementById('node-grid');
         if (nodeNext && nodeCurrent) {{
-          const open = new Set(Array.from(nodeCurrent.querySelectorAll('details[open][data-detail]'), d => d.dataset.detail));
+          const open = new Map(Array.from(nodeCurrent.querySelectorAll('details[data-detail]'), d => [d.dataset.detail, d.open]));
           const focused = document.activeElement?.closest('details[data-detail]')?.dataset.detail;
           nodeCurrent.innerHTML = nodeNext.innerHTML;
           for (const detail of nodeCurrent.querySelectorAll('details[data-detail]')) {{
-            if (open.has(detail.dataset.detail)) detail.open = true;
+            if (open.has(detail.dataset.detail)) detail.open = open.get(detail.dataset.detail);
             if (detail.dataset.detail === focused) detail.querySelector('summary')?.focus({{preventScroll: true}});
           }}
         }}
@@ -1101,7 +1125,13 @@ class Handler(BaseHTTPRequestHandler):
                     if not CHECK_LOCK.acquire(blocking=False):
                         raise ValueError("Un'operazione è già in corso.")
                     try:
-                        threading.Thread(target=run_node_check, daemon=True).start()
+                        stack = fields.get("stack", [""])[0] or None
+                        if stack:
+                            with db() as con:
+                                known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
+                            if not known:
+                                raise ValueError("Stack non presente nell'inventario; esegui il rilevamento generale.")
+                        threading.Thread(target=run_node_check, args=(stack,), daemon=True).start()
                     except Exception:
                         CHECK_LOCK.release()
                         raise

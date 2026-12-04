@@ -1,0 +1,8 @@
+# Esempio: sostituire con una directory di stack specifica autorizzata.
+# Avviare con: docker compose -f compose.yaml -f compose.stacks.yaml up -d --build
+services:
+  imageria:
+    environment:
+      IMAGERIA_STACKS_ROOT: /root/docker/nome-stack
+    volumes:
+      - /root/docker/nome-stack:/root/docker/nome-stack:ro
