@@ -795,7 +795,8 @@ def render_node(active):
         if not running:
             if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Controllo interrotto."}
             if scan.get("state") == "running": scan = {"state": "error", "detail": "Scansione interrotta."}
-        if registry.get("version") != 2 and registry.get("state") in ("ok", "changed"):
+        stale_registry = registry.get("version") != 2 and registry.get("state") in ("ok", "changed")
+        if stale_registry:
             registry = {"state": "unknown", "detail": "Risultato precedente da ricontrollare: il metodo di confronto è cambiato."}
         registry_state = registry.get("state", "unknown")
         registry_label = {"running": "In corso", "unknown": "Non verificato", "changed": "Novità disponibili", "ok": "Immagine attuale", "not_applicable": "Non applicabile"}.get(registry_state, "Non verificato")
@@ -858,6 +859,8 @@ def render_node(active):
             row_next = "CVE da monitorare · " + ("controlli incompleti" if incomplete else "nessun aggiornamento individuato")
         elif row_style == "running":
             row_next = "Controllo in corso"
+        elif row_style == "pending" and stale_registry:
+            row_next = "Risultato precedente: premi Controlla stack"
         elif row_style == "pending":
             row_next = "Verifica da completare: apri per i dettagli"
         else:

@@ -282,7 +282,7 @@ def perform(db, scan_image, stack=None, renovate=None):
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configura una build, ma Docker non conferma l'origine dell'immagine in esecuzione."}
             else:
-                if origin == "remote" and not item.get("repo_digests"):
+                if origin == "remote" and (not item.get("repo_digests") or not item.get("descriptor")):
                     pull_identity = base_inspection.docker_pull_identity(item)
                     item["pull_repositories"] = pull_identity.get("repositories", [])
                     if not item.get("descriptor"):
@@ -302,7 +302,8 @@ def perform(db, scan_image, stack=None, renovate=None):
             with db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
         with db() as con:
-            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("complete", "Controllo terminato; inventario riferito al momento del rilevamento.", time.time()))
+            detail = ("Controllo di tutti gli stack terminato" if stack is None else "Controllo dello stack " + stack + " terminato") + "; inventario riferito al momento del rilevamento."
+            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("complete", detail, time.time()))
     except Exception:
         with db() as con:
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("error", "Inventario interrotto: verifica accesso Docker e log; gli ultimi risultati restano visibili.", time.time()))

@@ -331,6 +331,29 @@ class NodeInventoryTest(unittest.TestCase):
         text = app.node_next_steps(False, 'ok', {'state': 'complete', 'counts': {}, 'eosl': True}, {}, no_renovate, no_tag)
         self.assertIn('versione supportata', text)
 
+    def test_remote_descriptor_is_retrieved_even_with_repo_digest(self):
+        import base_inspection
+        import compose_renovate
+        item = self.item()
+        item.update(descriptor='', compose_dir='', compose_files='')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'remote'}), mock.patch.object(base_inspection, 'docker_origin', return_value='remote'), mock.patch.object(base_inspection, 'docker_pull_identity', return_value={'descriptor': item['image_id'], 'repositories': ['docker.io/library/nginx']}) as identity, mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}) as compare, mock.patch.object(compose_renovate, 'check_stack', return_value={}):
+                node.perform(app.db, mock.Mock(return_value=([], '', '', None)), stack='stack')
+            identity.assert_called_once()
+            self.assertEqual(compare.call_args.args[0]['descriptor'], item['image_id'])
+            with app.db() as con:
+                self.assertIn('stack stack terminato', con.execute('SELECT detail FROM node_run').fetchone()[0])
+
+    def test_stale_registry_prompts_specific_stack_check(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            item = self.item()
+            item.update(registry={'state': 'changed'}, scan={'state': 'complete', 'counts': {}, 'eosl': False})
+            with app.db() as con:
+                con.execute('INSERT INTO node_containers VALUES (?, ?)', (item['id'], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('Risultato precedente: premi Controlla stack', page)
+            self.assertNotIn('Disponibile un pull: apri per i dettagli', page)
+
     def test_stack_check_keeps_other_stack_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
