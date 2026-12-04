@@ -46,7 +46,7 @@ docker compose up -d --build
 
 La dashboard è disponibile su `http://localhost:8098` se il nome risolve verso la macchina Docker e la porta è raggiungibile. Al primo avvio genera la password in `data/dashboard-password` (permessi 600); il nome utente è `imageria`. Per leggere la password: `cat data/dashboard-password`. L'accesso usa autenticazione HTTP Basic: senza HTTPS la password viaggia in chiaro; usa una rete fidata oppure configura un proxy HTTPS prima di esporla su reti non fidate.
 
-L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo inventario locale, con nomi dei campi in inglese. Usa per ora le stesse credenziali Basic della dashboard. Non avvia controlli; i risultati sono riferiti all'ultimo controllo eseguito. Il contratto è iniziale e non comprende ancora operazioni, autenticazione dedicata ai client o uno schema OpenAPI.
+L'endpoint sperimentale `GET /api/v1/stacks` restituisce in JSON l'ultimo inventario locale, con nomi dei campi in inglese. `POST /api/v1/node-checks` accetta un oggetto JSON vuoto per controllare tutti gli stack, oppure `{"stack":"nome"}` per uno stack già rilevato. Restituisce 202 se avviato, 409 se un'operazione è già in corso e 404 se lo stack non è noto. Il risultato è consultabile nell'inventario; non è ancora disponibile un identificativo operazione. Le API usano per ora le stesse credenziali Basic della dashboard. Il contratto è iniziale e non comprende ancora autenticazione dedicata ai client o uno schema OpenAPI.
 
 Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build.
 

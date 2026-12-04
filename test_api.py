@@ -1,14 +1,29 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import api
 import app
+import core_operations
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_node_check_validates_stack_and_releases_lock_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            lock = threading.Lock()
+            with self.assertRaises(core_operations.OperationError) as error:
+                core_operations.start_node_check(app.db, lock, lambda stack: None, "missing")
+            self.assertEqual(error.exception.code, "stack_not_found")
+            self.assertFalse(lock.locked())
+            lock.acquire()
+            with self.assertRaises(core_operations.OperationError) as error:
+                core_operations.start_node_check(app.db, lock, lambda stack: None)
+            self.assertEqual(error.exception.code, "operation_in_progress")
+            lock.release()
+
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "abc", "project": "site", "service": "web", "name": "site-web-1", "reference": "nginx:stable", "image_id": "sha256:123", "compose_files": "/private/compose.yaml", "scan": {"state": "complete", "eosl": False, "counts": {"CRITICAL": 1}}}

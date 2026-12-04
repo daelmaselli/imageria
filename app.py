@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 import yaml
 import node_inventory
 import api
+import core_operations
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -1315,6 +1316,31 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
+        if self.path == "/api/v1/node-checks":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= 16384:
+                    raise ValueError("invalid_request")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict) or set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                    raise ValueError("invalid_request")
+                core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
+                status, result = 202, {"state": "started"}
+            except core_operations.OperationError as exc:
+                status, result = (409 if exc.code == "operation_in_progress" else 404), {"error": {"code": exc.code}}
+            except (ValueError, UnicodeError):
+                status, result = 400, {"error": {"code": "invalid_request"}}
+            body = json.dumps(result).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check", "/node-check"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -1324,19 +1350,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not hmac.compare_digest(fields.get("csrf", [""])[0], csrf_token()):
                     raise ValueError("Sessione scaduta: ricarica la pagina.")
                 if self.path == "/node-check":
-                    if not CHECK_LOCK.acquire(blocking=False):
-                        raise ValueError("Un'operazione è già in corso.")
                     try:
                         stack = fields.get("stack", [""])[0] or None
-                        if stack:
-                            with db() as con:
-                                known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
-                            if not known:
-                                raise ValueError("Stack non presente nell'inventario; esegui il rilevamento generale.")
-                        threading.Thread(target=run_node_check, args=(stack,), daemon=True).start()
-                    except Exception:
-                        CHECK_LOCK.release()
-                        raise
+                        core_operations.start_node_check(db, CHECK_LOCK, run_node_check, stack)
+                    except core_operations.OperationError as exc:
+                        raise ValueError({"operation_in_progress": "Un'operazione è già in corso.", "stack_not_found": "Stack non presente nell'inventario; esegui il rilevamento generale."}[exc.code]) from exc
                     self.page("Controllo stack avviato: nessun container sarà aggiornato o riavviato.", watch_check=True)
                     return
                 if self.path in ("/source-check", "/trivy-check"):
