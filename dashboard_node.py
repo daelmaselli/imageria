@@ -118,10 +118,10 @@ def inventory_view(response):
 
 def render_node(active, run, items, csrf_token):
     running = ("__node__", "inventory") in active
-    status = "In corso" if running else ("Interrotto" if run and run[0] == "running" else {"complete": "Completato", "error": "Errore"}.get(run[0], "In attesa") if run else "In attesa")
-    detail = (run[1] + " Ultimo stato: " + time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(run[2])) + ".") if run else "Non ancora rilevati. Il controllo è manuale."
+    status = "In progress" if running else ("Interrupted" if run and run[0] == "running" else {"complete": "Complete", "error": "Error"}.get(run[0], "Pending") if run else "Pending")
+    detail = (run[1] + " Last status: " + time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(run[2])) + ".") if run else "Not yet detected. Checks are manual."
     if run and run[0] == "running" and not running:
-        detail = "Il controllo precedente è stato interrotto; i risultati potrebbero essere incompleti."
+        detail = "The previous check was interrupted; results may be incomplete."
     stacks = {}
     for item in sorted(items, key=lambda x: (x["project"], x["service"], x["name"])):
         registry = item.get("registry") or {}
@@ -130,27 +130,27 @@ def render_node(active, run, items, csrf_token):
         renovation = item.get("renovate") or {"state": "unknown"}
         previous = item.get("previous") or {}
         if not running:
-            if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Controllo interrotto."}
-            if scan.get("state") == "running": scan = {"state": "error", "detail": "Scansione interrotta."}
+            if registry.get("state") == "running": registry = {"state": "unknown", "detail": "Check interrupted."}
+            if scan.get("state") == "running": scan = {"state": "error", "detail": "Scan interrupted."}
         stale_registry = registry.get("version") != 2 and registry.get("state") in ("ok", "changed")
         if stale_registry:
-            registry = {"state": "unknown", "detail": "Risultato precedente da ricontrollare: il metodo di confronto è cambiato."}
+            registry = {"state": "unknown", "detail": "Previous result requires rechecking: the comparison method changed."}
         registry_state = registry.get("state", "unknown")
-        registry_label = {"running": "In corso", "unknown": "Non verificato", "changed": "Novità disponibili", "ok": "Immagine attuale", "not_applicable": "Non applicabile"}.get(registry_state, "Non verificato")
+        registry_label = {"running": "In progress", "unknown": "Unverified", "changed": "Update available", "ok": "Current image", "not_applicable": "Not applicable"}.get(registry_state, "Unverified")
         scan_state = scan.get("state")
         counts = scan.get("counts") or {}
         total = sum(counts.values())
-        if scan_state == "running": scan_label = "In corso"
-        elif scan_state != "complete": scan_label = "Non verificato"
-        elif scan.get("eosl"): scan_label = "Sistema fuori supporto"
-        elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "CVE gravi"
-        elif total: scan_label = "CVE rilevate"
-        else: scan_label = "Nessuna CVE rilevata"
+        if scan_state == "running": scan_label = "In progress"
+        elif scan_state != "complete": scan_label = "Unverified"
+        elif scan.get("eosl"): scan_label = "System out of support"
+        elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "Severe CVEs"
+        elif total: scan_label = "CVEs detected"
+        else: scan_label = "No CVEs detected"
         ren_state = renovation.get("state", "unknown")
         base = item.get("base_digest") or {"state": "unknown"}
-        compose_tag = item.get("compose_tag") or {"state": "unknown", "detail": "Controllo non ancora eseguito."}
+        compose_tag = item.get("compose_tag") or {"state": "unknown", "detail": "Check not yet performed."}
         if not running and compose_tag.get("state") == "running":
-            compose_tag = {"state": "unknown", "detail": "Controllo Renovate interrotto; ripeti la verifica."}
+            compose_tag = {"state": "unknown", "detail": "Renovate check interrupted; retry."}
         tag_state = compose_tag.get("state", "unknown")
         tag_updates = compose_tag.get("updates") or []
         display_from_updates = confirmed_from_updates(renovation)
@@ -158,92 +158,92 @@ def render_node(active, run, items, csrf_token):
         local, third_party, origin_unknown, pull_confirmed, core_complete, extra_incomplete = (
             assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete"))
         row_style, overall = {
-            "update_available": ("error", "Aggiornamento disponibile"),
-            "end_of_support": ("error", "Sistema fuori supporto"),
-            "running": ("running", "In corso"),
-            "incomplete": ("pending", "Controlli essenziali incompleti"),
-            "ok": ("ok", "Regolare"),
+            "update_available": ("error", "Update available"),
+            "end_of_support": ("error", "System out of support"),
+            "running": ("running", "In progress"),
+            "incomplete": ("pending", "Essential checks incomplete"),
+            "ok": ("ok", "Up to date"),
         }[assessment["status"]]
         if third_party and pull_confirmed:
-            row_next = "Disponibile un pull: apri per i dettagli"
+            row_next = "Pull available: open for details"
         elif local and base.get("state") == "changed":
-            row_next = "Base aggiornata: valuta una build locale"
+            row_next = "Base updated: consider a local build"
         elif local and display_from_updates:
-            row_next = "Tag base più recente proposto: apri per valutarlo"
+            row_next = "Newer base tag suggested: open to review"
         elif third_party and tag_updates:
-            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Sistema operativo"
-            row_next = f"{os_name} fuori supporto · tag proposto" if scan_state == "complete" and scan.get("eosl") else "Nuovo tag proposto: apri per valutarlo"
+            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Operating system"
+            row_next = f"{os_name} out of support · tag suggested" if scan_state == "complete" and scan.get("eosl") else "New tag suggested: open to review"
         elif (local or third_party) and scan_state == "complete" and scan.get("eosl"):
-            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Sistema operativo"
-            row_next = f"{os_name} nell'immagine è fuori supporto"
+            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Operating system"
+            row_next = f"{os_name} in the image is out of support"
         elif row_style == "running":
-            row_next = "Controllo in corso"
+            row_next = "Check in progress"
         elif row_style == "pending" and stale_registry:
-            row_next = "Risultato precedente: premi Controlla stack"
+            row_next = "Previous result: check the stack again"
         elif row_style == "pending":
-            row_next = "Verifica da completare: apri per i dettagli"
+            row_next = "Check incomplete: open for details"
         else:
-            row_next = "Nessun aggiornamento rilevato" + (" · altre verifiche incomplete" if extra_incomplete else "")
+            row_next = "No update detected" + (" · other checks incomplete" if extra_incomplete else "")
         if scan_state == "complete":
             critical = counts.get("CRITICAL", 0)
             other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
-            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critiche</span> <span class="cve-pill {"warning" if other else "ok"}">{other} altre</span>'
+            cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critical</span> <span class="cve-pill {"warning" if other else "ok"}">{other} other</span>'
         else:
-            cve_summary = f'<span class="cve-pill pending">CVE: {"in corso" if scan_state == "running" else "non verificate"}</span>'
-        scan_detail = (f"{total} rilevamenti · Critiche {counts.get('CRITICAL', 0)} · Alte {counts.get('HIGH', 0)} · Medie {counts.get('MEDIUM', 0)} · Basse {counts.get('LOW', 0)} · Sconosciute {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scansione in corso."))
+            cve_summary = f'<span class="cve-pill pending">CVE: {"in progress" if scan_state == "running" else "unverified"}</span>'
+        scan_detail = (f"{total} findings · Critical {counts.get('CRITICAL', 0)} · High {counts.get('HIGH', 0)} · Medium {counts.get('MEDIUM', 0)} · Low {counts.get('LOW', 0)} · Unknown {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scan in progress."))
         findings = scan.get("findings") or []
-        findings_html = "".join(f'<li>{escape(f.get("id", ""))} · {escape(f.get("severity", ""))} · {escape(f.get("package", ""))} {escape(f.get("installed", ""))} · fix: {escape(f.get("fixed") or "non indicato")}</li>' for f in findings)
+        findings_html = "".join(f'<li>{escape(f.get("id", ""))} · {escape(f.get("severity", ""))} · {escape(f.get("package", ""))} {escape(f.get("installed", ""))} · fix: {escape(f.get("fixed") or "not specified")}</li>' for f in findings)
         previous_html = ''
         if previous:
             old_scan = previous.get("scan") or {}
-            previous_html = f'<p>Scansione precedente per la stessa immagine: {escape(old_scan.get("state", "sconosciuto"))}, {sum((old_scan.get("counts") or {}).values())} rilevamenti.</p>'
+            previous_html = f'<p>Previous scan for the same image: {escape(old_scan.get("state", "unknown"))}, {sum((old_scan.get("counts") or {}).values())} findings.</p>'
             old_tag = previous.get("compose_tag") or {}
             if old_tag.get("state") in ("complete", "updates", "partial"):
                 old_updates = ''.join(f'<li><code>{escape(u.get("old", ""))}</code> → <code>{escape(u.get("new", ""))}</code></li>' for u in old_tag.get("updates") or [])
-                previous_html += f'<p>Renovate Compose precedente: {escape(old_tag.get("state"))}; risultato precedente, non confermato dal nuovo controllo.</p>' + (f'<ul>{old_updates}</ul>' if old_updates else '')
-        distro = f'{escape(scan.get("family"))} {escape(scan.get("release"))}' if scan.get("family") else "Non identificato"
-        eosl = "Fuori supporto" if scan.get("eosl") is True else "Supportato secondo Trivy" if scan.get("eosl") is False else "Non verificato"
-        digests = f'<p>Digest manifest remoto: <code>{escape(registry["remote_manifest"])}</code><br>Digest configurazione remoto: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
-        cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>Dettagli CVE (prime {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''
+                previous_html += f'<p>Previous Compose Renovate check: {escape(old_tag.get("state"))}; previous result, not confirmed by the new check.</p>' + (f'<ul>{old_updates}</ul>' if old_updates else '')
+        distro = f'{escape(scan.get("family"))} {escape(scan.get("release"))}' if scan.get("family") else "Unidentified"
+        eosl = "Out of support" if scan.get("eosl") is True else "Supported according to Trivy" if scan.get("eosl") is False else "Unverified"
+        digests = f'<p>Remote manifest digest: <code>{escape(registry["remote_manifest"])}</code><br>Remote configuration digest: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
+        cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>CVE details (first {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''
         version = f'{escape(item.get("os") or "?")}/{escape(item.get("arch") or "?")}' + (f'/{escape(item["variant"])}' if item.get("variant") else '')
-        origin = (("Build locale confermata da Docker" if item.get("actual_origin") == "local" else "Configurata per build locale") if local else
-                  "Immagine scaricata · Docker" if item.get("actual_origin") == "remote" else
-                  "Tag confrontato con il registry" if registry_state == "ok" else
-                  "Configurata con image" if source.get("kind") == "remote" else "Tipo di sorgente non accertato")
+        origin = (("Local build confirmed by Docker" if item.get("actual_origin") == "local" else "Configured for a local build") if local else
+                  "Image pulled · Docker" if item.get("actual_origin") == "remote" else
+                  "Tag compared with registry" if registry_state == "ok" else
+                  "Configured with image" if source.get("kind") == "remote" else "Source type unconfirmed")
         if local:
-            ren_label = {"ok": "Nessun aggiornamento proposto", "updates": "Aggiornamento proposto", "partial": "Analisi parziale", "running": "In corso"}.get(ren_state, "Non verificato")
+            ren_label = {"ok": "No update suggested", "updates": "Update suggested", "partial": "Partial analysis", "running": "In progress"}.get(ren_state, "Unverified")
             proposals = renovation.get("updates") or []
             proposed = ''.join(f'<li>{escape(u.get("dependency", ""))}: {escape(u.get("current", ""))} → {escape(u.get("new") or u.get("digest", ""))}' + (f'<pre>{escape(u["diff"])}</pre>' if u.get("diff") else '') + '</li>' for u in proposals)
             warnings = ''.join(f'<li>{escape(w)}</li>' for w in renovation.get("warnings") or [])
             updates_html = f'<ul>{proposed}</ul>' if proposed else ''
-            if warnings: updates_html += f'<p>Verifiche incomplete:</p><ul>{warnings}</ul>'
-            base_label = {"ok": "Provenienza disponibile · basi attuali", "changed": "Provenienza disponibile · aggiornamento", "probable": "Base probabile", "unknown": "Non identificabile o non verificato"}.get(base.get("state"), "Non verificato")
-            base_items = ''.join(f'<li><code>{escape(m.get("reference", ""))}</code> · {escape({"ok": "digest invariato", "changed": "nuovo digest disponibile", "unknown": "confronto non verificato"}.get(m.get("state"), "non verificato"))} · digest registrato <code>{escape(m.get("recorded_digest", ""))}</code>{" · riferimento fissato a digest" if m.get("pinned") else ""}{f" · {escape(m.get('detail'))}" if m.get("detail") else ""}</li>' for m in base.get("materials") or [])
-            candidate_items = ''.join(f'<li>{escape(", ".join(c.get("tags", [])))} · {int(c.get("layers", 0))} strati iniziali coincidenti</li>' for c in base.get("candidates") or [])
+            if warnings: updates_html += f'<p>Incomplete checks:</p><ul>{warnings}</ul>'
+            base_label = {"ok": "Provenance available · bases current", "changed": "Provenance available · update", "probable": "Likely base", "unknown": "Unidentified or unverified"}.get(base.get("state"), "Unverified")
+            base_items = ''.join(f'<li><code>{escape(m.get("reference", ""))}</code> · {escape({"ok": "digest unchanged", "changed": "new digest available", "unknown": "comparison unverified"}.get(m.get("state"), "unverified"))} · recorded digest <code>{escape(m.get("recorded_digest", ""))}</code>{" · digest-pinned reference" if m.get("pinned") else ""}{f" · {escape(m.get('detail'))}" if m.get("detail") else ""}</li>' for m in base.get("materials") or [])
+            candidate_items = ''.join(f'<li>{escape(", ".join(c.get("tags", [])))} · {int(c.get("layers", 0))} matching initial layers</li>' for c in base.get("candidates") or [])
             base_list = f'<ul>{base_items or candidate_items}</ul>' if base_items or candidate_items else ''
-            if base.get("incomplete"): base_list += '<p>La provenienza contiene dati non valutati: controllo parziale.</p>'
-            registry_html = f'<section><h4>Versioni dei FROM · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Analisi del Dockerfile senza modifiche."))}</p>{updates_html}<h4>Basi usate nella build · Docker / Skopeo</h4><p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Provenienza della build non disponibile."))}</p>{base_list}<p>Compose prevede una build locale: nessun registry di destinazione richiesto.</p></section>'
+            if base.get("incomplete"): base_list += '<p>Provenance includes unevaluated data: partial check.</p>'
+            registry_html = f'<section><h4>FROM versions · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Dockerfile analysis without modifications."))}</p>{updates_html}<h4>Build bases · Docker / Skopeo</h4><p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Build provenance unavailable."))}</p>{base_list}<p>Compose specifies a local build: no destination registry required.</p></section>'
 
         else:
-            tag_label = {"complete": "Nessun aggiornamento proposto", "updates": "Aggiornamento proposto", "partial": "Analisi parziale", "running": "In corso", "unknown": "Non verificato"}.get(tag_state, "Non verificato")
-            tag_items = ''.join(f'<li><code>{escape(u.get("old", ""))}</code> → <code>{escape(u.get("new", ""))}</code> ({escape(u.get("kind") or "aggiornamento")})</li>' for u in tag_updates)
+            tag_label = {"complete": "No update suggested", "updates": "Update suggested", "partial": "Partial analysis", "running": "In progress", "unknown": "Unverified"}.get(tag_state, "Unverified")
+            tag_items = ''.join(f'<li><code>{escape(u.get("old", ""))}</code> → <code>{escape(u.get("new", ""))}</code> ({escape(u.get("kind") or "update")})</li>' for u in tag_updates)
             tag_warnings = ''.join(f'<li>{escape(w)}</li>' for w in compose_tag.get("warnings") or [])
-            tag_file = f'<p>File: <code>{escape(compose_tag["file"])}</code> · riferimento configurato: <code>{escape(compose_tag.get("configured", ""))}</code></p>' if compose_tag.get("file") else ''
-            tag_caption = "Tag candidati dall'immagine in esecuzione — file Compose non verificato:" if compose_tag.get("scope") == "running" else "Modifiche proposte — non applicate:"
+            tag_file = f'<p>File: <code>{escape(compose_tag["file"])}</code> · configured reference: <code>{escape(compose_tag.get("configured", ""))}</code></p>' if compose_tag.get("file") else ''
+            tag_caption = "Candidate tags from the running image — Compose file unverified:" if compose_tag.get("scope") == "running" else "Proposed changes — not applied:"
             tag_proposals = f'<p>{escape(tag_caption)}</p><ul>{tag_items}</ul>' if tag_items else ''
-            tag_warnings_html = f'<p>Verifiche incomplete:</p><ul>{tag_warnings}</ul>' if tag_warnings else ''
-            tag_detail = compose_tag.get("detail") or ("Renovate analizza solo i riferimenti alle immagini; nessun file viene modificato." if tag_state != "running" else "Analisi in corso.")
-            registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}<h4>Nuove versioni del tag · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
+            tag_warnings_html = f'<p>Incomplete checks:</p><ul>{tag_warnings}</ul>' if tag_warnings else ''
+            tag_detail = compose_tag.get("detail") or ("Renovate analyzes only image references; no files are modified." if tag_state != "running" else "Analysis in progress.")
+            registry_html = f'<section><h4>Registry tag · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Check in progress."))}</p>{digests}<h4>New tag versions · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
         candidate = item.get("candidate_check") or {}
-        candidate_details = (f'<p>Digest della candidata verificata: <code>{escape(candidate.get("digest", ""))}</code> · piattaforma: {escape(candidate.get("platform", ""))}. Una scansione non verifica compatibilità o comportamento del servizio.</p>' if candidate.get("state") == "complete" else '')
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "")}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Risultati dei controlli e dettagli tecnici</summary><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{candidate_details}{previous_html}</details></div></details>'''
+        candidate_details = (f'<p>Verified candidate digest: <code>{escape(candidate.get("digest", ""))}</code> · platform: {escape(candidate.get("platform", ""))}. A scan does not verify service compatibility or behavior.</p>' if candidate.get("state") == "complete" else '')
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Running image:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "")}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>Running image · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>System:</b> {distro} · {eosl}</p>{cves}</section></div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}
     for name, rows in stacks.items():
-        label = "servizio" if len(rows) == 1 else "servizi"
+        label = "service" if len(rows) == 1 else "services"
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
-        groups.append(f'<article class="stack" data-status="{group_style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Controlla stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}"{' open' if group_style != "ok" else ''}><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Servizio</span><span>Immagine e origine</span><span>Situazione</span></div>{"".join(row for row, _ in rows)}</details></article>')
-    content = "".join(groups) if groups else '<div class="empty">Inventario non disponibile oppure nessun container Compose rilevato.</div>'
-    return f'<div class="bar"><h2>Stack Compose sul nodo locale</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Controlla tutti gli stack</button></form></div><p>Stato: <strong>{escape(status)}</strong> · {escape(detail)} Il controllo non esegue pull, aggiornamenti o riavvii. I registry sono consultati senza credenziali.</p><p><small>I bollini indicano aggiornamenti e fine supporto; le etichette CVE indicano la gravità ma non cambiano il bollino. Le verifiche mancanti sono indicate separatamente. I conteggi Trivy possono includere la stessa CVE su più pacchetti.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Come leggere i bollini</h3><table><tbody><tr><th><span class="legend-dot error"></span> Rosso</th><td>Aggiornamento necessario: pull disponibile, base cambiata o sistema operativo fuori supporto.</td></tr><tr><th><span class="legend-dot warning"></span> Giallo</th><td>Rischio o condizione da valutare segnalata dal controllo, senza aggiornamento confermato.</td></tr><tr><th><span class="legend-dot pending"></span> Grigio</th><td>Verifiche essenziali incomplete o supporto del sistema non determinato.</td></tr><tr><th><span class="legend-dot running"></span> Blu</th><td>Controllo in corso.</td></tr><tr><th><span class="legend-dot ok"></span> Verde</th><td>Controlli essenziali completati: nessun aggiornamento necessario rilevato e sistema supportato.</td></tr></tbody></table><p><small>Il numero di CVE resta visibile nelle righe, ma non determina il bollino. Il colore dello stack segue il servizio con lo stato più urgente.</small></p></section>'
+        groups.append(f'<article class="stack" data-status="{group_style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Check stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}"{' open' if group_style != "ok" else ''}><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Service</span><span>Image and origin</span><span>Status</span></div>{"".join(row for row, _ in rows)}</details></article>')
+    content = "".join(groups) if groups else '<div class="empty">Inventory unavailable or no Compose containers detected.</div>'
+    return f'<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Check all stacks</button></form></div><p>Status: <strong>{escape(status)}</strong> · {escape(detail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots indicate updates and end of support; CVE labels show severity but do not change the dot. Missing checks are indicated separately. Trivy counts can include the same CVE in multiple packages.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>Update needed: pull available, base changed or operating system out of support.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Risk or condition to review, without a confirmed update.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Essential checks incomplete or operating system support undetermined.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>Essential checks complete: no required update detected and system supported.</td></tr></tbody></table><p><small>CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service.</small></p></section>'
 

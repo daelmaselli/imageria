@@ -193,8 +193,8 @@ class ComposeRenovateTest(unittest.TestCase):
             with app.db() as con:
                 con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('Aggiornamento disponibile', page)
-            self.assertIn('Modifiche proposte — non applicate', page)
+            self.assertIn('Update available', page)
+            self.assertIn('Proposed changes — not applied', page)
             self.assertIn('alpine:3.25', page)
             item['compose_tag'] = {'state': 'complete', 'updates': []}
             with app.db() as con:
