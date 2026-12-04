@@ -191,7 +191,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("status-dot pending", page)
             self.assertIn("nessun registry di destinazione richiesto", page)
-            self.assertIn("provenienza della build", page.lower())
+            self.assertIn("docker non conferma", page.lower())
 
     def test_obsolete_registry_result_is_not_displayed_as_current(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

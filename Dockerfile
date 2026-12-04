@@ -6,5 +6,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py node_inventory.py ./
+COPY app.py node_inventory.py base_inspection.py ./
 CMD ["python", "-u", "app.py"]

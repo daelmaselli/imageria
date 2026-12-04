@@ -235,15 +235,28 @@ def perform(db, scan_image, stack=None, renovate=None):
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             if source_key not in sources:
                 sources[source_key] = compose_sources(item)
-            item["source"] = sources[source_key]
-            source = item["source"]
+            import base_inspection
+            source = dict(sources[source_key])
+            origin = base_inspection.docker_origin(item)
+            if origin == "local" and source.get("kind") != "local":
+                source = {"kind": "local", "detail": "Docker identifica una build locale; Dockerfile Compose non disponibile."}
+            elif origin == "remote" and source.get("kind") != "remote":
+                source = {"kind": "remote", "detail": "Docker identifica l'immagine in esecuzione come scaricata dal registry."}
+            item["source"] = source
+            item["actual_origin"] = origin
             if source.get("kind") == "local":
                 item["registry"] = {"state": "not_applicable", "detail": "Immagine costruita localmente; nessun registry di destinazione richiesto.", "version": 2}
-                path = source["dockerfile"]
-                if path not in renovations:
-                    renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate non disponibile."}
-                item["renovate"] = renovations[path]
-                item["base_digest"] = {"state": "unknown", "detail": "Le basi effettivamente usate non sono documentate in modo verificabile; occorre la provenienza della build."}
+                path = source.get("dockerfile")
+                if path:
+                    if path not in renovations:
+                        renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate non disponibile."}
+                    item["renovate"] = renovations[path]
+                else:
+                    item["renovate"] = {"state": "unknown", "detail": "Dockerfile non accessibile: Renovate non può verificarlo."}
+                if origin == "local":
+                    item["base_digest"] = base_inspection.inspect_local_base(item)
+                else:
+                    item["base_digest"] = {"state": "unknown", "detail": "Compose configura una build, ma Docker non conferma l'origine dell'immagine in esecuzione."}
             else:
                 key = (item["reference"], item["image_id"], item["os"], item["arch"], item["variant"])
                 if key not in cache:

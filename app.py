@@ -747,7 +747,7 @@ def render_node(active):
         base = item.get("base_digest") or {"state": "unknown"}
         if scan_state == "complete" and (scan.get("eosl") or counts.get("CRITICAL", 0) or counts.get("HIGH", 0)):
             row_style, overall = "error", "Critico"
-        elif registry_state == "changed" or ren_state == "updates" or (scan_state == "complete" and total):
+        elif registry_state == "changed" or ren_state == "updates" or base.get("state") == "changed" or (scan_state == "complete" and total):
             row_style, overall = "warning", "Attenzione"
         elif registry_state == "running" or scan_state == "running" or source.get("kind") == "checking":
             row_style, overall = "running", "In corso"
@@ -773,7 +773,7 @@ def render_node(active):
         digests = f'<p>Digest manifest remoto: <code>{escape(registry["remote_manifest"])}</code><br>Digest configurazione remoto: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
         cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>Dettagli CVE (prime {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''
         version = f'{escape(item.get("os") or "?")}/{escape(item.get("arch") or "?")}' + (f'/{escape(item["variant"])}' if item.get("variant") else '')
-        origin = "Configurata per build locale" if local else "Configurata con image" if source.get("kind") == "remote" else "Origine non verificata"
+        origin = ("Build locale confermata da Docker" if item.get("actual_origin") == "local" else "Configurata per build locale") if local else "Configurata con image" if source.get("kind") == "remote" else "Origine non verificata"
         if local:
             ren_label = {"ok": "Nessun aggiornamento proposto", "updates": "Aggiornamento proposto", "partial": "Analisi parziale", "running": "In corso"}.get(ren_state, "Non verificato")
             proposals = renovation.get("updates") or []
@@ -781,7 +781,13 @@ def render_node(active):
             warnings = ''.join(f'<li>{escape(w)}</li>' for w in renovation.get("warnings") or [])
             updates_html = f'<ul>{proposed}</ul>' if proposed else ''
             if warnings: updates_html += f'<p>Verifiche incomplete:</p><ul>{warnings}</ul>'
-            registry_html = f'<section><h4>Versioni dei FROM · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Analisi del Dockerfile senza modifiche."))}</p>{updates_html}<h4>Basi usate nella build · Docker / Skopeo</h4><p><b>Non verificato.</b> {escape(base.get("detail", "Provenienza della build non disponibile."))}</p><p>Compose prevede una build locale: nessun registry di destinazione richiesto.</p></section>'
+            base_label = {"ok": "Provenienza disponibile · basi attuali", "changed": "Provenienza disponibile · aggiornamento", "probable": "Base probabile", "unknown": "Non identificabile o non verificato"}.get(base.get("state"), "Non verificato")
+            base_items = ''.join(f'<li><code>{escape(m.get("reference", ""))}</code> · {escape({"ok": "digest invariato", "changed": "nuovo digest disponibile", "unknown": "confronto non verificato"}.get(m.get("state"), "non verificato"))} · digest registrato <code>{escape(m.get("recorded_digest", ""))}</code>{" · riferimento fissato a digest" if m.get("pinned") else ""}{f" · {escape(m.get('detail'))}" if m.get("detail") else ""}</li>' for m in base.get("materials") or [])
+            candidate_items = ''.join(f'<li>{escape(", ".join(c.get("tags", [])))} · {int(c.get("layers", 0))} strati iniziali coincidenti</li>' for c in base.get("candidates") or [])
+            base_list = f'<ul>{base_items or candidate_items}</ul>' if base_items or candidate_items else ''
+            if base.get("incomplete"): base_list += '<p>La provenienza contiene dati non valutati: controllo parziale.</p>'
+            registry_html = f'<section><h4>Versioni dei FROM · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Analisi del Dockerfile senza modifiche."))}</p>{updates_html}<h4>Basi usate nella build · Docker / Skopeo</h4><p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Provenienza della build non disponibile."))}</p>{base_list}<p>Compose prevede una build locale: nessun registry di destinazione richiesto.</p></section>'
+
         else:
             registry_html = f'<section><h4>Tag nel registry · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Controllo in corso."))}</p>{digests}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
         row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small></span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks"><span>{cve_summary}</span><span>{overall} · Trivy: {escape(scan_label)}</span></span></summary><div class="service-details"><p><b>Immagine in esecuzione:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Piattaforma:</b> {version}<br><b>Ultimo controllo:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Non disponibile")}</p><div class="service-detail-columns">{registry_html}<section><h4>Immagine in esecuzione · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>Sistema:</b> {distro} · {eosl}</p>{cves}</section></div>{previous_html}</div></details>'''
