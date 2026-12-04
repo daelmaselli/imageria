@@ -27,6 +27,7 @@ import core_storage
 import core_views
 import core_analysis
 import core_sources
+import core_scanning
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -98,28 +99,7 @@ def set_active(name, check, active):
 
 
 def scan_image(image, source, platform=None):
-        command = ["trivy", "image", "--image-src", source, "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(DATA / "trivy-cache")]
-        if platform:
-            if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?", platform):
-                raise ValueError("Piattaforma non valida.")
-            command.extend(["--platform", platform])
-        command.append(image)
-        result = subprocess.run(
-            command,
-            capture_output=True, text=True, timeout=900, env=dict(os.environ, HOME="/nonexistent"),
-        )
-        if result.returncode:
-            raise ValueError("Scansione non riuscita: verifica che l'immagine sia disponibile e che la rete sia raggiungibile.")
-        report = json.loads(result.stdout)
-        if not isinstance(report, dict) or not isinstance(report.get("Results", []), list):
-            raise ValueError("Rapporto Trivy non valido.")
-        findings = []
-        for target in report.get("Results", []):
-            for item in target.get("Vulnerabilities") or []:
-                findings.append({"id": item.get("VulnerabilityID", ""), "severity": item.get("Severity", "UNKNOWN"), "package": item.get("PkgName", ""), "installed": item.get("InstalledVersion", ""), "fixed": item.get("FixedVersion", ""), "class": target.get("Class", ""), "type": target.get("Type", "")})
-        osinfo = report.get("Metadata", {}).get("OS") or {}
-        family = osinfo.get("Family", "")
-        return findings, family, osinfo.get("Name", ""), bool(osinfo.get("EOSL", False)) if family else None
+    return core_scanning.scan_image(image, source, DATA / "trivy-cache", platform)
 
 
 def run_image_check(project, source="remote", scan_ref=None):
