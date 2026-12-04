@@ -1,5 +1,44 @@
 /* Dashboard forms use the public API when JavaScript is available. The
    existing form endpoints remain a fallback for browsers without scripts. */
+function showPublicationPreview(preview) {
+  const candidate = preview.candidate;
+  if (!candidate || !candidate.counts || !preview.ticket || !preview.project || !preview.destination) {
+    throw new Error('Invalid publication preview.');
+  }
+  const element = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = String(text);
+    return node;
+  };
+  const page = element('main');
+  page.style.cssText = 'font:16px system-ui;max-width:760px;margin:3rem auto;padding:0 1rem';
+  page.append(element('h1', 'Before publication'));
+  const notice = element('p'); notice.append(element('strong', 'Nothing has been published yet.')); page.append(notice);
+  for (const [label, value] of [['Project', preview.project], ['Destination', preview.destination],
+    ['Scanned image', candidate.image], ['Image ID', candidate.image_id], ['Source revision', candidate.revision]]) {
+    const row = element('p', label + ': '); row.append(element('code', value)); page.append(row);
+  }
+  const counts = candidate.counts;
+  const risk = candidate.eosl || counts.CRITICAL || counts.HIGH;
+  const scan = element('div');
+  scan.style.cssText = 'background:' + (risk ? '#ffe2df' : '#fff3d4') + ';border-left:6px solid ' + (risk ? '#aa2921' : '#a16d00') + ';padding:1rem';
+  scan.append(element('strong', 'Trivy results'));
+  scan.append(element('p', ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'].map(level => level + ': ' + (counts[level] || 0)).join(' · ')));
+  scan.append(element('p', candidate.eosl === true ? 'The operating system is out of support; the scan may be incomplete.' : candidate.eosl === false ? 'The operating system is supported according to Trivy.' : 'Operating system support could not be determined.'));
+  page.append(scan);
+  page.append(element('p', 'GHCR visibility is not verified: the package may be public or private. Check its settings on GitHub before continuing. Publishing can update the remote tag.'));
+  const form = element('form'); form.method = 'post'; form.action = '/publish';
+  const ticket = element('input'); ticket.type = 'hidden'; ticket.name = 'ticket'; ticket.value = preview.ticket; form.append(ticket);
+  const label = element('label'); const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.name = 'visibility_confirmed'; checkbox.value = 'yes'; checkbox.required = true;
+  label.append(checkbox, document.createTextNode(' I checked the package visibility and want to continue.'));
+  const row = element('p'); row.append(label); form.append(row);
+  const button = element('button', 'Publish to GHCR'); button.type = 'submit'; form.append(button, document.createTextNode(' '));
+  const cancel = element('a', 'Cancel'); cancel.href = '/'; form.append(cancel); page.append(form);
+  document.body.replaceChildren(page);
+  document.title = 'Confirm publication';
+  window.scrollTo(0, 0);
+}
+
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -23,6 +62,9 @@ document.addEventListener('submit', async (event) => {
   } else if (path === '/credentials') {
     endpoint = '/api/v1/credentials';
     payload = {name: fields.get('credential'), username: fields.get('username'), token: fields.get('token')};
+  } else if (path === '/publish-preview') {
+    endpoint = '/api/v1/publication-previews';
+    payload = {project: fields.get('name')};
   } else if (path === '/publish') {
     endpoint = '/api/v1/publications';
     payload = {ticket: fields.get('ticket'), visibility_confirmed: fields.get('visibility_confirmed') === 'yes'};
@@ -40,7 +82,8 @@ document.addEventListener('submit', async (event) => {
       try { const error = (await response.json()).error; code = error?.code || code; message = error?.message; } catch (_) {}
       throw new Error(message || code);
     }
-    if (path === "/publish") window.location.assign("/");
+    if (path === "/publish-preview") showPublicationPreview(await response.json());
+    else if (path === "/publish") window.location.assign("/");
     else window.location.reload();
   } catch (error) {
     window.alert(error.message === 'configuration_conflict' ? 'The configuration changed. Reload the page before saving.' : 'The request could not be completed: ' + error.message);
