@@ -9,6 +9,17 @@ class OperationError(Exception):
         self.code = code
 
 
+def start_all_project_checks(lock, worker):
+    """Start the same global check used by the dashboard."""
+    if not lock.acquire(blocking=False):
+        raise OperationError("operation_in_progress")
+    try:
+        threading.Thread(target=worker, args=(True, True), daemon=True).start()
+    except Exception:
+        lock.release()
+        raise
+
+
 def start_node_check(db, lock, worker, stack=None):
     if not lock.acquire(blocking=False):
         raise OperationError("operation_in_progress")

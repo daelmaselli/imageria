@@ -75,6 +75,33 @@ class InventoryApiTest(unittest.TestCase):
                 thread.assert_called_once_with(target=worker, args=(projects[0], "source"), daemon=True)
             lock.release()
 
+    def test_global_project_check_api_starts_shared_worker(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/project-checks"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": "2"}
+        handler.rfile = io.BytesIO(b"{}")
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        with mock.patch.object(core_operations, "start_all_project_checks") as start:
+            handler.do_POST()
+        start.assert_called_once_with(app.CHECK_LOCK, app.check_all)
+        handler.send_response.assert_called_once_with(202)
+
+    def test_global_check_obeys_lock_and_releases_it_if_thread_fails(self):
+        lock = threading.Lock()
+        with mock.patch.object(core_operations.threading, "Thread", side_effect=RuntimeError("no thread")):
+            with self.assertRaises(RuntimeError):
+                core_operations.start_all_project_checks(lock, lambda *_: None)
+        self.assertFalse(lock.locked())
+        lock.acquire()
+        with self.assertRaises(core_operations.OperationError) as error:
+            core_operations.start_all_project_checks(lock, lambda *_: None)
+        self.assertEqual(error.exception.code, "operation_in_progress")
+        lock.release()
+
     def test_node_check_validates_stack_and_releases_lock_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             lock = threading.Lock()

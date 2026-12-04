@@ -879,7 +879,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
             self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 limit = 1048576 if self.path == "/api/v1/configuration" else 16384
@@ -888,7 +888,11 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("invalid_request")
-                if self.path == "/api/v1/node-checks":
+                if self.path == "/api/v1/project-checks":
+                    if data:
+                        raise ValueError("invalid_request")
+                    core_operations.start_all_project_checks(CHECK_LOCK, check_all)
+                elif self.path == "/api/v1/node-checks":
                     if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
                         raise ValueError("invalid_request")
                     core_operations.start_node_check(db, CHECK_LOCK, run_node_check, data.get("stack"))
@@ -975,14 +979,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.page(f"Operazione non avviata: {exc}", 400)
                 return
         if self.path == "/check":
-            if CHECK_LOCK.acquire(blocking=False):
-                try:
-                    threading.Thread(target=check_all, args=(True, True), daemon=True).start()
-                except Exception:
-                    CHECK_LOCK.release()
-                    raise
+            try:
+                core_operations.start_all_project_checks(CHECK_LOCK, check_all)
                 message = "Controllo in corso: la pagina si aggiornerà al termine."
-            else:
+            except core_operations.OperationError:
                 message = "Un controllo è già in corso: la pagina si aggiornerà al termine."
             self.page(message, watch_check=True)
             return
