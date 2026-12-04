@@ -17,6 +17,12 @@ document.addEventListener('submit', async (event) => {
   } else if (path === '/check') {
     endpoint = '/api/v1/project-checks';
     payload = {};
+  } else if (path === '/config') {
+    endpoint = '/api/v1/configuration';
+    payload = {content: fields.get('config'), revision: fields.get('revision')};
+  } else if (path === '/credentials') {
+    endpoint = '/api/v1/credentials';
+    payload = {name: fields.get('credential'), username: fields.get('username'), token: fields.get('token')};
   } else {
     return;
   }
@@ -32,7 +38,7 @@ document.addEventListener('submit', async (event) => {
     }
     window.location.reload();
   } catch (error) {
-    window.alert('Could not start the operation: ' + error.message);
+    window.alert(error.message === 'configuration_conflict' ? 'The configuration changed. Reload the page before saving.' : 'The request could not be completed: ' + error.message);
     buttons.forEach(button => { button.disabled = false; });
   }
 });
