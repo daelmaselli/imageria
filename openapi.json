@@ -375,7 +375,29 @@
         },
         "responses": {
           "202": {
-            "description": "Publication started"
+            "description": "Publication started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "operation_id"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "operation_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Confirmation invalid or publication unavailable"

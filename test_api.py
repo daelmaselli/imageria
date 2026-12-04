@@ -104,6 +104,20 @@ class InventoryApiTest(unittest.TestCase):
         confirm.assert_not_called()
         handler.send_response.assert_called_once_with(400)
 
+    def test_publication_api_returns_operation_id_only_after_confirmation(self):
+        body = json.dumps({"ticket": "example", "visibility_confirmed": True}).encode()
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/publications"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(app, "confirm_publication", return_value="publish-id") as confirm:
+            handler.do_POST()
+        confirm.assert_called_once_with("example", True)
+        handler.send_response.assert_called_once_with(202)
+        self.assertEqual(json.loads(handler.wfile.getvalue())["operation_id"], "publish-id")
+
     def test_project_operations_validate_requirements_before_start(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             lock = threading.Lock()

@@ -44,6 +44,12 @@ def _launch(db, lock, kind, target, worker, args):
     return operation_id
 
 
+def start_locked_publication(db, lock, worker, project, image_id, destination, credential):
+    """Track a publication after its one-use confirmation acquired the lock."""
+    return _launch(db, lock, "publication", project["name"], worker,
+                   (project, image_id, destination, credential))
+
+
 def get_operation(db, operation_id):
     with db() as con:
         row = con.execute("SELECT id, kind, target, state, started, finished FROM operations WHERE id=?", (operation_id,)).fetchone()

@@ -220,7 +220,7 @@ def save_credential(name, username, token):
     return core_credentials.save_credential(SECRETS_DIR, name, username, token)
 
 
-def publish_candidate(project, expected_id, destination, credential):
+def publish_candidate(project, expected_id, destination, credential, release_lock=True):
     """Publish the already scanned immutable image, never build or scan implicitly."""
     name = project["name"]
     try:
@@ -253,7 +253,8 @@ def publish_candidate(project, expected_id, destination, credential):
             con.execute("INSERT OR REPLACE INTO publications VALUES (?, ?, ?, 'error', ?, ?)", (name, destination, expected_id, detail, time.time()))
     finally:
         set_active(name, "publish", False)
-        CHECK_LOCK.release()
+        if release_lock:
+            CHECK_LOCK.release()
 
 
 def candidate_for_publish(project):
@@ -543,7 +544,7 @@ def confirm_publication(ticket, visibility_confirmed):
         if already_published(project["name"], project["publish"]["image"], saved["candidate"]["image_id"]):
             raise ValueError("Questa candidata è già stata pubblicata su questo tag.")
         set_active(project["name"], "publish", True)
-        threading.Thread(target=publish_candidate, args=(project, saved["candidate"]["image_id"], project["publish"]["image"], project["publish"]["credential"]), daemon=True).start()
+        return core_operations.start_locked_publication(db, CHECK_LOCK, publish_candidate, project, saved["candidate"]["image_id"], project["publish"]["image"], project["publish"]["credential"])
     except Exception:
         set_active(project["name"], "publish", False)
         CHECK_LOCK.release()
@@ -777,7 +778,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/v1/publications":
                     if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
                         raise ValueError("invalid_request")
-                    confirm_publication(data["ticket"], True)
+                    operation_id = confirm_publication(data["ticket"], True)
                 elif self.path == "/api/v1/configuration":
                     if set(data) != {"content", "revision"} or not all(isinstance(data[k], str) for k in data):
                         raise ValueError("invalid_request")
@@ -790,8 +791,7 @@ class Handler(BaseHTTPRequestHandler):
                     status, result = 200, {"state": "saved"}
                 if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials"):
                     status, result = 202, {"state": "started"}
-                    if self.path != "/api/v1/publications":
-                        result["operation_id"] = operation_id
+                    result["operation_id"] = operation_id
             except core_configuration.ConfigurationConflict:
                 status, result = 409, {"error": {"code": "configuration_conflict"}}
             except core_operations.OperationError as exc:
