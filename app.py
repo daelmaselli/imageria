@@ -240,47 +240,10 @@ def renovate_dockerfile(content, filename):
 
 
 def run_renovate(project, release_lock=True):
-    name = project["name"]
-    set_active(name, "renovate", True)
-    revision = None
-    try:
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, 'running', NULL, ?, NULL, ?)", (name, "Analisi in corso", time.time()))
-        build_dir = DATA / "builds"
-        build_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="renovate-source-", dir=build_dir) as tmp:
-            src = project["source"]
-            if src["type"] == "directory":
-                root = (PROJECTS / src["path"]).resolve()
-                if not root.is_relative_to(PROJECTS.resolve()):
-                    raise ValueError("Directory fuori da data/projects.")
-                revision = directory_hash(root)
-            else:
-                root = Path(tmp) / "source"
-                env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", HOME="/nonexistent")
-                subprocess.run(["git", "clone", "--depth", "1", "--single-branch", "--branch", src.get("branch", "main"), "--", src["url"], str(root)], env=env, check=True, capture_output=True, timeout=300)
-                revision = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
-            dockerfile = (root / project.get("build", {}).get("dockerfile", "Dockerfile")).resolve()
-            if not dockerfile.is_relative_to(root.resolve()) or not dockerfile.is_file() or dockerfile.stat().st_size > 1048576:
-                raise ValueError("Dockerfile non trovato o troppo grande.")
-            content = dockerfile.read_bytes()
-            if src["type"] == "directory" and directory_hash(root) != revision:
-                raise ValueError("Il sorgente è cambiato durante la lettura; riprova.")
-        log.info("%s: controllo Renovate Dockerfile in copia isolata", name)
-        proposals, warnings = renovate_dockerfile(content, project.get("build", {}).get("dockerfile", "Dockerfile"))
-        partial = bool(warnings)
-        details = ("Analisi parziale:\n" + "\n".join(warnings)) if partial else "Analisi Dockerfile completata; solo proposte, nessun file modificato."
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, ?, ?, ?, ?, ?)", (name, "partial" if partial else "complete", json.dumps(proposals), details, revision, time.time()))
-        log.info("%s: Renovate completato, %d proposte%s", name, len(proposals), " (parziale)" if partial else "")
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-        log.warning("%s: controllo Renovate fallito (%s)", name, type(exc).__name__)
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO renovate_checks VALUES (?, 'error', NULL, ?, ?, ?)", (name, str(exc) if isinstance(exc, ValueError) else "Errore durante l'analisi Renovate; verifica rete e Docker.", revision, time.time()))
-    finally:
-        set_active(name, "renovate", False)
-        if release_lock:
-            CHECK_LOCK.release()
+    return core_renovate.run_renovate(project, data=DATA, projects_root=PROJECTS, db=db,
+                                      active=set_active, directory_hash=directory_hash,
+                                      renovate_dockerfile=renovate_dockerfile, lock=CHECK_LOCK,
+                                      log=log, release_lock=release_lock)
 
 
 def build_candidate(project, release_lock=True):
