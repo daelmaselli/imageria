@@ -1,0 +1,327 @@
+"""HTTP transport for the API and the legacy dashboard fallback."""
+import base64
+import hmac
+import json
+from pathlib import Path
+import subprocess
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
+
+import yaml
+import api
+import core_configuration
+import core_operations
+import dashboard_publication
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Keep errors and ordinary navigation visible; routine polling is noisy.
+        request = str(args[0]).split() if args else []
+        if len(args) >= 2 and str(args[1]) == "200" and request[:2] in (
+            ["GET", "/?poll=1"], ["GET", "/status"]
+        ):
+            return
+        super().log_message(format, *args)
+
+    def authenticate(self):
+        try:
+            kind, value = self.headers.get("Authorization", "").split(" ", 1)
+            decoded = base64.b64decode(value, validate=True).decode("utf-8")
+            username, password = decoded.split(":", 1)
+            valid = kind.lower() == "basic" and hmac.compare_digest(username, "imageria") and hmac.compare_digest(password, self.context.PASSWORD_FILE.read_text(encoding="utf-8").strip())
+        except (ValueError, UnicodeError, OSError):
+            valid = False
+        if not valid:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Imageria", charset="UTF-8"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        return valid
+
+    def page(self, message="", status=200, watch_check=False):
+        body = self.context.render(message, watch_check=watch_check).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser may have navigated away while an inventory page was
+            # being rendered. This does not interrupt the background scan.
+            self.context.log.debug("Browser disconnected before the page response completed")
+
+    def confirmation(self, ticket, project, candidate):
+        body = dashboard_publication.render(ticket, project, candidate, self.context.csrf_token())
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.authenticate():
+            return
+        if urlparse(self.path).path == "/dashboard-actions.js":
+            body = Path(__file__).with_name("dashboard_actions.js").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path == "/api/v1/openapi.json":
+            body = Path(__file__).with_name("openapi.json").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path == "/api/v1/configuration":
+            try:
+                result = core_configuration.read_locked(self.context.LOCK, self.context.read_config)
+                status = 200
+            except OSError:
+                result, status = {"error": {"code": "configuration_unavailable"}}, 503
+            body = json.dumps(result).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path.startswith("/api/v1/operations/"):
+            operation_id = urlparse(self.path).path.removeprefix("/api/v1/operations/")
+            operation = core_operations.get_operation(self.context.db, operation_id)
+            body = json.dumps(operation if operation else {"error": {"code": "operation_not_found"}}).encode("utf-8")
+            self.send_response(200 if operation else 404)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path == "/api/v1/projects":
+            try:
+                with self.context.LOCK:
+                    projects = self.context.validate(self.context.read_config())["projects"]
+                result, status = api.list_projects(projects, self.context.db), 200
+            except (OSError, ValueError, yaml.YAMLError):
+                result, status = {"error": {"code": "configuration_unavailable"}}, 503
+            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path == "/api/v1/stacks":
+            with self.context.ACTIVE_LOCK:
+                active = ("__node__", "inventory") in self.context.ACTIVE
+            body = json.dumps(api.list_stacks(self.context.db, active), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if urlparse(self.path).path in ("/status", "/api/v1/status"):
+            body = json.dumps({"checking": self.context.CHECK_LOCK.locked()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if urlparse(self.path).path != "/":
+            self.send_error(404)
+            return
+        self.page()
+
+    def do_POST(self):
+        if not self.authenticate():
+            return
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != self.headers.get("Host"):
+            self.send_error(403)
+            return
+        if self.path in ("/api/v1/node-checks", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                limit = 1048576 if self.path == "/api/v1/configuration" else 16384
+                if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= limit:
+                    raise ValueError("invalid_request")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError("invalid_request")
+                if self.path == "/api/v1/project-checks":
+                    if data:
+                        raise ValueError("invalid_request")
+                    operation_id = core_operations.start_all_project_checks(self.context.db, self.context.CHECK_LOCK, self.context.check_all)
+                elif self.path == "/api/v1/node-checks":
+                    if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                        raise ValueError("invalid_request")
+                    operation_id = core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, data.get("stack"))
+                elif self.path == "/api/v1/project-operations":
+                    if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
+                        raise ValueError("invalid_request")
+                    operation_id = self.context.start_project_operation(data["project"], data["operation"])
+                elif self.path == "/api/v1/publication-previews":
+                    if set(data) != {"project"} or not isinstance(data["project"], str) or not data["project"]:
+                        raise ValueError("invalid_request")
+                    ticket, project, candidate = self.context.prepare_publication(data["project"])
+                    status, result = 200, {"ticket": ticket, "project": project["name"], "destination": project["publish"]["image"], "candidate": candidate, "expires_in": 600}
+                elif self.path == "/api/v1/publications":
+                    if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
+                        raise ValueError("invalid_request")
+                    operation_id = self.context.confirm_publication(data["ticket"], True)
+                elif self.path == "/api/v1/configuration":
+                    if set(data) != {"content", "revision"} or not all(isinstance(data[k], str) for k in data):
+                        raise ValueError("invalid_request")
+                    core_configuration.save_locked(data["content"], data["revision"], self.context.validate, self.context.LOCK, self.context.read_config, self.context.CONFIG)
+                    status, result = 200, {"revision": core_configuration.revision(data["content"])}
+                else:
+                    if set(data) != {"name", "username", "token"} or not all(isinstance(data[k], str) for k in data):
+                        raise ValueError("invalid_request")
+                    self.context.save_credential(data["name"], data["username"], data["token"])
+                    status, result = 200, {"state": "saved"}
+                if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials"):
+                    status, result = 202, {"state": "started"}
+                    result["operation_id"] = operation_id
+            except core_configuration.ConfigurationConflict:
+                status, result = 409, {"error": {"code": "configuration_conflict"}}
+            except core_operations.OperationError as exc:
+                status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
+            except (ValueError, UnicodeError) as exc:
+                code = "invalid_request" if str(exc) == "invalid_request" or isinstance(exc, UnicodeError) else "operation_not_available"
+                error = {"code": code}
+                if self.path in ("/api/v1/configuration", "/api/v1/credentials") and code != "invalid_request":
+                    error = {"code": "invalid_configuration" if self.path.endswith("configuration") else "invalid_credential", "message": str(exc)}
+                elif self.path in ("/api/v1/publication-previews", "/api/v1/publications") and code != "invalid_request":
+                    error["message"] = str(exc)
+                status, result = 400, {"error": error}
+            except yaml.YAMLError:
+                status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if self.path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
+            except OSError:
+                status, result = 503, {"error": {"code": "configuration_unavailable"}}
+            body = json.dumps(result).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check", "/node-check"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16384:
+                    raise ValueError("Richiesta non valida.")
+                fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
+                if not hmac.compare_digest(fields.get("csrf", [""])[0], self.context.csrf_token()):
+                    raise ValueError("Sessione scaduta: ricarica la pagina.")
+                if self.path == "/node-check":
+                    try:
+                        stack = fields.get("stack", [""])[0] or None
+                        core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, stack)
+                    except core_operations.OperationError as exc:
+                        raise ValueError({"operation_in_progress": "Un'operazione è già in corso.", "stack_not_found": "Stack non presente nell'inventario; esegui il rilevamento generale."}[exc.code]) from exc
+                    self.page("Controllo stack avviato: nessun container sarà aggiornato o riavviato.", watch_check=True)
+                    return
+                if self.path in ("/source-check", "/trivy-check", "/renovate"):
+                    kind = {"/source-check": "source", "/trivy-check": "image", "/renovate": "renovate"}[self.path]
+                    try:
+                        self.context.start_project_operation(fields["name"][0], kind)
+                    except core_operations.OperationError as exc:
+                        raise ValueError({"project_not_found": "Progetto o configurazione build non trovati.", "image_not_available": "Nessuna immagine disponibile per Trivy.", "operation_in_progress": "Un'operazione è già in corso."}.get(exc.code, "Operazione non valida.")) from exc
+                    self.page("Controllo avviato; nessun file sarà modificato e nessuna immagine pubblicata.", watch_check=True)
+                    return
+                if self.path == "/credentials":
+                    self.context.save_credential(fields["credential"][0], fields["username"][0], fields["token"][0])
+                    self.page("Credenziale salvata sul server.")
+                    return
+                if self.path == "/publish-preview":
+                    ticket, project, candidate = self.context.prepare_publication(fields["name"][0])
+                    self.confirmation(ticket, project, candidate)
+                    return
+                self.context.confirm_publication(fields["ticket"][0], fields.get("visibility_confirmed") == ["yes"])
+                self.page("Pubblicazione avviata dopo la tua conferma.", watch_check=True)
+                return
+            except (ValueError, KeyError, UnicodeError, OSError, subprocess.SubprocessError, yaml.YAMLError) as exc:
+                self.page(f"Operazione non avviata: {exc}", 400)
+                return
+        if self.path == "/check":
+            try:
+                core_operations.start_all_project_checks(self.context.db, self.context.CHECK_LOCK, self.context.check_all)
+                message = "Controllo in corso: la pagina si aggiornerà al termine."
+            except core_operations.OperationError:
+                message = "Un controllo è già in corso: la pagina si aggiornerà al termine."
+            self.page(message, watch_check=True)
+            return
+        if self.path == "/build":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Richiesta non valida.")
+                fields = parse_qs(self.rfile.read(length).decode("utf-8"))
+                name = fields["name"][0]
+                try:
+                    self.context.start_project_operation(name, "build")
+                except core_operations.OperationError as exc:
+                    if exc.code == "operation_in_progress":
+                        self.page("Un'operazione è già in corso.", watch_check=True)
+                        return
+                    raise ValueError("Progetto o configurazione build non trovati.") from exc
+                self.page("Build e scansione avviate; nessuna immagine sarà pubblicata.", watch_check=True)
+            except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
+                self.page(f"Build non avviata: {exc}", 400)
+            return
+        if self.path != "/config":
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 262144:
+                raise ValueError("Dimensione configurazione non valida.")
+            data = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
+            raw, revision = data["config"][0], data["revision"][0]
+            try:
+                core_configuration.save_locked(raw, revision, self.context.validate, self.context.LOCK, self.context.read_config, self.context.CONFIG)
+            except core_configuration.ConfigurationConflict:
+                self.page("Il file è cambiato: ricarica la pagina prima di salvare.", 409)
+                return
+            self.page("Configurazione salvata.")
+        except (ValueError, KeyError, UnicodeError, yaml.YAMLError) as exc:
+            self.page(f"Configurazione non salvata: {exc}", 400)
+
