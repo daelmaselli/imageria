@@ -237,16 +237,29 @@ def render(view, message="", watch_check=False):
     document.getElementById('tab-local').addEventListener('click', () => showTab('local'));
     document.getElementById('tab-remote').addEventListener('click', () => showTab('remote'));
     let nodeRefreshInFlight = false;
+    let lastSnapshot = null;
+    let pendingProjectRefresh = false;
     async function refreshNodeInventory() {{
       if (nodeRefreshInFlight || document.hidden) return;
       nodeRefreshInFlight = true;
       try {{
+        const endpoints = ['/api/v1/stacks?details=true&poll=1', '/api/v1/projects?poll=1', '/api/v1/status?poll=1'];
+        const results = await Promise.all(endpoints.map(async url => {{
+          const response = await fetch(url, {{cache: 'no-store'}});
+          return response.ok ? response.json() : {{error: response.status}};
+        }}));
+        const snapshot = JSON.stringify(results);
+        if (snapshot === lastSnapshot && !pendingProjectRefresh) return;
         const response = await fetch('/?poll=1', {{cache: 'no-store'}});
         if (!response.ok) return;
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const next = page.getElementById('project-grid');
         const current = document.getElementById('project-grid');
-        if (next && current && !current.querySelector('details[open]')) current.innerHTML = next.innerHTML;
+        if (next && current) {{
+          pendingProjectRefresh = Boolean(current.querySelector('details[open]'));
+          if (!pendingProjectRefresh) current.innerHTML = next.innerHTML;
+        }}
+        lastSnapshot = snapshot;
         const nodeNext = page.getElementById('node-grid');
         const nodeCurrent = document.getElementById('node-grid');
         if (nodeNext && nodeCurrent && !nodeNext.isEqualNode(nodeCurrent)) {{

@@ -19,7 +19,9 @@ class Handler(BaseHTTPRequestHandler):
         # Keep errors and ordinary navigation visible; routine polling is noisy.
         request = str(args[0]).split() if args else []
         if len(args) >= 2 and str(args[1]) == "200" and request[:2] in (
-            ["GET", "/?poll=1"], ["GET", "/status"]
+            ["GET", "/?poll=1"], ["GET", "/status"],
+            ["GET", "/api/v1/stacks?details=true&poll=1"],
+            ["GET", "/api/v1/projects?poll=1"], ["GET", "/api/v1/status?poll=1"]
         ):
             return
         super().log_message(format, *args)

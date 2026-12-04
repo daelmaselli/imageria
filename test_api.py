@@ -13,6 +13,15 @@ import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_successful_dashboard_api_poll_is_not_logged(self):
+        import http_transport
+        handler = object.__new__(app.Handler)
+        with mock.patch.object(http_transport.BaseHTTPRequestHandler, "log_message") as logged:
+            handler.log_message('%s %s', 'GET /api/v1/stacks?details=true&poll=1 HTTP/1.1', '200')
+            logged.assert_not_called()
+            handler.log_message('%s %s', 'GET /api/v1/stacks HTTP/1.1', '200')
+            logged.assert_called_once()
+
     def test_dashboard_actions_script_requires_authentication_and_is_served(self):
         handler = object.__new__(app.Handler)
         handler.path = "/dashboard-actions.js"
