@@ -232,5 +232,5 @@ def render(view, message="", watch_check=False):
       }} catch (_) {{}} finally {{ nodeRefreshInFlight = false; }}
     }}
     setInterval(refreshNodeInventory, 5000);
-    </script></body></html>'''
+    </script><script src="/dashboard-actions.js" defer></script></body></html>'''
 

@@ -13,6 +13,21 @@ import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):
+    def test_dashboard_actions_script_requires_authentication_and_is_served(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/dashboard-actions.js"
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=False)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.do_GET()
+        handler.send_response.assert_not_called()
+        handler.authenticate.return_value = True
+        handler.do_GET()
+        handler.send_response.assert_called_once_with(200)
+        self.assertIn(b"/api/v1/project-operations", handler.wfile.getvalue())
+
     def test_openapi_is_served_and_describes_available_operations(self):
         handler = object.__new__(app.Handler)
         handler.path = "/api/v1/openapi.json"
