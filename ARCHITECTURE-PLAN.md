@@ -10,6 +10,8 @@ Work is on `refactor/core-api-dashboard`. `app.py` still contains most core logi
 
 The user requested that the current `docker-compose.yml` configuration be committed. Preserve subsequent unrelated local changes. Use Conventional Commits with a type and scope. Do not publish, push, or restart services without appropriate authorization.
 
+Planned work after this separation, including the CLI, notifications and multi-node dashboard, is tracked in [ROADMAP.md](ROADMAP.md). These features are not part of the current completion claim.
+
 ## Work remaining
 
 1. Define and implement stable, English API models, error codes, operation identifiers and lifecycle, authentication for noninteractive clients, and a complete OpenAPI description. Preserve safe concurrent operation handling and report interrupted or failed work accurately.
