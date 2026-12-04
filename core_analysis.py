@@ -24,14 +24,14 @@ def propose_os_upgrade(content, filename, family, findings):
         "rocky": {"rocky"}, "almalinux": {"almalinux"},
     }
     if family not in package_types:
-        return None, "Distribuzione non riconosciuta o non supportata: nessuna proposta automatica."
+        return None, "Unrecognized or unsupported distribution: no automatic proposal."
     packages = sorted({f.get("package", "") for f in findings
                        if f.get("class") == "os-pkgs" and f.get("type") in package_types[family]
                        and f.get("fixed") and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+_.:-]*", f.get("package", ""))})
     if not packages:
-        return None, "Nessun pacchetto del sistema con una correzione indicata da Trivy."
+        return None, "No OS package has a fix reported by Trivy."
     if content.rstrip().endswith("\\"):
-        return None, "Dockerfile non adatto a una proposta automatica: istruzione finale incompleta."
+        return None, "Dockerfile is unsuitable for an automatic proposal: the final instruction is incomplete."
     names = " ".join(packages)
     if family == "alpine":
         command = f"apk upgrade --no-cache {names}"
@@ -42,7 +42,7 @@ def propose_os_upgrade(content, filename, family, findings):
     original = content if not content or content.endswith("\n") else content + "\n"
     updated = original + "\n# Update vulnerable OS packages (verify before applying).\nRUN " + command + "\n"
     diff = ''.join(difflib.unified_diff(content.splitlines(keepends=True), updated.splitlines(keepends=True), fromfile=filename, tofile=filename))
-    return {"diff": diff, "command": command, "packages": packages, "family": family}, "Proposta da verificare su una candidata separata."
+    return {"diff": diff, "command": command, "packages": packages, "family": family}, "Proposal requires verification on a separate candidate."
 
 
 
@@ -83,23 +83,23 @@ def parse_renovate_output(output, content="", filename="Dockerfile"):
             packages = item["config"]
         if isinstance(item.get("level"), int) and item["level"] >= 40:
             if item.get("msg") == "Unknown error fetching default owner preset":
-                warnings.append("Renovate non è riuscito a verificare la configurazione predefinita del proprietario.")
+                warnings.append("Renovate could not verify the default owner preset.")
             else:
-                warnings.append("Renovate ha segnalato un avviso; verifica rete e configurazione.")
+                warnings.append("Renovate reported a warning; check network and configuration.")
     if packages is None or not isinstance(packages.get("dockerfile"), list):
-        raise ValueError("Renovate non ha restituito risultati Dockerfile riconoscibili; il controllo non è completo.")
+        raise ValueError("Renovate returned no recognizable Dockerfile results; the check is incomplete.")
     proposals = []
     for file in packages["dockerfile"]:
         for dep in file.get("deps", []):
             if dep.get("skipReason"):
-                dep_name = str(dep.get("depName", "dipendenza"))[:160]
+                dep_name = str(dep.get("depName", "dependency"))[:160]
                 reason = str(dep["skipReason"])[:100]
                 if reason == "unspecified-version":
-                    warnings.append(f"{dep_name}: versione non specificata nel Dockerfile; Renovate non può confrontarla.")
+                    warnings.append(f"{dep_name}: version not specified in the Dockerfile; Renovate cannot compare it.")
                 else:
-                    warnings.append(f"{dep_name}: non valutata da Renovate (motivo: {reason}).")
+                    warnings.append(f"{dep_name}: not evaluated by Renovate (reason: {reason}).")
             if dep.get("warnings"):
-                warnings.append(f"{str(dep.get('depName', 'dipendenza'))[:160]}: Renovate ha segnalato avvisi durante la verifica.")
+                warnings.append(f"{str(dep.get('depName', 'dependency'))[:160]}: Renovate reported warnings during the check.")
             for update in dep.get("updates", []):
                 if update.get("newValue") or update.get("newDigest"):
                     proposals.append({"dependency": str(dep.get("depName", "")), "current": str(dep.get("currentValue", "")), "new": str(update.get("newValue", "")), "digest": str(update.get("newDigest", "")), "kind": str(update.get("updateType", "")), "diff": renovate_diff(content, filename, dep, update)})

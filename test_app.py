@@ -95,7 +95,7 @@ class ChecksTest(unittest.TestCase):
         updates, partial = app.parse_renovate_output(json.dumps(record), "# FROM alpine:3.17\nFROM alpine:3.17\n")
         self.assertEqual((updates[0]["current"], updates[0]["new"]), ("3.17", "3.24"))
         self.assertIn("+FROM alpine:3.24", updates[0]["diff"])
-        self.assertTrue(any("samba" in message and "versione non specificata" in message for message in partial))
+        self.assertTrue(any("samba" in message and "version not specified" in message for message in partial))
         updates, partial = app.parse_renovate_output(json.dumps({"level": 40, "msg": "warning"}) + "\n" + json.dumps(record))
         self.assertTrue(partial)
         with self.assertRaises(ValueError):
@@ -484,7 +484,7 @@ class ChecksTest(unittest.TestCase):
                     con.execute("INSERT INTO scan_metadata VALUES (?, ?, ?, ?)", ("p", "candidate:tag", "debian", "12"))
                 diff, reason = app.verify_proposal({"name": "p"}, "candidate:tag", "FROM whatever\n", "Dockerfile", original)
                 self.assertIn("--only-upgrade libfoo", diff)
-                self.assertIn("Risolte 1", reason)
+                self.assertIn("Fixed 1", reason)
                 with app.db() as con:
                     row = con.execute("SELECT state, findings, reference_id FROM repair_trials").fetchone()
                 self.assertEqual(row, ("complete", "[]", "sha256:" + "a" * 64))
@@ -498,7 +498,7 @@ class ChecksTest(unittest.TestCase):
                 with app.db() as con:
                     con.execute("INSERT INTO scan_metadata VALUES (?, ?, ?, ?)", ("p", "candidate:tag", "alpine", "3"))
                 diff, reason = app.verify_proposal({"name": "p"}, "candidate:tag", "FROM x\n", "Dockerfile", findings)
-                self.assertIn("non è verificata", reason)
+                self.assertIn("unverified", reason)
                 with app.db() as con:
                     state, result = con.execute("SELECT state, findings FROM repair_trials").fetchone()
                 self.assertEqual((state, result), ("error", None))

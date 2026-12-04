@@ -42,14 +42,14 @@ def verify_proposal(project, image, dockerfile_text, filename, findings, *, db, 
         return "", reason
     patched = f"imageria-repair:{name.lower()}-{secrets.token_hex(6)}"
     with db() as con:
-        con.execute("INSERT OR REPLACE INTO repair_trials VALUES (?, ?, NULL, ?, ?, ?, ?, 'running', NULL, ?, ?)", (name, image, f"{family} {release}".strip(), json.dumps(proposal["packages"]), proposal["command"], patched, "Verifica della proposta in corso", time.time()))
+        con.execute("INSERT OR REPLACE INTO repair_trials VALUES (?, ?, NULL, ?, ?, ?, ?, 'running', NULL, ?, ?)", (name, image, f"{family} {release}".strip(), json.dumps(proposal["packages"]), proposal["command"], patched, "Proposal verification in progress", time.time()))
     try:
         image_id = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image], check=True, capture_output=True, text=True, timeout=30).stdout.strip()
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
-            raise ValueError("Identificativo immagine non valido.")
+            raise ValueError("Invalid image ID.")
         with db() as con:
             con.execute("UPDATE repair_trials SET reference_id=? WHERE name=?", (image_id, name))
-        log.info("%s: verifica proposta %s su %s", name, family, image_id[:19])
+        log.info("%s: verifying proposal %s on %s", name, family, image_id[:19])
         build_dir = data / "builds"
         build_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="repair-", dir=build_dir) as tmp:
@@ -58,19 +58,19 @@ def verify_proposal(project, image, dockerfile_text, filename, findings, *, db, 
             subprocess.run(["docker", "build", "--no-cache", "-t", patched, str(work)], check=True, timeout=1800)
         result, patched_family, patched_release, patched_eosl = scan_image(patched, "docker")
         if (patched_family, patched_release) != (family, release):
-            raise ValueError("La distribuzione rilevata nella verifica non corrisponde alla candidata originale.")
+            raise ValueError("Distribution detected during verification differs from the original candidate.")
         fixed, new, remaining = compare_findings(findings, result)
-        detail = f"Risolte {len(fixed)}, nuove {len(new)}, rimaste {len(remaining)} (CVE/pacchetto); test funzionali non eseguiti."
+        detail = f"Fixed {len(fixed)}, new {len(new)}, remaining {len(remaining)} (CVE/package); functional tests not run."
         if patched_eosl:
-            detail += " Sistema operativo fuori supporto."
+            detail += " Operating system is out of support."
         with db() as con:
             con.execute("UPDATE repair_trials SET state='complete', findings=?, details=?, updated=? WHERE name=?", (json.dumps(result), detail, time.time(), name))
         return proposal["diff"], detail
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-        log.warning("%s: verifica proposta fallita (%s)", name, type(exc).__name__)
+        log.warning("%s: proposal verification failed (%s)", name, type(exc).__name__)
         with db() as con:
-            con.execute("UPDATE repair_trials SET state='error', details=?, updated=? WHERE name=?", ("Build o scansione della proposta fallita; verifica log e disponibilità del gestore pacchetti.", time.time(), name))
-        return proposal["diff"], "Verifica fallita: la proposta non è verificata; consultare i log."
+            con.execute("UPDATE repair_trials SET state='error', details=?, updated=? WHERE name=?", ("Proposal build or scan failed; check logs and package manager availability.", time.time(), name))
+        return proposal["diff"], "Verification failed: the proposal is unverified; check logs."
 
 
 def reference_scan(project, db):
