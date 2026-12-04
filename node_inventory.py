@@ -94,14 +94,14 @@ def platform_manifest(repo, raw, manifest, item):
             if DIGEST.fullmatch(entry.get("digest", "")):
                 candidates.append(entry["digest"])
         if len(candidates) != 1:
-            raise ValueError("piattaforma assente o ambigua")
+            raise ValueError("platform missing or ambiguous")
         selected = candidates[0]
         raw, manifest = inspect_remote(repo + "@" + selected)
         if "sha256:" + hashlib.sha256(raw).hexdigest() != selected:
-            raise ValueError("digest manifest non corrispondente")
+            raise ValueError("manifest digest mismatch")
     config = (manifest.get("config") or {}).get("digest", "")
     if not DIGEST.fullmatch(config):
-        raise ValueError("digest configurazione non disponibile")
+        raise ValueError("configuration digest unavailable")
     return top, selected, config
 
 
@@ -110,20 +110,20 @@ def registry_failure(exc):
     raw = getattr(exc, "stderr", b"") or b""
     message = raw.decode("utf-8", "replace").lower() if isinstance(raw, bytes) else str(raw).lower()
     if any(word in message for word in ("unauthorized", "authentication required", "access denied", "denied: requested access")):
-        return "Accesso negato: il registry può richiedere credenziali di lettura. Il controllo è anonimo."
+        return "Access denied: the registry may require read credentials. This check is anonymous."
     if any(word in message for word in ("too many requests", "toomanyrequests", "rate limit")):
-        return "Limite di richieste del registry raggiunto; riprova più tardi."
+        return "Registry rate limit reached; retry later."
     if any(word in message for word in ("manifest unknown", "name unknown", "manifest not found")):
-        return "Riferimento o manifest non trovato nel registry."
+        return "Reference or manifest not found in the registry."
     if isinstance(exc, subprocess.TimeoutExpired) or any(word in message for word in ("no such host", "connection refused", "network is unreachable", "i/o timeout")):
-        return "Registry non raggiungibile o tempo scaduto; verifica rete e indirizzo."
-    return "Confronto non verificabile: verifica registry, piattaforma e disponibilità del manifest precedente."
+        return "Registry unreachable or request timed out; check network and address."
+    return "Comparison unavailable; check registry, platform and prior manifest availability."
 
 
 def compare_registry(item):
     ref = item["reference"]
     if not REFERENCE.fullmatch(ref) or ref.startswith("sha256:"):
-        return {"state": "unknown", "detail": "Riferimento registry non disponibile.", "version": 2}
+        return {"state": "unknown", "detail": "Registry reference unavailable.", "version": 2}
     repo = normalized_repo(ref)
     local_digests = [d.split("@", 1)[1] for d in item["repo_digests"] if "@" in d and normalized_repo(d) == repo and DIGEST.fullmatch(d.split("@", 1)[1])]
     # Containerd may keep an untagged image alive without RepoDigests. Only
@@ -132,7 +132,7 @@ def compare_registry(item):
     if not local_digests and DIGEST.fullmatch(descriptor) and any(normalized_repo(r) == repo for r in item.get("pull_repositories", [])):
         local_digests = [descriptor]
     if not local_digests:
-        return {"state": "unknown", "detail": "Docker non conserva un riferimento al registry e un digest confrontabili per questa immagine.", "version": 2}
+        return {"state": "unknown", "detail": "Docker does not retain a comparable registry reference and digest for this image.", "version": 2}
     try:
         raw, manifest = inspect_remote(remote_ref(ref))
         top, selected, config = platform_manifest(repo, raw, manifest, item)
@@ -142,15 +142,15 @@ def compare_registry(item):
             # Docker's descriptor identifies a manifest/index, not the config.
             old_raw, old_manifest = inspect_remote(repo + "@" + item["descriptor"])
             if "sha256:" + hashlib.sha256(old_raw).hexdigest() != item["descriptor"]:
-                raise ValueError("digest precedente non corrispondente")
+                raise ValueError("previous digest mismatch")
             _, _, old_config = platform_manifest(repo, old_raw, old_manifest, item)
             changed = config != old_config
         elif not item.get("descriptor"):
             # Legacy Docker reports the configuration digest as image ID.
             changed = config != item["image_id"]
         else:
-            raise ValueError("identità locale non confrontabile")
-        return {"state": "changed" if changed else "ok", "detail": "Il tag punta a un'immagine diversa per questa piattaforma." if changed else "Il tag corrisponde all'immagine in esecuzione per questa piattaforma.", "remote_manifest": top, "platform_manifest": selected, "remote_config": config, "version": 2}
+            raise ValueError("local identity cannot be compared")
+        return {"state": "changed" if changed else "ok", "detail": "The tag points to a different image for this platform." if changed else "The tag matches the running image for this platform.", "remote_manifest": top, "platform_manifest": selected, "remote_config": config, "version": 2}
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         return {"state": "unknown", "detail": registry_failure(exc), "version": 2}
 
@@ -160,23 +160,23 @@ def compose_sources(item):
     root = Path(os.environ.get("IMAGERIA_STACKS_ROOT", "/nonexistent")).resolve()
     try:
         if not os.access(root, os.X_OK):
-            raise ValueError("Imageria non può attraversare IMAGERIA_STACKS_ROOT; verifica i permessi della directory e delle sue directory superiori.")
+            raise ValueError("Imageria cannot traverse IMAGERIA_STACKS_ROOT; check directory and parent permissions.")
         raw_directory = item.get("compose_dir", "")
         raw_files = [p for p in item.get("compose_files", "").split(",") if p]
         if not raw_directory or not raw_files:
-            raise ValueError("Docker non ha registrato il percorso della directory o dei file Compose.")
+            raise ValueError("Docker did not record the Compose directory or file paths.")
         directory = Path(raw_directory).resolve()
         files = [Path(p).resolve() for p in raw_files]
         if not directory.is_relative_to(root):
-            raise ValueError("La directory Compose registrata da Docker è fuori da IMAGERIA_STACKS_ROOT.")
+            raise ValueError("The Compose directory recorded by Docker is outside IMAGERIA_STACKS_ROOT.")
         if not directory.is_dir() or not os.access(directory, os.X_OK):
-            raise ValueError("La directory Compose non esiste nel container o Imageria non può attraversarla.")
+            raise ValueError("The Compose directory is absent from the container or cannot be traversed.")
         if any(not p.is_relative_to(root) for p in files):
-            raise ValueError("Uno dei file Compose registrati da Docker è fuori da IMAGERIA_STACKS_ROOT.")
+            raise ValueError("A Compose file recorded by Docker is outside IMAGERIA_STACKS_ROOT.")
         if any(not p.is_file() for p in files):
-            raise ValueError("Uno dei file Compose registrati da Docker non è presente nel mount.")
+            raise ValueError("A Compose file recorded by Docker is missing from the mount.")
         if any(not os.access(p, os.R_OK) for p in files):
-            raise ValueError("Imageria non può leggere uno dei file Compose; verifica i permessi del file e delle directory superiori.")
+            raise ValueError("Imageria cannot read a Compose file; check file and parent directory permissions.")
         cmd = ["docker", "compose", "--project-directory", str(directory)]
         for path in files:
             cmd += ["-f", str(path)]
@@ -184,41 +184,41 @@ def compose_sources(item):
         result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
         service = json.loads(result.stdout).get("services", {}).get(item["service"])
         if not isinstance(service, dict):
-            raise ValueError("Il servizio non è presente nella configurazione Compose risolta.")
+            raise ValueError("The service is absent from the resolved Compose configuration.")
         build = service.get("build")
         if not build:
             return {"kind": "remote"}
         if not isinstance(build, dict):
-            raise ValueError("build non riconosciuta")
+            raise ValueError("unrecognized build configuration")
         context = Path(build.get("context", ""))
         if not context.is_absolute():
             context = directory / context
         context = context.resolve()
         if not context.is_relative_to(root):
-            raise ValueError("Il contesto di build è fuori da IMAGERIA_STACKS_ROOT.")
+            raise ValueError("The build context is outside IMAGERIA_STACKS_ROOT.")
         if not context.is_dir() or not os.access(context, os.X_OK):
-            raise ValueError("Il contesto di build non è presente nel mount o Imageria non può attraversarlo.")
+            raise ValueError("The build context is missing from the mount or cannot be traversed.")
         dockerfile = Path(build.get("dockerfile", "Dockerfile"))
         if not dockerfile.is_absolute():
             dockerfile = context / dockerfile
         dockerfile = dockerfile.resolve()
         if build.get("dockerfile_inline"):
-            raise ValueError("Il Dockerfile è definito inline nel Compose; Renovate non può leggerlo come file.")
+            raise ValueError("The Dockerfile is defined inline in Compose; Renovate cannot read it as a file.")
         if not dockerfile.is_relative_to(root):
-            raise ValueError("Il Dockerfile è fuori da IMAGERIA_STACKS_ROOT.")
+            raise ValueError("The Dockerfile is outside IMAGERIA_STACKS_ROOT.")
         if not dockerfile.is_file():
-            raise ValueError("Il Dockerfile indicato dal Compose non è presente nel mount.")
+            raise ValueError("The Dockerfile specified in Compose is missing from the mount.")
         if not os.access(dockerfile, os.R_OK):
-            raise ValueError("Imageria non può leggere il Dockerfile; verifica i permessi del file e delle directory superiori.")
+            raise ValueError("Imageria cannot read the Dockerfile; check file and parent directory permissions.")
         if dockerfile.stat().st_size > 1048576:
-            raise ValueError("Il Dockerfile supera il limite di 1 MiB previsto per l'analisi.")
+            raise ValueError("The Dockerfile exceeds the 1 MiB analysis limit.")
         return {"kind": "local", "dockerfile": str(dockerfile)}
     except subprocess.CalledProcessError:
-        return {"kind": "unknown", "detail": "Docker Compose non riesce a risolvere la configurazione; controlla sintassi, file inclusi e variabili richieste."}
+        return {"kind": "unknown", "detail": "Docker Compose cannot resolve the configuration; check syntax, included files and required variables."}
     except subprocess.TimeoutExpired:
-        return {"kind": "unknown", "detail": "La risoluzione della configurazione Compose ha superato il tempo limite."}
+        return {"kind": "unknown", "detail": "Resolving the Compose configuration timed out."}
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        detail = str(exc) if isinstance(exc, ValueError) else "Percorso Compose o Dockerfile non leggibile nel container."
+        detail = str(exc) if isinstance(exc, ValueError) else "Compose path or Dockerfile is unreadable in the container."
         return {"kind": "unknown", "detail": detail}
 
 
@@ -230,10 +230,10 @@ def renovate_local(source, renovate):
         content = path.read_bytes()
         proposals, warnings = renovate(content, path.name)
         if path.read_bytes() != content:
-            raise ValueError("Dockerfile cambiato durante il controllo")
+            raise ValueError("Dockerfile changed during the check")
         return {"state": "partial" if warnings else "updates" if proposals else "ok", "updates": proposals, "warnings": warnings}
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-        return {"state": "unknown", "detail": "Renovate non ha completato il controllo del Dockerfile."}
+        return {"state": "unknown", "detail": "Renovate did not complete the Dockerfile check."}
 
 
 def scan_local(item, scan_image):
@@ -242,17 +242,17 @@ def scan_local(item, scan_image):
         counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
         return {"state": "complete", "counts": counts, "findings": findings[:100], "family": family, "release": release, "eosl": eosl}
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
-        return {"state": "error", "detail": "Scansione Trivy non riuscita; risultato sconosciuto."}
+        return {"state": "error", "detail": "Trivy scan failed; result unknown."}
 
 
 def verify_tag_candidate(reference, item, scan_image):
     """Scan one candidate by immutable registry digest and requested platform."""
     import compose_renovate
     if not compose_renovate.valid_image(reference):
-        return {"state": "unknown", "reference": "", "detail": "Riferimento candidato non valido."}
+        return {"state": "unknown", "reference": "", "detail": "Invalid candidate reference."}
     platform = '/'.join(filter(None, (item.get("os"), item.get("arch"), item.get("variant"))))
     if not item.get("os") or not item.get("arch"):
-        return {"state": "unknown", "reference": reference, "detail": "Piattaforma del container non disponibile."}
+        return {"state": "unknown", "reference": reference, "detail": "Container platform unavailable."}
     try:
         repo = normalized_repo(reference)
         raw, manifest = inspect_remote(remote_ref(reference))
@@ -263,7 +263,7 @@ def verify_tag_candidate(reference, item, scan_image):
         return {"state": "complete", "reference": reference, "digest": digest, "platform_manifest": selected, "platform": platform,
                 "family": family, "release": release, "eosl": eosl, "counts": counts}
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
-        return {"state": "unknown", "reference": reference, "detail": "Non è stato possibile verificare l'immagine candidata per questa piattaforma."}
+        return {"state": "unknown", "reference": reference, "detail": "Could not verify the candidate image for this platform."}
 
 
 def perform(db, scan_image, stack=None, renovate=None):
@@ -272,7 +272,7 @@ def perform(db, scan_image, stack=None, renovate=None):
         all_items = inventory()
         items = [item for item in all_items if stack is None or item["project"] == stack]
         if stack is not None and not items:
-            raise ValueError("Stack non più in esecuzione; ripeti il rilevamento generale.")
+            raise ValueError("Stack is no longer running; repeat the full inventory.")
         with db() as con:
             old = {row[0]: json.loads(row[1]) for row in con.execute("SELECT id, data FROM node_containers")}
             if stack is None:
@@ -288,7 +288,7 @@ def perform(db, scan_image, stack=None, renovate=None):
                     item["previous"] = previous.get("previous") or snapshot
                 item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
-            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventario acquisito; controlli in corso." if not stack else "Controllo dello stack " + stack + " in corso.", time.time()))
+            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventory collected; checks in progress." if not stack else "Stack " + stack + " check in progress.", time.time()))
         import base_inspection
         import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
@@ -303,37 +303,37 @@ def perform(db, scan_image, stack=None, renovate=None):
                 group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
                 groups.setdefault(group_key, []).append(item)
         for group_key, group_items in groups.items():
-            log.info("%s: controllo Renovate dei tag Compose per %d servizi", group_key[0], len(group_items))
+            log.info("%s: checking Compose tags with Renovate for %d services", group_key[0], len(group_items))
             # The worker receives only image references, never the source files.
             tag_checks[group_key] = compose_renovate.check_stack(group_items)
             outcomes = tag_checks[group_key].values()
-            log.info("%s: controllo Renovate Compose completato: %d proposte, %d controlli incompleti", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
+            log.info("%s: Renovate Compose check complete: %d proposals, %d incomplete checks", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             source = dict(sources[source_key])
             origin = origins[item["id"]]
             if origin == "local" and source.get("kind") != "local":
-                source = {"kind": "local", "detail": source.get("detail") or "Docker identifica una build locale; Dockerfile Compose non disponibile."}
+                source = {"kind": "local", "detail": source.get("detail") or "Docker identifies a local build; the Compose Dockerfile is unavailable."}
             elif origin == "remote" and source.get("kind") != "remote":
-                source = {"kind": "remote", "detail": "Docker identifica l'immagine in esecuzione come scaricata dal registry."}
+                source = {"kind": "remote", "detail": "Docker identifies the running image as pulled from a registry."}
             item["source"] = source
             item["actual_origin"] = origin
             group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
             item["compose_tag"] = (tag_checks.get(group_key, {}).get(item["id"]) or
-                                   {"state": "not_applicable" if origin == "local" else "unknown", "detail": "File Compose non disponibili o origine immagine non verificata."})
+                                   {"state": "not_applicable" if origin == "local" else "unknown", "detail": "Compose files unavailable or image origin unverified."})
             if source.get("kind") == "local":
-                item["registry"] = {"state": "not_applicable", "detail": "Immagine costruita localmente; nessun registry di destinazione richiesto.", "version": 2}
+                item["registry"] = {"state": "not_applicable", "detail": "Locally built image; no destination registry required.", "version": 2}
                 path = source.get("dockerfile")
                 if path:
                     if path not in renovations:
-                        renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate non disponibile."}
+                        renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate unavailable."}
                     item["renovate"] = renovations[path]
                 else:
-                    item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile non accessibile: Renovate non può verificarlo."}
+                    item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile inaccessible: Renovate cannot check it."}
                 if origin == "local":
                     item["base_digest"] = base_inspection.inspect_local_base(item)
                 else:
-                    item["base_digest"] = {"state": "unknown", "detail": "Compose configura una build, ma Docker non conferma l'origine dell'immagine in esecuzione."}
+                    item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
             else:
                 if origin == "remote" and (not item.get("repo_digests") or not item.get("descriptor")):
                     pull_identity = base_inspection.docker_pull_identity(item)
@@ -354,7 +354,7 @@ def perform(db, scan_image, stack=None, renovate=None):
                 tag = item["compose_tag"]
                 if tag.get("state") == "unknown":
                     if item["reference"] not in runtime_tag_checks:
-                        log.info("%s/%s: ricerca di tag alternativi per sistema fuori supporto", item["project"], item["service"])
+                        log.info("%s/%s: finding alternative tags for an unsupported system", item["project"], item["service"])
                         runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
                     tag = item["compose_tag"] = runtime_tag_checks[item["reference"]]
                 updates = tag.get("updates") or []
@@ -362,7 +362,7 @@ def perform(db, scan_image, stack=None, renovate=None):
                     candidate = updates[0].get("new", "")
                     candidate_key = (candidate, item.get("os"), item.get("arch"), item.get("variant"))
                     if candidate_key not in candidate_checks:
-                        log.info("%s/%s: verifica Trivy della prima candidata Renovate", item["project"], item["service"])
+                        log.info("%s/%s: checking the first Renovate candidate with Trivy", item["project"], item["service"])
                         candidate_checks[candidate_key] = verify_tag_candidate(candidate, item, scan_image)
                     item["candidate_check"] = candidate_checks[candidate_key]
             item["checked"] = time.time()
@@ -372,9 +372,9 @@ def perform(db, scan_image, stack=None, renovate=None):
             with db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
         with db() as con:
-            detail = ("Controllo di tutti gli stack terminato" if stack is None else "Controllo dello stack " + stack + " terminato") + "; inventario riferito al momento del rilevamento."
+            detail = ("All stack checks finished" if stack is None else "Stack " + stack + " check finished") + "; inventory reflects the time of detection."
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("complete", detail, time.time()))
     except Exception:
         with db() as con:
-            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("error", "Inventario interrotto: verifica accesso Docker e log; gli ultimi risultati restano visibili.", time.time()))
+            con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("error", "Inventory interrupted: check Docker access and logs; previous results remain visible.", time.time()))
         raise

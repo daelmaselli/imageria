@@ -425,7 +425,7 @@ class NodeInventoryTest(unittest.TestCase):
             identity.assert_called_once()
             self.assertEqual(compare.call_args.args[0]['descriptor'], item['image_id'])
             with app.db() as con:
-                self.assertIn('stack stack terminato', con.execute('SELECT detail FROM node_run').fetchone()[0])
+                self.assertIn('Stack stack check finished', con.execute('SELECT detail FROM node_run').fetchone()[0])
 
     def test_stale_registry_prompts_specific_stack_check(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
@@ -477,7 +477,7 @@ class NodeInventoryTest(unittest.TestCase):
             with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}):
                 source = node.compose_sources(item)
             self.assertEqual(source["kind"], "unknown")
-            self.assertIn("fuori da IMAGERIA_STACKS_ROOT", source["detail"])
+            self.assertIn("outside IMAGERIA_STACKS_ROOT", source["detail"])
 
     def test_compose_sources_distinguishes_compose_resolution_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -489,7 +489,7 @@ class NodeInventoryTest(unittest.TestCase):
             with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}), mock.patch.object(node.subprocess, "run", side_effect=failure):
                 source = node.compose_sources(item)
             self.assertEqual(source["kind"], "unknown")
-            self.assertIn("Docker Compose non riesce a risolvere", source["detail"])
+            self.assertIn("Docker Compose cannot resolve", source["detail"])
 
     def test_local_build_skips_destination_registry_and_base_stays_unknown(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -507,7 +507,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("status-dot pending", page)
             self.assertIn("nessun registry di destinazione richiesto", page)
-            self.assertIn("docker non conferma", page.lower())
+            self.assertIn("docker does not confirm", page.lower())
 
     def test_obsolete_registry_result_is_not_displayed_as_current(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -524,7 +524,7 @@ class NodeInventoryTest(unittest.TestCase):
     def test_registry_errors_never_expose_raw_secrets(self):
         error = subprocess.CalledProcessError(1, "skopeo", stderr=b"unauthorized token: private-secret")
         detail = node.registry_failure(error)
-        self.assertIn("Accesso negato", detail)
+        self.assertIn("Access denied", detail)
         self.assertNotIn("private-secret", detail)
 
     def test_failed_inventory_preserves_last_results(self):
