@@ -106,15 +106,51 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot error', page)
             self.assertIn('Sistema fuori supporto', page)
 
-    def test_no_cves_and_unchecked_new_tag_is_not_green(self):
+    def test_green_for_completed_core_checks_indicates_unchecked_new_tag(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot pending', page)
+            self.assertIn('status-dot ok', page)
+            self.assertIn('altre verifiche incomplete', page)
             self.assertIn('Controllo non ancora eseguito', page)
+
+    def test_local_base_current_no_cves_green_with_missing_source_disclosed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "unknown"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot ok', page)
+            self.assertIn('altre verifiche incomplete', page)
+            self.assertIn('modifiche ai sorgenti non sono ancora confrontate', page)
+            self.assertIn('Non è stata individuata una build necessaria nei controlli eseguiti', page)
+
+    def test_missing_core_and_probable_base_are_never_green(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "probable"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            self.assertIn('status-dot pending', app.render_node(set()))
+            item.update(base_digest={"state": "ok"}, scan={"state": "error"})
+            with app.db() as con:
+                con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+            self.assertIn('status-dot pending', app.render_node(set()))
+
+    def test_registry_match_replaces_opaque_origin_label(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {"HIGH": 2}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('Tag confrontato con il registry', page)
+            self.assertIn('status-dot warning', page)
+            self.assertIn('tipo di sorgente non è accertato', page)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
         with tempfile.TemporaryDirectory() as tmp:
