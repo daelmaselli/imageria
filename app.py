@@ -29,6 +29,7 @@ import core_analysis
 import core_sources
 import core_scanning
 import core_credentials
+import core_renovate
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"
@@ -283,15 +284,7 @@ renovate_diff = core_analysis.renovate_diff
 parse_renovate_output = core_analysis.parse_renovate_output
 
 def renovate_dockerfile(content, filename):
-    result = subprocess.run([
-            "docker", "run", "--rm", "-i", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--pids-limit", "128", "--memory", "1g", "-e", "LOG_LEVEL=debug", "-e", "LOG_FORMAT=json",
-            "-e", "RENOVATE_ENABLED_MANAGERS=dockerfile", "--entrypoint", "sh", "renovate/renovate:44.263.6", "-c",
-            "mkdir -p /tmp/imageria && cat > /tmp/imageria/Dockerfile && cd /tmp/imageria && exec renovate --platform=local --dry-run=lookup"
-        ], input=content, capture_output=True, timeout=900)
-    if result.returncode:
-        raise ValueError("Renovate non è riuscito a completare il controllo; verifica disponibilità immagine, rete e registry.")
-    return parse_renovate_output(result.stdout.decode("utf-8", errors="replace"), content.decode("utf-8"), filename)
+    return core_renovate.renovate_dockerfile(content, filename)
 
 
 def run_renovate(project):
