@@ -47,6 +47,42 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn("action=\"/node-check\"", page)
             self.assertNotIn("action=\"/publish\"", page)
 
+    def test_rows_grouped_by_stack_show_all_checks_and_cve_counts(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item["registry"] = {"state": "unknown", "detail": "Registry privato"}
+            item["scan"] = {"state": "complete", "counts": {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4, "UNKNOWN": 5}, "findings": [], "eosl": False}
+            other = dict(item, id="second", service="api", name="stack-api-1", scan={"state": "error"}, registry={"state": "ok"})
+            foreign = dict(other, id="third", project="altro", name="altro-api-1")
+            with app.db() as con:
+                for record in (item, other, foreign):
+                    con.execute("INSERT INTO node_containers VALUES (?, ?)", (record["id"], json.dumps(record)))
+            page = app.render_node(set())
+            self.assertEqual(page.count('class="stack"'), 2)
+            self.assertEqual(page.count('class="service-row '), 3)
+            self.assertIn('service-row error', page)
+            self.assertIn('service-row pending', page)
+            self.assertIn('CVE: C 1 · A 2 · M 3 · B 4 · ? 5', page)
+            self.assertIn('Registry: Non verificato · Trivy: CVE gravi', page)
+            self.assertIn('CVE: non verificate', page)
+            self.assertIn('data-detail="service-container"', page)
+            self.assertIn('2 servizi', page)
+
+    def test_tabs_and_preserved_expand_state_are_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config.yaml"
+            config.write_text("projects: []\n")
+            with mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config):
+                page = app.render()
+            self.assertIn('id="tab-local"', page)
+            self.assertIn('id="tab-remote"', page)
+            self.assertIn('id="panel-remote" hidden', page)
+            self.assertIn("sessionStorage.setItem('imageria-tab'", page)
+            self.assertIn("detail.open = true", page)
+            self.assertEqual(page.count('id="node-grid"'), 1)
+            self.assertEqual(page.count('id="project-grid"'), 1)
+
     def test_compare_platform_config_and_manifest_digest(self):
         item = self.item()
         raw = json.dumps({"schemaVersion": 2, "config": {"digest": item["image_id"]}}).encode()
