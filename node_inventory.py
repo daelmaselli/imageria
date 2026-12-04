@@ -1,6 +1,7 @@
 """Read-only inventory of running Compose containers and their images."""
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import subprocess
 import time
 
 DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
+log = logging.getLogger("imageria")
 REFERENCE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$")
 
 
@@ -225,25 +227,42 @@ def perform(db, scan_image, stack=None, renovate=None):
             for item in items:
                 previous = old.get(item["id"])
                 if previous and previous.get("image_id") == item["image_id"] and previous.get("reference") == item["reference"]:
-                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "checked")}
+                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "compose_tag", "checked")}
                     item["previous"] = previous.get("previous") or snapshot
-                item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"})
+                item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventario acquisito; controlli in corso." if not stack else "Controllo dello stack " + stack + " in corso.", time.time()))
-        cache, scans, sources, renovations = {}, {}, {}, {}
+        import base_inspection
+        import compose_renovate
+        cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             if source_key not in sources:
                 sources[source_key] = compose_sources(item)
-            import base_inspection
+            origins[item["id"]] = base_inspection.docker_origin(item)
+            origin = origins[item["id"]]
+            if origin == "remote" or (origin == "unknown" and sources[source_key].get("kind") == "remote"):
+                group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
+                groups.setdefault(group_key, []).append(item)
+        for group_key, group_items in groups.items():
+            log.info("%s: controllo Renovate dei tag Compose per %d servizi", group_key[0], len(group_items))
+            # The worker receives only image references, never the source files.
+            tag_checks[group_key] = compose_renovate.check_stack(group_items)
+            outcomes = tag_checks[group_key].values()
+            log.info("%s: controllo Renovate Compose completato: %d proposte, %d controlli incompleti", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
+        for item in items:
+            source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             source = dict(sources[source_key])
-            origin = base_inspection.docker_origin(item)
+            origin = origins[item["id"]]
             if origin == "local" and source.get("kind") != "local":
                 source = {"kind": "local", "detail": "Docker identifica una build locale; Dockerfile Compose non disponibile."}
             elif origin == "remote" and source.get("kind") != "remote":
                 source = {"kind": "remote", "detail": "Docker identifica l'immagine in esecuzione come scaricata dal registry."}
             item["source"] = source
             item["actual_origin"] = origin
+            group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
+            item["compose_tag"] = (tag_checks.get(group_key, {}).get(item["id"]) or
+                                   {"state": "not_applicable" if origin == "local" else "unknown", "detail": "File Compose non disponibili o origine immagine non verificata."})
             if source.get("kind") == "local":
                 item["registry"] = {"state": "not_applicable", "detail": "Immagine costruita localmente; nessun registry di destinazione richiesto.", "version": 2}
                 path = source.get("dockerfile")
@@ -267,7 +286,8 @@ def perform(db, scan_image, stack=None, renovate=None):
                 scans[item["image_id"]] = scan_local(item, scan_image)
             item["scan"] = scans[item["image_id"]]
             item["checked"] = time.time()
-            if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["scan"].get("state") == "complete":
+            tag_state = item["compose_tag"].get("state")
+            if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["scan"].get("state") == "complete" and tag_state in ("complete", "updates", "not_applicable"):
                 item.pop("previous", None)
             with db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))

@@ -114,7 +114,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('status-dot pending', page)
-            self.assertIn('controllo di nuovi tag nei file Compose non è ancora disponibile', page)
+            self.assertIn('Controllo non ancora eseguito', page)
 
     def test_tabs_and_preserved_expand_state_are_present(self):
         with tempfile.TemporaryDirectory() as tmp:
