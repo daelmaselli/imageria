@@ -86,7 +86,16 @@ document.addEventListener('submit', async (event) => {
     else if (path === "/publish") window.location.assign("/");
     else window.location.reload();
   } catch (error) {
-    window.alert(error.message === 'configuration_conflict' ? 'The configuration changed. Reload the page before saving.' : 'The request could not be completed: ' + error.message);
+    const errors = {
+      configuration_conflict: 'The configuration changed. Reload the page before saving.',
+      operation_in_progress: 'Another operation is already in progress.',
+      project_not_found: 'The project or its build configuration was not found.',
+      stack_not_found: 'The stack is not in the inventory. Run a full inventory first.',
+      image_not_available: 'No image is available for this scan.',
+      configuration_unavailable: 'The configuration is unavailable or invalid.',
+      request_failed: 'The server could not complete the request.'
+    };
+    window.alert(errors[error.message] || 'The request could not be completed: ' + error.message);
     buttons.forEach(button => { button.disabled = false; });
   }
 });
