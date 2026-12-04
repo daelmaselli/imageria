@@ -1,0 +1,21 @@
+# Core, API and dashboard separation
+
+## Objective
+
+Separate the application into an English-language core, a versioned HTTP API for independent clients (including a future CLI), and a dashboard that uses that API. The dashboard should be primarily English and prepared for translations. Keep all existing features and their safety checks, including explicit publication preview and confirmation. A single container and process are acceptable initially; independent boundaries are required. Compose files should use `docker-compose.yml` naming.
+
+## Current state
+
+Work is on `refactor/core-api-dashboard`. `app.py` still contains most core logic, HTTP handlers and server-rendered dashboard. `core_operations.py` shares dispatch of node and project operations; it does not yet isolate the core. `api.py` provides a partial inventory representation. Experimental endpoints expose inventory, starting node and project operations, and publication preview and confirmation. The dashboard still calls internal functions directly. API authentication uses the dashboard Basic credentials, operation tracking has no operation ID, and OpenAPI is absent. Existing messages and logs are largely Italian.
+
+The active `docker-compose.yml` can contain local uncommitted configuration: preserve it and do not commit it. The user wants Conventional Commits with a type and scope. Do not publish, push, or restart services without appropriate authorization.
+
+## Work remaining
+
+1. Define and implement stable, English API models, error codes, operation identifiers and lifecycle, authentication for noninteractive clients, and an OpenAPI description. Preserve safe concurrent operation handling and report interrupted or failed work accurately.
+2. Move configuration, persistence, inventory, checks, Renovate, build, candidate comparison, credentials and publication into core modules independent of HTTP and HTML. Preserve the existing stored data and configuration, and the publication preview, one-use expiry, identity and visibility checks.
+3. Expose all existing project and local-node capabilities through the API, including complete results, configuration with conflict detection, credential management, operation status, build and publication. Avoid exposing secrets and private source data unnecessarily.
+4. Make the dashboard consume the same API as external clients. Preserve all existing actions and detailed results, loading and error states, refresh behavior, CVE summaries, lifecycle and update indicators, and publication confirmation. Use English by default and isolate translatable text.
+5. Update Docker packaging and documentation. Verify upgrades from the existing database/configuration, authentication and authorization, concurrency, failures, lost connections, stale candidates, publication confirmation and all existing dashboard workflows. Run the existing suite and add meaningful integration tests for the API and dashboard.
+
+Completion requires feature parity and the boundaries above; intermediate endpoints or extracted helpers alone are not completion. Track progress with scoped Conventional Commits and update this document as the implementation evolves.
