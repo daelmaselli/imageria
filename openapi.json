@@ -21,7 +21,25 @@
         "summary": "Get the shared operation lock",
         "responses": {
           "200": {
-            "description": "Current lock state"
+            "description": "Current lock state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "checking"
+                  ],
+                  "properties": {
+                    "checking": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
           }
         }
       }
@@ -31,7 +49,17 @@
         "summary": "Get the most recent local inventory",
         "responses": {
           "200": {
-            "description": "Inventory and services"
+            "description": "Inventory and services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stacks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
           }
         },
         "parameters": [
@@ -53,10 +81,27 @@
         "summary": "Get configured projects and saved results",
         "responses": {
           "200": {
-            "description": "Projects and results"
+            "description": "Projects and results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projects"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Configuration unavailable"
+            "description": "Configuration unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
           }
         }
       }
@@ -66,10 +111,27 @@
         "summary": "Read configuration and revision",
         "responses": {
           "200": {
-            "description": "YAML content and revision"
+            "description": "YAML content and revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuration"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Configuration unavailable"
+            "description": "Configuration unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
           }
         }
       },
@@ -103,10 +165,30 @@
             "description": "Saved revision"
           },
           "400": {
-            "description": "Invalid configuration"
+            "description": "Invalid configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Revision conflict"
+            "description": "Revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -148,7 +230,20 @@
             "description": "Credential saved"
           },
           "400": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -200,10 +295,30 @@
             }
           },
           "404": {
-            "description": "Stack not found"
+            "description": "Stack not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Operation in progress"
+            "description": "Operation in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -249,7 +364,20 @@
             }
           },
           "409": {
-            "description": "Operation in progress"
+            "description": "Operation in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -313,13 +441,40 @@
             }
           },
           "400": {
-            "description": "Invalid request"
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Project not found"
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Operation unavailable or in progress"
+            "description": "Operation unavailable or in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -348,10 +503,30 @@
         },
         "responses": {
           "200": {
-            "description": "Candidate, destination and one-use ticket"
+            "description": "Candidate, destination and one-use ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPreview"
+                }
+              }
+            }
           },
           "400": {
-            "description": "Publication unavailable"
+            "description": "Publication unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -412,7 +587,20 @@
             }
           },
           "400": {
-            "description": "Confirmation invalid or publication unavailable"
+            "description": "Confirmation invalid or publication unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "403": {
+            "description": "Origin rejected."
           }
         }
       }
@@ -479,7 +667,17 @@
             }
           },
           "404": {
-            "description": "Operation not found"
+            "description": "Operation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
           }
         }
       }
@@ -490,6 +688,784 @@
       "basicAuth": {
         "type": "http",
         "scheme": "basic"
+      }
+    },
+    "schemas": {
+      "SourceCheck": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "nullable": true
+          },
+          "previous": {
+            "type": "string",
+            "nullable": true
+          },
+          "checked_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "fingerprint",
+          "previous",
+          "checked_at",
+          "error"
+        ]
+      },
+      "ImageCheck": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "checked_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          },
+          "counts": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image",
+          "checked_at",
+          "counts",
+          "findings",
+          "error"
+        ]
+      },
+      "Build": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "source_revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          }
+        },
+        "required": [
+          "state",
+          "image",
+          "source_revision",
+          "details",
+          "updated_at"
+        ]
+      },
+      "Renovate": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "updates": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "checked_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          }
+        },
+        "required": [
+          "state",
+          "updates",
+          "details",
+          "revision",
+          "checked_at"
+        ]
+      },
+      "Publication": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "image_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          }
+        },
+        "required": [
+          "image",
+          "image_id",
+          "state",
+          "details",
+          "updated_at"
+        ]
+      },
+      "Comparison": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "baseline_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseline_findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "candidate_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "candidate_findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "proposal": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          }
+        },
+        "required": [
+          "baseline_image",
+          "baseline_findings",
+          "candidate_image",
+          "candidate_findings",
+          "proposal",
+          "reason",
+          "updated_at"
+        ]
+      },
+      "Repair": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "reference_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "reference_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "distribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "packages": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          }
+        },
+        "required": [
+          "reference_image",
+          "reference_id",
+          "distribution",
+          "packages",
+          "command",
+          "image",
+          "state",
+          "findings",
+          "details",
+          "updated_at"
+        ]
+      },
+      "Candidate": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "image_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "source_revision": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image",
+          "image_id",
+          "source_revision"
+        ]
+      },
+      "CandidateSpec": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "spec_hash": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image_id",
+          "spec_hash"
+        ]
+      },
+      "ScanMetadata": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "family": {
+            "type": "string",
+            "nullable": true
+          },
+          "release": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image",
+          "family",
+          "release"
+        ]
+      },
+      "Lifecycle": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "end_of_support": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image",
+          "end_of_support"
+        ]
+      },
+      "LastSuccess": {
+        "type": "object",
+        "nullable": true,
+        "required": [
+          "snapshot"
+        ],
+        "properties": {
+          "snapshot": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Preserved candidate and its associated scan and comparison."
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "required": [
+          "name",
+          "source_check",
+          "image_check",
+          "build",
+          "renovate",
+          "publication",
+          "comparison",
+          "repair",
+          "last_success",
+          "candidate",
+          "candidate_spec",
+          "scan_metadata",
+          "lifecycle"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source_check": {
+            "$ref": "#/components/schemas/SourceCheck"
+          },
+          "image_check": {
+            "$ref": "#/components/schemas/ImageCheck"
+          },
+          "build": {
+            "$ref": "#/components/schemas/Build"
+          },
+          "renovate": {
+            "$ref": "#/components/schemas/Renovate"
+          },
+          "publication": {
+            "$ref": "#/components/schemas/Publication"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/Comparison"
+          },
+          "repair": {
+            "$ref": "#/components/schemas/Repair"
+          },
+          "last_success": {
+            "$ref": "#/components/schemas/LastSuccess"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/Candidate"
+          },
+          "candidate_spec": {
+            "$ref": "#/components/schemas/CandidateSpec"
+          },
+          "scan_metadata": {
+            "$ref": "#/components/schemas/ScanMetadata"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          }
+        }
+      },
+      "Projects": {
+        "type": "object",
+        "required": [
+          "projects"
+        ],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "required": [
+          "status",
+          "id",
+          "name",
+          "container_name",
+          "image",
+          "image_id",
+          "platform",
+          "registry_state",
+          "scan_state",
+          "operating_system",
+          "vulnerabilities",
+          "findings",
+          "registry",
+          "origin",
+          "base",
+          "tag_proposals",
+          "base_proposals",
+          "checked_at"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "update_available",
+              "end_of_support",
+              "running",
+              "incomplete",
+              "ok"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "container_name": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "image_id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "object",
+            "required": [
+              "os",
+              "architecture",
+              "variant"
+            ],
+            "properties": {
+              "os": {
+                "type": "string",
+                "nullable": true
+              },
+              "architecture": {
+                "type": "string",
+                "nullable": true
+              },
+              "variant": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          },
+          "registry_state": {
+            "type": "string"
+          },
+          "scan_state": {
+            "type": "string"
+          },
+          "operating_system": {
+            "type": "object",
+            "required": [
+              "family",
+              "release",
+              "end_of_support"
+            ],
+            "properties": {
+              "family": {
+                "type": "string",
+                "nullable": true
+              },
+              "release": {
+                "type": "string",
+                "nullable": true
+              },
+              "end_of_support": {
+                "type": "boolean",
+                "nullable": true
+              }
+            }
+          },
+          "vulnerabilities": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "registry": {
+            "type": "object",
+            "required": [
+              "state",
+              "remote_manifest",
+              "remote_config"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "nullable": true
+              },
+              "remote_manifest": {
+                "type": "string",
+                "nullable": true
+              },
+              "remote_config": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          },
+          "origin": {
+            "type": "string",
+            "nullable": true
+          },
+          "base": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "tag_proposals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "base_proposals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "checked_at": {
+            "type": "number",
+            "nullable": true,
+            "description": "Unix timestamp in seconds."
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Present only with details=true; may contain Compose source paths and diagnostics."
+          }
+        }
+      },
+      "Stacks": {
+        "type": "object",
+        "required": [
+          "stacks",
+          "inventory"
+        ],
+        "properties": {
+          "stacks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "services"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "services": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Service"
+                  }
+                }
+              }
+            }
+          },
+          "inventory": {
+            "type": "object",
+            "required": [
+              "state",
+              "updated_at"
+            ],
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "number",
+                "nullable": true,
+                "description": "Unix timestamp in seconds."
+              },
+              "detail": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Configuration": {
+        "type": "object",
+        "required": [
+          "content",
+          "revision"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicationPreview": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "project",
+          "destination",
+          "candidate",
+          "expires_in"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "candidate": {
+            "type": "object",
+            "required": [
+              "image",
+              "image_id",
+              "revision",
+              "counts",
+              "eosl"
+            ],
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "image_id": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "counts": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              },
+              "eosl": {
+                "type": "boolean",
+                "nullable": true
+              }
+            }
+          }
+        }
       }
     }
   }

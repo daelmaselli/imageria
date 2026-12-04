@@ -1,0 +1,42 @@
+"""Check representative live responses against the published API schemas."""
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+import warnings
+
+import api
+import app
+
+
+class ApiContractTest(unittest.TestCase):
+    def test_project_and_inventory_responses_match_openapi(self):
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest('jsonschema is unavailable')
+        document = json.loads(Path(__file__).with_name('openapi.json').read_text())
+        # OpenAPI 3.0's nullable extension predates JSON Schema's null type.
+        def to_json_schema(value):
+            if isinstance(value, dict):
+                result = {key: to_json_schema(item) for key, item in value.items() if key != 'nullable'}
+                if value.get('nullable') and isinstance(result.get('type'), str):
+                    result['type'] = [result['type'], 'null']
+                return result
+            if isinstance(value, list):
+                return [to_json_schema(item) for item in value]
+            return value
+        schema_doc = to_json_schema(copy.deepcopy(document))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            item = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web', 'reference': 'nginx:stable', 'image_id': 'sha256:abc', 'scan': {'state': 'complete', 'counts': {'HIGH': 1}, 'findings': [], 'eosl': False}, 'registry': {'state': 'ok', 'version': 2}}
+            with app.db() as con:
+                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
+                con.execute('INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, ?)', ('site', 'nginx:stable', 1, json.dumps({'HIGH': 1}), '[]', None))
+            results = {'Projects': api.list_projects([{'name': 'site'}], app.db), 'Stacks': api.list_stacks(app.db, include_details=True)}
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', DeprecationWarning)
+                resolver = jsonschema.RefResolver.from_schema(schema_doc)
+                for name, response in results.items():
+                    jsonschema.validate(response, schema_doc['components']['schemas'][name], resolver=resolver)
