@@ -23,3 +23,27 @@ def node_results(db):
         run = con.execute("SELECT state, detail, updated FROM node_run WHERE id=1").fetchone()
         items = [json.loads(row[0]) for row in con.execute("SELECT data FROM node_containers")]
     return run, items
+
+
+def project_results(db):
+    queries = {
+        "source_check": ("SELECT name, fingerprint, previous, checked, error FROM checks", ("fingerprint", "previous", "checked_at", "error")),
+        "image_check": ("SELECT name, image, checked, counts, findings, error FROM image_checks", ("image", "checked_at", "counts", "findings", "error")),
+        "build": ("SELECT name, state, image, commit_id, details, updated FROM builds", ("state", "image", "source_revision", "details", "updated_at")),
+        "renovate": ("SELECT name, state, updates, details, revision, checked FROM renovate_checks", ("state", "updates", "details", "revision", "checked_at")),
+        "publication": ("SELECT name, image, image_id, state, details, updated FROM publications", ("image", "image_id", "state", "details", "updated_at")),
+    }
+    records = {}
+    with db() as con:
+        for kind, (query, fields) in queries.items():
+            records[kind] = {}
+            for row in con.execute(query):
+                result = dict(zip(fields, row[1:]))
+                for field in ("counts", "findings", "updates"):
+                    if field in result and result[field] is not None:
+                        try:
+                            result[field] = json.loads(result[field])
+                        except (TypeError, ValueError):
+                            result[field] = None
+                records[kind][row[0]] = result
+    return records
