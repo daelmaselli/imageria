@@ -1258,7 +1258,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser may have navigated away while an inventory page was
+            # being rendered. This does not interrupt the background scan.
+            log.debug("Browser disconnected before the page response completed")
 
     def confirmation(self, ticket, project, candidate):
         counts = candidate["counts"]

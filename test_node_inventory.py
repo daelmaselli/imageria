@@ -468,6 +468,29 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertEqual(result["warnings"], ["versione non valutata"])
             self.assertEqual(dockerfile.read_text(), "FROM alpine:3.20\n")
 
+    def test_compose_sources_explains_paths_outside_authorized_root(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            compose = Path(outside) / "compose.yaml"
+            compose.write_text("services: {}")
+            item = dict(self.item(), compose_dir=outside, compose_files=str(compose))
+            with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}):
+                source = node.compose_sources(item)
+            self.assertEqual(source["kind"], "unknown")
+            self.assertIn("fuori da IMAGERIA_STACKS_ROOT", source["detail"])
+
+    def test_compose_sources_distinguishes_compose_resolution_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose = root / "compose.yaml"
+            compose.write_text("services: {}")
+            item = dict(self.item(), compose_dir=str(root), compose_files=str(compose))
+            failure = subprocess.CalledProcessError(1, "docker compose")
+            with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}), mock.patch.object(node.subprocess, "run", side_effect=failure):
+                source = node.compose_sources(item)
+            self.assertEqual(source["kind"], "unknown")
+            self.assertIn("Docker Compose non riesce a risolvere", source["detail"])
+
     def test_local_build_skips_destination_registry_and_base_stays_unknown(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()

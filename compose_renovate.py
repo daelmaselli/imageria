@@ -29,10 +29,22 @@ def load_stack(items):
     root = Path(os.environ.get('IMAGERIA_STACKS_ROOT', '/nonexistent')).resolve()
     directory = Path(first.get('compose_dir', '')).resolve()
     files = [Path(p).resolve() for p in first.get('compose_files', '').split(',') if p]
-    if not directory.is_relative_to(root) or not files or len(files) > 20:
-        raise ValueError('File Compose non accessibili.')
-    if any(not p.is_relative_to(root) or not p.is_file() for p in files):
-        raise ValueError('File Compose non accessibili.')
+    if not os.access(root, os.X_OK):
+        raise ValueError('Imageria non può attraversare IMAGERIA_STACKS_ROOT; verifica i permessi della directory e delle sue directory superiori.')
+    if not directory.is_relative_to(root):
+        raise ValueError('La directory Compose registrata da Docker è fuori da IMAGERIA_STACKS_ROOT.')
+    if not directory.is_dir() or not os.access(directory, os.X_OK):
+        raise ValueError('La directory Compose non esiste nel container o Imageria non può attraversarla.')
+    if not files:
+        raise ValueError('Docker non ha registrato i file Compose usati per avviare lo stack.')
+    if len(files) > 20:
+        raise ValueError('Lo stack usa più di 20 file Compose; controllo non eseguito.')
+    if any(not p.is_relative_to(root) for p in files):
+        raise ValueError('Uno dei file Compose registrati da Docker è fuori da IMAGERIA_STACKS_ROOT.')
+    if any(not p.is_file() for p in files):
+        raise ValueError('Uno dei file Compose registrati da Docker non è presente nel mount.')
+    if any(not os.access(p, os.R_OK) for p in files):
+        raise ValueError('Imageria non può leggere uno dei file Compose; verifica i permessi del file e delle directory superiori.')
     cmd = ['docker', 'compose', '--project-directory', str(directory)]
     for path in files:
         cmd += ['-f', str(path)]
@@ -185,8 +197,15 @@ def check_stack(items, runner=renovate_images):
             entry.clear()
             entry.update(result)
         return selected
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, yaml.YAMLError, subprocess.SubprocessError):
-        return {item['id']: {'state': 'unknown', 'detail': 'Impossibile leggere i file Compose autorizzati o completare Renovate.'} for item in items}
+    except ValueError as exc:
+        detail = str(exc)
+    except subprocess.CalledProcessError:
+        detail = 'Docker Compose non riesce a risolvere la configurazione; controlla sintassi, file inclusi e variabili richieste.'
+    except subprocess.TimeoutExpired:
+        detail = 'La risoluzione della configurazione Compose o il controllo Renovate ha superato il tempo limite.'
+    except (OSError, TypeError, json.JSONDecodeError, yaml.YAMLError, subprocess.SubprocessError):
+        detail = 'Lettura dei file Compose o controllo Renovate non riusciti; controlla i dettagli di accesso e ripeti la verifica.'
+    return {item['id']: {'state': 'unknown', 'detail': detail} for item in items}
 
 
 def check_running_image(reference, runner=renovate_images):

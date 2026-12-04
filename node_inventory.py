@@ -159,10 +159,24 @@ def compose_sources(item):
     """Use Compose to resolve build paths, only within the explicitly mounted root."""
     root = Path(os.environ.get("IMAGERIA_STACKS_ROOT", "/nonexistent")).resolve()
     try:
-        directory = Path(item.get("compose_dir", "")).resolve()
-        files = [Path(p).resolve() for p in item.get("compose_files", "").split(",") if p]
-        if not directory.is_relative_to(root) or not files or any(not p.is_relative_to(root) or not p.is_file() for p in files):
-            raise ValueError("file Compose non accessibili")
+        if not os.access(root, os.X_OK):
+            raise ValueError("Imageria non può attraversare IMAGERIA_STACKS_ROOT; verifica i permessi della directory e delle sue directory superiori.")
+        raw_directory = item.get("compose_dir", "")
+        raw_files = [p for p in item.get("compose_files", "").split(",") if p]
+        if not raw_directory or not raw_files:
+            raise ValueError("Docker non ha registrato il percorso della directory o dei file Compose.")
+        directory = Path(raw_directory).resolve()
+        files = [Path(p).resolve() for p in raw_files]
+        if not directory.is_relative_to(root):
+            raise ValueError("La directory Compose registrata da Docker è fuori da IMAGERIA_STACKS_ROOT.")
+        if not directory.is_dir() or not os.access(directory, os.X_OK):
+            raise ValueError("La directory Compose non esiste nel container o Imageria non può attraversarla.")
+        if any(not p.is_relative_to(root) for p in files):
+            raise ValueError("Uno dei file Compose registrati da Docker è fuori da IMAGERIA_STACKS_ROOT.")
+        if any(not p.is_file() for p in files):
+            raise ValueError("Uno dei file Compose registrati da Docker non è presente nel mount.")
+        if any(not os.access(p, os.R_OK) for p in files):
+            raise ValueError("Imageria non può leggere uno dei file Compose; verifica i permessi del file e delle directory superiori.")
         cmd = ["docker", "compose", "--project-directory", str(directory)]
         for path in files:
             cmd += ["-f", str(path)]
@@ -170,7 +184,7 @@ def compose_sources(item):
         result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
         service = json.loads(result.stdout).get("services", {}).get(item["service"])
         if not isinstance(service, dict):
-            raise ValueError("servizio non trovato")
+            raise ValueError("Il servizio non è presente nella configurazione Compose risolta.")
         build = service.get("build")
         if not build:
             return {"kind": "remote"}
@@ -180,15 +194,32 @@ def compose_sources(item):
         if not context.is_absolute():
             context = directory / context
         context = context.resolve()
+        if not context.is_relative_to(root):
+            raise ValueError("Il contesto di build è fuori da IMAGERIA_STACKS_ROOT.")
+        if not context.is_dir() or not os.access(context, os.X_OK):
+            raise ValueError("Il contesto di build non è presente nel mount o Imageria non può attraversarlo.")
         dockerfile = Path(build.get("dockerfile", "Dockerfile"))
         if not dockerfile.is_absolute():
             dockerfile = context / dockerfile
         dockerfile = dockerfile.resolve()
-        if not context.is_relative_to(root) or not dockerfile.is_relative_to(root) or not dockerfile.is_file() or dockerfile.stat().st_size > 1048576 or build.get("dockerfile_inline"):
-            raise ValueError("Dockerfile non accessibile")
+        if build.get("dockerfile_inline"):
+            raise ValueError("Il Dockerfile è definito inline nel Compose; Renovate non può leggerlo come file.")
+        if not dockerfile.is_relative_to(root):
+            raise ValueError("Il Dockerfile è fuori da IMAGERIA_STACKS_ROOT.")
+        if not dockerfile.is_file():
+            raise ValueError("Il Dockerfile indicato dal Compose non è presente nel mount.")
+        if not os.access(dockerfile, os.R_OK):
+            raise ValueError("Imageria non può leggere il Dockerfile; verifica i permessi del file e delle directory superiori.")
+        if dockerfile.stat().st_size > 1048576:
+            raise ValueError("Il Dockerfile supera il limite di 1 MiB previsto per l'analisi.")
         return {"kind": "local", "dockerfile": str(dockerfile)}
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
-        return {"kind": "unknown", "detail": "Configurazione Compose o Dockerfile non accessibili: origine da verificare."}
+    except subprocess.CalledProcessError:
+        return {"kind": "unknown", "detail": "Docker Compose non riesce a risolvere la configurazione; controlla sintassi, file inclusi e variabili richieste."}
+    except subprocess.TimeoutExpired:
+        return {"kind": "unknown", "detail": "La risoluzione della configurazione Compose ha superato il tempo limite."}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        detail = str(exc) if isinstance(exc, ValueError) else "Percorso Compose o Dockerfile non leggibile nel container."
+        return {"kind": "unknown", "detail": detail}
 
 
 def renovate_local(source, renovate):
@@ -282,7 +313,7 @@ def perform(db, scan_image, stack=None, renovate=None):
             source = dict(sources[source_key])
             origin = origins[item["id"]]
             if origin == "local" and source.get("kind") != "local":
-                source = {"kind": "local", "detail": "Docker identifica una build locale; Dockerfile Compose non disponibile."}
+                source = {"kind": "local", "detail": source.get("detail") or "Docker identifica una build locale; Dockerfile Compose non disponibile."}
             elif origin == "remote" and source.get("kind") != "remote":
                 source = {"kind": "remote", "detail": "Docker identifica l'immagine in esecuzione come scaricata dal registry."}
             item["source"] = source
@@ -298,7 +329,7 @@ def perform(db, scan_image, stack=None, renovate=None):
                         renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate non disponibile."}
                     item["renovate"] = renovations[path]
                 else:
-                    item["renovate"] = {"state": "unknown", "detail": "Dockerfile non accessibile: Renovate non può verificarlo."}
+                    item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile non accessibile: Renovate non può verificarlo."}
                 if origin == "local":
                     item["base_digest"] = base_inspection.inspect_local_base(item)
                 else:
