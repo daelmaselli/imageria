@@ -33,7 +33,19 @@
           "200": {
             "description": "Inventory and services"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include dashboard evidence and Compose source paths.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ]
       }
     },
     "/projects": {

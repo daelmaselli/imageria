@@ -207,7 +207,8 @@ def confirm_publication(ticket, visibility_confirmed):
 
 
 def render_node(active):
-    run, items = core_views.node_results(db)
+    response = api.list_stacks(db, ("__node__", "inventory") in active, include_details=True)
+    run, items = dashboard_node.inventory_view(response)
     return dashboard_node.render_node(active, run, items, csrf_token)
 
 

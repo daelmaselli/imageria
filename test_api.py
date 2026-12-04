@@ -303,6 +303,23 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(service["tag_proposals"][0]["new"], "image:2")
             self.assertNotIn("/secret/path", json.dumps(data))
 
+    def test_detailed_inventory_preserves_dashboard_and_limits_paths_by_default(self):
+        import dashboard_node
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "compose_files": "/private/compose.yml", "source": {"kind": "remote", "dockerfile": "/private/unused"}, "registry": {"state": "ok", "version": 2}, "scan": {"state": "complete", "eosl": True, "family": "alpine", "release": "3.1", "counts": {}}, "compose_tag": {"state": "unknown", "scope": "running"}}
+            run = ("complete", "done", 123)
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))
+                con.execute("INSERT INTO node_run VALUES (1, ?, ?, ?)", run)
+            ordinary = json.dumps(api.list_stacks(app.db))
+            detailed = api.list_stacks(app.db, include_details=True)
+            self.assertNotIn("/private/compose.yml", ordinary)
+            self.assertIn("/private/compose.yml", json.dumps(detailed))
+            self.assertNotIn("/private/unused", json.dumps(detailed))
+            adapted_run, adapted = dashboard_node.inventory_view(detailed)
+            self.assertEqual(dashboard_node.render_node(set(), run, [item], app.csrf_token),
+                             dashboard_node.render_node(set(), adapted_run, adapted, app.csrf_token))
+
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "abc", "project": "site", "service": "web", "name": "site-web-1", "reference": "nginx:stable", "image_id": "sha256:123", "compose_files": "/private/compose.yaml", "scan": {"state": "complete", "eosl": False, "counts": {"CRITICAL": 1}}}

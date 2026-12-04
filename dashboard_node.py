@@ -99,6 +99,23 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     return f'<div class="next-steps"><strong>{heading}</strong><ul>{body}</ul>{notice}{f"<details><summary>Come completare i controlli</summary><ul>{more}</ul></details>" if more else ""}</div>'
 
 
+def inventory_view(response):
+    """Adapt the detailed inventory API model to the HTML renderer."""
+    inventory = response["inventory"]
+    run = None if inventory["state"] == "not_started" else (inventory["state"], inventory["detail"], inventory["updated_at"])
+    items = []
+    for stack in response["stacks"]:
+        for service in stack["services"]:
+            platform = service["platform"]
+            item = {"id": service["id"], "project": stack["name"], "service": service["name"],
+                    "name": service["container_name"], "reference": service["image"], "image_id": service["image_id"],
+                    "os": platform["os"], "arch": platform["architecture"], "variant": platform["variant"],
+                    "actual_origin": service["origin"], "checked": service["checked_at"]}
+            item.update(service.get("details") or {})
+            items.append(item)
+    return run, items
+
+
 def render_node(active, run, items, csrf_token):
     running = ("__node__", "inventory") in active
     status = "In corso" if running else ("Interrotto" if run and run[0] == "running" else {"complete": "Completato", "error": "Errore"}.get(run[0], "In attesa") if run else "In attesa")

@@ -3,7 +3,7 @@ import core_views
 import core_node_status
 
 
-def list_stacks(db, active=False):
+def list_stacks(db, active=False, include_details=False):
     """Return a stable subset of inventory, without internal paths or messages."""
     run, items = core_views.node_results(db)
     stacks = {}
@@ -47,9 +47,18 @@ def list_stacks(db, active=False):
                                for update in ((item.get("renovate") or {}).get("updates") or [])],
             "checked_at": item.get("checked"),
         }
+        if include_details:
+            # Only fields displayed in the dashboard are included. Compose file
+            # paths are necessary to identify a proposed source change.
+            detail_keys = ("registry", "scan", "renovate", "base_digest", "compose_tag",
+                           "candidate_check", "previous", "compose_files")
+            service["details"] = {key: item[key] for key in detail_keys if key in item}
+            if item.get("source"):
+                service["details"]["source"] = {key: item["source"][key] for key in ("kind", "detail") if key in item["source"]}
         stacks.setdefault(item["project"], []).append(service)
     return {"stacks": [{"name": name, "services": sorted(services, key=lambda x: (x["name"], x["id"]))} for name, services in sorted(stacks.items())],
-            "inventory": {"state": run[0] if run else "not_started", "updated_at": run[2] if run else None}}
+            "inventory": {"state": run[0] if run else "not_started", "updated_at": run[2] if run else None,
+                          **({"detail": run[1] if run else None} if include_details else {})}}
 
 
 def list_projects(projects, db):
