@@ -1183,26 +1183,36 @@ def render(message="", watch_check=False):
     showTab(selectedTab);
     document.getElementById('tab-local').addEventListener('click', () => showTab('local'));
     document.getElementById('tab-remote').addEventListener('click', () => showTab('remote'));
-    setInterval(async () => {{
+    let nodeRefreshInFlight = false;
+    async function refreshNodeInventory() {{
+      if (nodeRefreshInFlight || document.hidden) return;
+      nodeRefreshInFlight = true;
       try {{
         const response = await fetch('/?poll=1', {{cache: 'no-store'}});
+        if (!response.ok) return;
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         const next = page.getElementById('project-grid');
         const current = document.getElementById('project-grid');
         if (next && current && !current.querySelector('details[open]')) current.innerHTML = next.innerHTML;
         const nodeNext = page.getElementById('node-grid');
         const nodeCurrent = document.getElementById('node-grid');
-        if (nodeNext && nodeCurrent) {{
+        if (nodeNext && nodeCurrent && !nodeNext.isEqualNode(nodeCurrent)) {{
+          const scrollX = window.scrollX, scrollY = window.scrollY;
+          const active = document.activeElement;
+          const focused = active?.closest('details[data-detail]')?.dataset.detail;
+          const focusWasInside = Boolean(focused && active?.matches('summary'));
           const open = new Map(Array.from(nodeCurrent.querySelectorAll('details[data-detail]'), d => [d.dataset.detail, d.open]));
-          const focused = document.activeElement?.closest('details[data-detail]')?.dataset.detail;
-          nodeCurrent.innerHTML = nodeNext.innerHTML;
-          for (const detail of nodeCurrent.querySelectorAll('details[data-detail]')) {{
+          const replacement = nodeNext.cloneNode(true);
+          for (const detail of replacement.querySelectorAll('details[data-detail]')) {{
             if (open.has(detail.dataset.detail)) detail.open = open.get(detail.dataset.detail);
-            if (detail.dataset.detail === focused) detail.querySelector('summary')?.focus({{preventScroll: true}});
           }}
+          nodeCurrent.replaceWith(replacement);
+          if (focusWasInside) replacement.querySelector(`[data-detail="${{CSS.escape(focused)}}"] > summary`)?.focus({{preventScroll: true}});
+          window.scrollTo(scrollX, scrollY);
         }}
-      }} catch (_) {{}}
-    }}, 2000);
+      }} catch (_) {{}} finally {{ nodeRefreshInFlight = false; }}
+    }}
+    setInterval(refreshNodeInventory, 5000);
     </script></body></html>'''
 
 
