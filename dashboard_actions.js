@@ -23,6 +23,9 @@ document.addEventListener('submit', async (event) => {
   } else if (path === '/credentials') {
     endpoint = '/api/v1/credentials';
     payload = {name: fields.get('credential'), username: fields.get('username'), token: fields.get('token')};
+  } else if (path === '/publish') {
+    endpoint = '/api/v1/publications';
+    payload = {ticket: fields.get('ticket'), visibility_confirmed: fields.get('visibility_confirmed') === 'yes'};
   } else {
     return;
   }

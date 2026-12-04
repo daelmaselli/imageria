@@ -12,3 +12,4 @@ class PublicationPageTest(unittest.TestCase):
         self.assertIn('ticket&quot;&lt;', page)
         self.assertIn('name="visibility_confirmed"', page)
         self.assertIn('required', page)
+        self.assertIn('/dashboard-actions.js', page)
