@@ -87,7 +87,7 @@ class ChecksTest(unittest.TestCase):
         with mock.patch("app.read_config", return_value="ignored"), mock.patch("app.validate", return_value={"projects": [project]}), mock.patch("app.candidate_for_publish", return_value=candidate), mock.patch("app.already_published", return_value=True), mock.patch("app.threading.Thread") as thread:
             handler.do_POST()
         thread.assert_not_called()
-        self.assertIn("già stata pubblicata", handler.page.call_args.args[0])
+        self.assertIn("already published", handler.page.call_args.args[0])
         self.assertFalse(app.CHECK_LOCK.locked())
 
     def test_parse_renovate_results_and_incomplete_output(self):
@@ -142,7 +142,7 @@ class ChecksTest(unittest.TestCase):
         with mock.patch("app.threading.Thread") as thread:
             handler.do_POST()
         thread.assert_not_called()
-        self.assertIn("Conferma di aver verificato la visibilità", handler.page.call_args.args[0])
+        self.assertIn("Confirm that package visibility was checked", handler.page.call_args.args[0])
 
     def test_changed_build_configuration_cannot_publish(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:

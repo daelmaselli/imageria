@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import time
 import re
+import secrets
+
+import core_operations
 
 
 def candidate_for_publish(project, db):
@@ -70,5 +73,56 @@ def publish_candidate(project, expected_id, destination, credential, *, db, fing
         active(name, "publish", False)
         if release_lock:
             lock.release()
+
+
+
+
+def prepare_publication(name, *, config_lock, validate, read_config, candidate_for_publish, already_published, fingerprint, secrets_dir, ticket_lock, tickets):
+    with config_lock:
+        projects = validate(read_config())["projects"]
+    project = next((p for p in projects if p["name"] == name and p.get("publish")), None)
+    if not project:
+        raise ValueError("Publication destination is not configured.")
+    candidate = candidate_for_publish(project)
+    if already_published(project["name"], project["publish"]["image"], candidate["image_id"]):
+        raise ValueError("This candidate was already published to this tag; remote status is not verified.")
+    if fingerprint(project) != candidate["revision"]:
+        raise ValueError("The source changed; rebuild and scan again.")
+    credential_file = secrets_dir / (project["publish"]["credential"] + ".json")
+    if not credential_file.is_file() or credential_file.is_symlink():
+        raise ValueError("GHCR credential not found; save it first.")
+    ticket = secrets.token_urlsafe(32)
+    with ticket_lock:
+        now = time.time()
+        for key in list(tickets):
+            if tickets[key]["expires"] < now:
+                del tickets[key]
+        tickets[ticket] = {"project": project, "candidate": candidate, "expires": now + 600}
+    return ticket, project, candidate
+
+
+def confirm_publication(ticket, visibility_confirmed, *, config_lock, validate, read_config, candidate_for_publish, already_published, ticket_lock, tickets, check_lock, active, db, publish_candidate):
+    if not visibility_confirmed:
+        raise ValueError("Confirm that package visibility was checked before publishing.")
+    with ticket_lock:
+        saved = tickets.pop(ticket, None)
+    if not saved or saved["expires"] < time.time():
+        raise ValueError("Confirmation expired or already used; review the preview again.")
+    with config_lock:
+        projects = validate(read_config())["projects"]
+    project = next((p for p in projects if p["name"] == saved["project"]["name"]), None)
+    if project != saved["project"] or candidate_for_publish(project) != saved["candidate"]:
+        raise ValueError("Configuration or candidate changed; review the preview again.")
+    if not check_lock.acquire(blocking=False):
+        raise ValueError("An operation is already in progress; confirm again.")
+    try:
+        if already_published(project["name"], project["publish"]["image"], saved["candidate"]["image_id"]):
+            raise ValueError("This candidate was already published to this tag.")
+        active(project["name"], "publish", True)
+        return core_operations.start_locked_publication(db, check_lock, publish_candidate, project, saved["candidate"]["image_id"], project["publish"]["image"], project["publish"]["credential"])
+    except Exception:
+        active(project["name"], "publish", False)
+        check_lock.release()
+        raise
 
 
