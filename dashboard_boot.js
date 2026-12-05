@@ -18,3 +18,16 @@ async function loadConfiguration() {
 loadConfiguration();
 refreshNodeInventory();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNodeInventory(); });
+
+async function loadShellTranslations() {
+  try {
+    const response = await fetch('/dashboard-translations.json', {cache: 'no-store'});
+    if (!response.ok) return;
+    const messages = await response.json();
+    for (const element of document.querySelectorAll('[data-i18n]')) {
+      const translated = messages[element.dataset.i18n];
+      if (typeof translated === 'string') element.textContent = translated;
+    }
+  } catch (_) { /* English text remains available. */ }
+}
+loadShellTranslations();

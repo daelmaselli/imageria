@@ -7,9 +7,13 @@ import yaml
 import core_configuration
 import core_operations
 import dashboard_publication
+import dashboard_i18n
 
 
 class DashboardFallback:
+    def translations(self):
+        self.json_response(dashboard_i18n.shell_messages())
+
     def page(self, message="", status=200, watch_check=False):
         body = self.context.render(message, watch_check=watch_check).encode()
         self.send_response(status)

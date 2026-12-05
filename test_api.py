@@ -81,6 +81,17 @@ class InventoryApiTest(unittest.TestCase):
                     project.assert_not_called()
                     save.assert_not_called()
 
+    def test_dashboard_translations_require_authentication(self):
+        handler = object.__new__(app.Handler)
+        handler.path, handler.wfile = "/dashboard-translations.json", io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=False)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.do_GET()
+        handler.send_response.assert_not_called()
+        handler.authenticate.return_value = True
+        handler.do_GET()
+        self.assertEqual(json.loads(handler.wfile.getvalue())["Projects"], "Projects")
+
     def test_static_dashboard_does_not_render_application_state(self):
         handler = object.__new__(app.Handler)
         handler.path, handler.wfile = "/", io.BytesIO()

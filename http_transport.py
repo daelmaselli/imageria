@@ -70,6 +70,9 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if urlparse(self.path).path == "/dashboard-translations.json":
+            self.translations()
+            return
         if urlparse(self.path).path == "/api/v1/openapi.json":
             body = Path(__file__).with_name("openapi.json").read_bytes()
             self.send_response(200)

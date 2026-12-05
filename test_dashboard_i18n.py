@@ -15,3 +15,9 @@ class DashboardTranslationTest(unittest.TestCase):
             self.assertIs(dashboard_i18n.load_catalog('it'), mock.sentinel.catalog)
         self.assertEqual(lookup.call_args.kwargs['languages'], ['it'])
         self.assertTrue(lookup.call_args.kwargs['fallback'])
+
+    def test_shell_messages_use_the_selected_catalog(self):
+        with mock.patch.object(dashboard_i18n, 'tr', side_effect=lambda text: 'translated:' + text):
+            messages = dashboard_i18n.shell_messages()
+        self.assertEqual(messages['Projects'], 'translated:Projects')
+        self.assertIn('Save configuration', messages)
