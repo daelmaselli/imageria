@@ -249,6 +249,7 @@ def render(view, message="", watch_check=False):
     document.getElementById('tab-remote').addEventListener('click', () => showTab('remote'));
     let nodeRefreshInFlight = false;
     let lastSnapshot = null;
+    let lastProjects = null;
     let pendingProjectRefresh = false;
     async function refreshNodeInventory() {{
       if (nodeRefreshInFlight || document.hidden) return;
@@ -259,17 +260,22 @@ def render(view, message="", watch_check=False):
           const response = await fetch(url, {{cache: 'no-store'}});
           return response.ok ? response.json() : {{error: response.status}};
         }}));
-        const snapshot = JSON.stringify(results);
-        if (snapshot === lastSnapshot && !pendingProjectRefresh) return;
+        const [inventory, projects, status] = results;
+        const projectSnapshot = JSON.stringify([projects, status]);
+        const current = document.getElementById('project-grid');
+        if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {{
+          pendingProjectRefresh = Boolean(current.querySelector('details[open]'));
+          if (!pendingProjectRefresh) {{
+            const csrf = document.querySelector('form[action="/check"] input[name="csrf"]').value;
+            current.innerHTML = renderProjects(projects, status, csrf);
+            lastProjects = projectSnapshot;
+          }}
+        }}
+        const snapshot = JSON.stringify([inventory, status]);
+        if (inventory.error || status.error || snapshot === lastSnapshot) return;
         const response = await fetch('/?poll=1', {{cache: 'no-store'}});
         if (!response.ok) return;
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const next = page.getElementById('project-grid');
-        const current = document.getElementById('project-grid');
-        if (next && current) {{
-          pendingProjectRefresh = Boolean(current.querySelector('details[open]'));
-          if (!pendingProjectRefresh) current.innerHTML = next.innerHTML;
-        }}
         lastSnapshot = snapshot;
         const nodeNext = page.getElementById('node-grid');
         const nodeCurrent = document.getElementById('node-grid');
@@ -290,5 +296,5 @@ def render(view, message="", watch_check=False):
       }} catch (_) {{}} finally {{ nodeRefreshInFlight = false; }}
     }}
     setInterval(refreshNodeInventory, 5000);
-    </script><script src="/dashboard-actions.js" defer></script></body></html>'''
+    </script><script src="/dashboard-projects.js" defer></script><script src="/dashboard-actions.js" defer></script></body></html>'''
 

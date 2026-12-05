@@ -81,8 +81,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authenticate():
             return
-        if urlparse(self.path).path == "/dashboard-actions.js":
-            body = Path(__file__).with_name("dashboard_actions.js").read_bytes()
+        if urlparse(self.path).path in ("/dashboard-actions.js", "/dashboard-projects.js"):
+            filename = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js"}[urlparse(self.path).path]
+            body = Path(__file__).with_name(filename).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

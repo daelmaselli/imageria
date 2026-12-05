@@ -1,0 +1,95 @@
+/* Render project cards from the public API. The server-rendered cards remain
+   available as a fallback until the first successful API response. */
+function renderProjects(model, status, csrf) {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const active = (name, kind) => status.active.some(item => item.target === name && item.operation === kind);
+  const short = value => String(value || '').slice(0, 12);
+  const form = (action, name, label, note = '') => `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="name" value="${esc(name)}"><button>${esc(label)}</button>${note ? ' <small>' + esc(note) + '</small>' : ''}</form>`;
+  const card = p => {
+    const cfg = p.configuration, name = p.name, state = p.source_check, latest = p.build;
+    const saved = p.last_success?.details, useSaved = saved?.build && saved?.scan && latest && latest.state !== 'ready';
+    const build = useSaved ? saved.build : latest, scan = useSaved ? saved.scan : p.image_check;
+    const life = useSaved ? saved.lifecycle : p.lifecycle, remote = cfg.source_type === 'git_remote';
+    const built = build?.state === 'ready' ? build.source_revision : null;
+    const current = state && !state.error ? state.fingerprint : null;
+    const stale = Boolean(current && built && current !== built);
+    let sourceStatus, sourceDetail, sourceStyle;
+    if (active(name, 'source')) [sourceStatus, sourceDetail, sourceStyle] = ['In progress', 'Source check in progress', 'running'];
+    else if (!state) [sourceStatus, sourceDetail, sourceStyle] = ['Pending', 'Not checked yet', 'pending'];
+    else if (state.error) [sourceStatus, sourceDetail, sourceStyle] = ['Error', `${state.error} Remote state unknown.`, 'error'];
+    else if (!built && cfg.build_configured) [sourceStatus, sourceDetail, sourceStyle] = ['Build needed', `${remote ? 'Remote commit' : 'Source fingerprint'}: ${short(state.fingerprint)} · no candidate available.`, 'warning'];
+    else if (stale) [sourceStatus, sourceDetail, sourceStyle] = ['Changes available', `${remote ? 'Remote commit' : 'Source fingerprint'}: ${short(current)} · last candidate: ${short(built)}. A new build is needed.`, 'warning'];
+    else if (built) [sourceStatus, sourceDetail, sourceStyle] = ['OK', `${remote ? 'Remote commit' : 'Source'} and last candidate: ${short(current)}`, 'ok'];
+    else if (state.previous && state.fingerprint !== state.previous) [sourceStatus, sourceDetail, sourceStyle] = ['Attention', `Changes detected: ${short(state.fingerprint)} · initial baseline: ${short(state.previous)}`, 'warning'];
+    else [sourceStatus, sourceDetail, sourceStyle] = ['OK', `No changes · baseline: ${short(state.fingerprint)}`, 'ok'];
+    const image = build?.image && scan?.image === build.image ? build.image : cfg.image;
+    let imageStatus, imageDetail, imageStyle;
+    if (!image) [imageStatus, imageDetail, imageStyle] = ['Not configured', 'Add image to the YAML file.', 'pending'];
+    else if (active(name, 'image')) [imageStatus, imageDetail, imageStyle] = ['In progress', 'Trivy scan in progress.', 'running'];
+    else if (!scan || scan.image !== image) [imageStatus, imageDetail, imageStyle] = ['Pending', 'Image not checked yet.', 'pending'];
+    else if (scan.error) [imageStatus, imageDetail, imageStyle] = ['Error', scan.error, 'error'];
+    else if (!scan.counts) [imageStatus, imageDetail, imageStyle] = ['Attention', 'Scan results are unavailable.', 'warning'];
+    else {
+      const c = scan.counts, total = Object.values(c).reduce((a, b) => a + b, 0);
+      imageStatus = 'Scan complete'; imageStyle = 'ok';
+      imageDetail = `${total} findings · Critical ${c.CRITICAL || 0} · High ${c.HIGH || 0} · Medium ${c.MEDIUM || 0} · Low ${c.LOW || 0} · Unknown ${c.UNKNOWN || 0}`;
+      if (life?.image === image && life.end_of_support) { imageStatus = 'Out of support'; imageStyle = 'warning'; imageDetail += ' · Operating system out of support: the scan may be incomplete.'; }
+      else if (!life || life.image !== image || life.end_of_support == null) { imageStatus = 'Attention'; imageStyle = 'warning'; imageDetail += ' · Operating system support undetermined.'; }
+    }
+    if (stale && scan?.image === image) imageDetail += ` · Previous candidate result (commit ${short(built)}).`;
+    else if (remote && built && !current && scan?.image === image) imageDetail += ` · Result for commit ${short(built)}; remote state unknown.`;
+    const findings = scan?.image === image && !scan.error ? scan.findings : null;
+    const findingsHtml = findings?.length ? `<details><summary>Vulnerability details (first ${Math.min(100, findings.length)})</summary><ul>${findings.slice(0, 100).map(f => `<li><b>${esc(f.id)}</b> · ${esc(f.severity)} · ${esc(f.package)} ${esc(f.installed)} · fix: ${esc(f.fixed || 'not specified')}</li>`).join('')}</ul></details>` : '';
+    let buildStatus, buildStyle;
+    if (active(name, 'build')) [buildStatus, buildStyle] = ['In progress', 'running'];
+    else if (latest?.state === 'error') [buildStatus, buildStyle] = ['Error', 'error'];
+    else if (latest?.state === 'running') [buildStatus, buildStyle] = ['Interrupted', 'error'];
+    else if (!build) [buildStatus, buildStyle] = ['Pending', 'pending'];
+    else if (stale) [buildStatus, buildStyle] = ['Update needed', 'warning'];
+    else if (cfg.candidate_configuration_changed) [buildStatus, buildStyle] = ['Configuration changed', 'warning'];
+    else if (!current) [buildStatus, buildStyle] = [remote ? 'Remote state unknown' : 'Source state unknown', 'pending'];
+    else if (build.state === 'ready') [buildStatus, buildStyle] = ['OK', 'ok'];
+    else [buildStatus, buildStyle] = [build.state === 'running' ? 'Interrupted' : 'Error', 'error'];
+    let buildDetail = (latest && latest.state !== 'ready' ? latest.details : build?.details) || 'No build performed.';
+    if (built) buildDetail += ` Last successful candidate: ${remote ? 'commit' : 'source fingerprint'} ${short(built)}.`;
+    if (useSaved) buildDetail += ' Results from the last successful candidate are retained.';
+    if (stale) buildDetail += ' The previous candidate does not include the detected source.';
+    const trial = useSaved ? saved.trial : p.comparison, repair = useSaved ? saved.repair : p.repair;
+    let comparison = '';
+    if (trial?.candidate_findings != null) {
+      if (trial.baseline_findings == null) comparison = '<p>Comparison unavailable: no successful reference scan.</p>';
+      else {
+        const keys = list => new Set(list.map(f => JSON.stringify([f.id || '', f.package || ''])));
+        const before = keys(trial.baseline_findings), after = keys(trial.candidate_findings);
+        const fixed = [...before].filter(k => !after.has(k)).length, added = [...after].filter(k => !before.has(k)).length;
+        comparison = `<p>Comparison with <code>${esc(trial.baseline_image)}</code>: fixed ${fixed}, new ${added}, remaining ${before.size - fixed} (CVE/package pairs).</p>`;
+      }
+      if (trial.reason) comparison += `<p>${esc(trial.reason)}</p>`;
+      if (repair && repair.reference_image === trial.candidate_image) {
+        comparison += `<p>Distribution: ${esc(repair.distribution || 'not detected')} · proposal verification: ${esc(repair.state)}</p>`;
+        if (repair.packages) comparison += `<p>Packages: ${esc(repair.packages.join(', '))}</p>`;
+        if (repair.image) comparison += `<p>Verification candidate: <code>${esc(repair.image)}</code></p>`;
+      }
+      if (trial.proposal) comparison += `<details><summary>Show proposed change — not applied</summary><pre>${esc(trial.proposal)}</pre></details><p>Applying the change is not yet available.</p>`;
+    }
+    const ren = p.renovate;
+    let renState = active(name, 'renovate') ? 'In progress' : ren?.state === 'running' ? 'Interrupted' : ({complete:'Complete',partial:'Partial',error:'Error'}[ren?.state] || 'Pending');
+    let renDetail = ren?.details || 'Analyze the Dockerfile with Renovate without modifying it.';
+    if (renDetail === 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.') renDetail += ' Run the check again to see causes and available previews.';
+    if (ren?.revision && current && ren.revision !== current) renDetail += ' Result refers to an earlier source.';
+    let updates = '';
+    if (ren?.updates) updates = ren.updates.length ? `<ul>${ren.updates.map(u => `<li>${esc(u.dependency)}: ${esc(u.current)} → ${esc(u.new || u.digest)} (${esc(u.kind)})${u.diff ? `<details><summary>Show proposed change — not applied</summary><pre>${esc(u.diff)}</pre></details>` : '<p>No preview is available for this proposal: inspect the Dockerfile manually.</p>'}</li>`).join('')}</ul>` : `<p>No updates suggested for evaluated dependencies${ren.state === 'partial' ? '; some checks are incomplete' : ''}.</p>`;
+    const renovate = cfg.build_configured ? `<section><div><b>2 · Check dependencies with Renovate</b><strong>${esc(renState)}</strong></div><p style="white-space:pre-line">${esc(renDetail)}</p>${updates}${form('/renovate', name, 'Check with Renovate', 'Analyzes without modifying files.')}</section>` : '';
+    let publishing = '';
+    if (cfg.publication_destination) {
+      const target = cfg.publication_destination, pub = p.publication, cid = p.candidate;
+      const published = pub?.state === 'complete' && pub.image === target && cid && build && cid.image === build.image && pub.image_id === cid.image_id;
+      const last = pub ? `<p>Last attempt (${esc(pub.state)}) per <code>${esc(pub.image)}</code>: ${esc(pub.details)}</p>` : '<p>No publication attempt recorded.</p>';
+      const action = published ? '<p><strong class="ok">Already published</strong> This candidate was published to this tag; current registry state is unverified.</p>' : form('/publish-preview', name, 'Review before push', 'Does not publish: opens a preview only.');
+      publishing = `<section><div><b>5 · Push to registry</b></div><p>Destination: <code>${esc(target)}</code></p><p>GHCR visibility is unverified; it may be public or private.</p>${last}${action}</section>`;
+    }
+    const scannable = (p.candidate && latest?.state === 'ready' && p.candidate.image === latest.image) || cfg.image;
+    return `<article><div><h3>${esc(name)}</h3><span>${esc(cfg.source_type)}</span></div><section><div><b>1 · Check source</b><strong class="${sourceStyle}">${esc(sourceStatus)}</strong></div><p>${esc(sourceDetail)}</p><p>${remote ? 'Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy.' : 'Checks local files without modifying them.'}</p>${form('/source-check', name, 'Check source')}</section>${renovate}<section><div><b>3 · Build candidate</b><strong class="${buildStyle}">${esc(buildStatus)}</strong></div><p>${esc(buildDetail)}</p><p>The build downloads or copies the source, builds the image and runs Trivy; it does not publish.</p>${cfg.build_configured ? form('/build', name, 'Build the new version') : '<small>Configure build in the YAML file.</small>'}${comparison}</section><section><div><b>4 · Trivy scan</b><strong class="${imageStyle}">${esc(imageStatus)}</strong></div>${image ? `<p><code>${esc(image)}</code></p>` : ''}<p>${esc(imageDetail)}</p>${findingsHtml}${scannable ? form('/trivy-check', name, 'Scan with Trivy', 'Checks the image; does not publish.') : '<p>To scan, build a candidate first or configure a public image.</p>'}</section>${publishing}</article>`;
+  };
+  return model.projects.length ? model.projects.map(card).join('') : '<div class="empty">No projects configured. Add one to the YAML file below.</div>';
+}

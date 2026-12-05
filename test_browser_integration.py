@@ -25,7 +25,8 @@ class BrowserIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='imageria-browser-') as tmp:
             root = Path(tmp)
             (root / 'projects').mkdir()
-            (root / 'config.yaml').write_text('projects: []\n')
+            (root / 'projects' / 'site').mkdir()
+            (root / 'config.yaml').write_text('projects:\n  - name: site\n    source: {type: directory, path: site}\n    build: {}\n    image: nginx:stable\n')
             (root / 'password').write_text('test-password\n')
             with mock.patch.multiple(app, DATA=root, CONFIG=root / 'config.yaml',
                                      PROJECTS=root / 'projects', DB=root / 'state.sqlite3',
@@ -65,6 +66,37 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    rendered = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([projects, status]) => {
+                          const grid = document.getElementById('project-grid');
+                          grid.innerHTML = renderProjects(projects, status, document.querySelector('form[action="/check"] input[name="csrf"]').value);
+                          done({text: grid.textContent, source: !!grid.querySelector('form[action="/source-check"]'),
+                                build: !!grid.querySelector('form[action="/build"]'), scan: !!grid.querySelector('form[action="/trivy-check"]')});
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertIn('site', rendered['text'])
+                    self.assertIn('Pending', rendered['text'])
+                    self.assertTrue(rendered['source'] and rendered['build'] and rendered['scan'])
+                    retained = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([projects, status]) => {
+                          const p = projects.projects[0];
+                          p.source_check = {fingerprint: 'new-revision', previous: null, error: null};
+                          p.build = {state: 'error', details: '<img src=x onerror=alert(1)>', image: 'failed'};
+                          p.last_success = {details: {build: {state: 'ready', image: 'saved', source_revision: 'old-revision', details: 'built'},
+                            scan: {image: 'saved', counts: {CRITICAL: 0, HIGH: 1}, findings: [], error: null},
+                            lifecycle: {image: 'saved', end_of_support: false}, trial: null, repair: null}};
+                          const grid = document.getElementById('project-grid');
+                          grid.innerHTML = renderProjects(projects, status, 'token');
+                          done({text: grid.textContent, images: grid.querySelectorAll('img').length});
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertIn('Results from the last successful candidate are retained', retained['text'])
+                    self.assertIn('Previous candidate result', retained['text'])
+                    self.assertEqual(retained['images'], 0)
                     request('POST', prefix + '/execute/sync', {'script': "window.alert=(x)=>window.__alert=x; const f=document.querySelector('form[action=\\\"/config\\\"]'); f.elements.config.value='projects: []\\n# browser test\\n'; f.requestSubmit();", 'args': []})
                     deadline = time.monotonic() + 10
                     while 'browser test' not in (root / 'config.yaml').read_text():
