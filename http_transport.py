@@ -59,7 +59,7 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
             return
         if urlparse(self.path).path in ("/dashboard-actions.js", "/dashboard-projects.js", "/dashboard-node.js", "/dashboard-boot.js"):
             filename = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js", "/dashboard-node.js": "dashboard_node.js", "/dashboard-boot.js": "dashboard_boot.js"}[urlparse(self.path).path]
-            body = Path(__file__).with_name(filename).read_bytes()
+            body = (Path(__file__).with_name("web") / filename).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -74,7 +74,7 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
             self.translations()
             return
         if urlparse(self.path).path == "/api/v1/openapi.json":
-            body = Path(__file__).with_name("openapi.json").read_bytes()
+            body = (Path(__file__).with_name("schema") / "openapi.json").read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -176,7 +176,7 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
         if path != "/":
             self.send_error(404)
             return
-        body = Path(__file__).with_name("dashboard.html").read_bytes()
+        body = (Path(__file__).with_name("web") / "dashboard.html").read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

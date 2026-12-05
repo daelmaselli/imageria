@@ -17,7 +17,7 @@ class ApiContractTest(unittest.TestCase):
             import jsonschema
         except ImportError:
             self.skipTest('jsonschema is unavailable')
-        document = json.loads(Path(__file__).with_name('openapi.json').read_text())
+        document = json.loads((Path(__file__).resolve().parent.parent / 'schema' / 'openapi.json').read_text())
         # OpenAPI 3.0's nullable extension predates JSON Schema's null type.
         def to_json_schema(value):
             if isinstance(value, dict):

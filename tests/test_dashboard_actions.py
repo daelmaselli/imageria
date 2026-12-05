@@ -38,7 +38,7 @@ class DashboardActionsTest(unittest.TestCase):
         window.dashboardMessages={'Before publication':'Anteprima'};
         showPublicationPreview({ticket:'token',project:'<site>',destination:'ghcr.io/a/b:tag',candidate:{image:'candidate',image_id:'sha256:abc',revision:'rev',counts:{CRITICAL:1},eosl:false}});
         JSON.stringify({requests,preview:document.preview});'''
-        source = (stubs + Path(__file__).with_name('dashboard_actions.js').read_text() + exercises).encode()
+        source = (stubs + (Path(__file__).resolve().parent.parent / 'web' / 'dashboard_actions.js').read_text() + exercises).encode()
         ctx = js.JSGlobalContextCreate(None)
         script = js.JSStringCreateWithUTF8CString(source)
         value_string = None
