@@ -2,7 +2,7 @@
 
 > Refactoring in progress: see [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) for the agreed core, API and dashboard separation, current status and completion criteria.
 
-> I cataloghi delle traduzioni sono ancora incompleti: le poche etichette predisposte usano l’inglese se il catalogo selezionato con `IMAGERIA_LANGUAGE` non è disponibile.
+> Il modello gettext `locale/imageria.pot` si rigenera con `python3 tools/extract_translations.py` e copre solo i messaggi finora registrati. I cataloghi delle traduzioni sono ancora incompleti: le poche etichette predisposte usano l’inglese se il catalogo selezionato con `IMAGERIA_LANGUAGE` non è disponibile.
 
 > Planned product capabilities after the separation, including a CLI, a possible client without JavaScript, notifications and a unified multi-node dashboard, are recorded in [ROADMAP.md](ROADMAP.md).
 
