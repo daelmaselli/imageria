@@ -27,11 +27,31 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "checking"
+                    "checking",
+                    "active"
                   ],
                   "properties": {
                     "checking": {
                       "type": "boolean"
+                    },
+                    "active": {
+                      "type": "array",
+                      "description": "Currently active individual tasks; __node__ identifies the local inventory. The global lock may be held before or after a task appears here.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "target",
+                          "operation"
+                        ],
+                        "properties": {
+                          "target": {
+                            "type": "string"
+                          },
+                          "operation": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }

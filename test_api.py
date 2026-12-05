@@ -24,6 +24,17 @@ class InventoryApiTest(unittest.TestCase):
             handler.log_message('%s %s', 'GET /api/v1/stacks HTTP/1.1', '200')
             logged.assert_called_once()
 
+    def test_status_exposes_active_targets_to_independent_clients(self):
+        handler = object.__new__(app.Handler)
+        handler.path, handler.wfile = "/api/v1/status", io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(app, "ACTIVE", {("site", "build"), ("__node__", "inventory")}):
+            handler.do_GET()
+        self.assertEqual(json.loads(handler.wfile.getvalue())["active"], [
+            {"target": "__node__", "operation": "inventory"},
+            {"target": "site", "operation": "build"}])
+
     def test_api_basic_auth_accepts_configured_credentials_and_rejects_malformed_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             password_file = Path(tmp) / "password"
@@ -204,7 +215,7 @@ class InventoryApiTest(unittest.TestCase):
         with app.CHECK_LOCK:
             handler.do_GET()
         handler.send_response.assert_called_once_with(200)
-        self.assertEqual(json.loads(handler.wfile.getvalue()), {"checking": True})
+        self.assertEqual(json.loads(handler.wfile.getvalue()), {"checking": True, "active": []})
 
     def test_global_project_check_api_starts_shared_worker(self):
         handler = object.__new__(app.Handler)

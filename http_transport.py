@@ -178,7 +178,10 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return
         if urlparse(self.path).path in ("/status", "/api/v1/status"):
-            body = json.dumps({"checking": self.context.CHECK_LOCK.locked()}).encode()
+            with self.context.ACTIVE_LOCK:
+                active = [{"target": name, "operation": kind}
+                          for name, kind in sorted(self.context.ACTIVE)]
+            body = json.dumps({"checking": self.context.CHECK_LOCK.locked(), "active": active}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
