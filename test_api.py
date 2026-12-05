@@ -51,6 +51,25 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_error.assert_called_once_with(403)
         start.assert_not_called()
 
+    def test_fallback_forms_require_session_token_before_writes(self):
+        for path in ("/check", "/build", "/config"):
+            for body in (b"name=site", b"csrf=%C3%A0"):
+                with self.subTest(path=path, body=body):
+                    handler = object.__new__(app.Handler)
+                    handler.path = path
+                    handler.headers = {"Content-Length": str(len(body))}
+                    handler.rfile = io.BytesIO(body)
+                    handler.authenticate = mock.Mock(return_value=True)
+                    handler.page = mock.Mock()
+                    with mock.patch.object(core_operations, "start_all_project_checks") as start, \
+                         mock.patch.object(app, "start_project_operation") as project, \
+                         mock.patch.object(core_configuration, "save_locked") as save:
+                        handler.do_POST()
+                    handler.page.assert_called_once_with(mock.ANY, 400)
+                    start.assert_not_called()
+                    project.assert_not_called()
+                    save.assert_not_called()
+
     def test_dashboard_actions_script_requires_authentication_and_is_served(self):
         handler = object.__new__(app.Handler)
         handler.path = "/dashboard-actions.js"

@@ -279,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 16384:
                     raise ValueError("Invalid request.")
                 fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
-                if not hmac.compare_digest(fields.get("csrf", [""])[0], self.context.csrf_token()):
+                if not hmac.compare_digest(fields.get("csrf", [""])[0].encode("utf-8"), self.context.csrf_token().encode("utf-8")):
                     raise ValueError("Session expired: reload the page.")
                 if self.path == "/node-check":
                     try:
@@ -311,6 +311,18 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError, UnicodeError, OSError, subprocess.SubprocessError, yaml.YAMLError) as exc:
                 self.page(f"Operation not started: {exc}", 400)
                 return
+        if self.path in ("/check", "/build", "/config"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                limit = 262144 if self.path == "/config" else 2048
+                if not 0 < length <= limit:
+                    raise ValueError("Invalid request.")
+                fields = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
+                if not hmac.compare_digest(fields.get("csrf", [""])[0].encode("utf-8"), self.context.csrf_token().encode("utf-8")):
+                    raise ValueError("Session expired: reload the page.")
+            except (ValueError, UnicodeError):
+                self.page("Invalid request or expired session: reload the page.", 400)
+                return
         if self.path == "/check":
             try:
                 core_operations.start_all_project_checks(self.context.db, self.context.CHECK_LOCK, self.context.check_all)
@@ -321,10 +333,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/build":
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 2048:
-                    raise ValueError("Invalid request.")
-                fields = parse_qs(self.rfile.read(length).decode("utf-8"))
                 name = fields["name"][0]
                 try:
                     self.context.start_project_operation(name, "build")
@@ -341,11 +349,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > 262144:
-                raise ValueError("Invalid configuration size.")
-            data = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
-            raw, revision = data["config"][0], data["revision"][0]
+            raw, revision = fields["config"][0], fields["revision"][0]
             try:
                 core_configuration.save_locked(raw, revision, self.context.validate, self.context.LOCK, self.context.read_config, self.context.CONFIG)
             except core_configuration.ConfigurationConflict:
