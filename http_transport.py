@@ -122,6 +122,12 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if urlparse(self.path).path == "/api/v1/operations":
+            try:
+                self.json_response({"operations": core_operations.list_operations(self.context.db)})
+            except sqlite3.Error:
+                self.json_response({"error": {"code": "storage_unavailable"}}, 503)
+            return
         if urlparse(self.path).path.startswith("/api/v1/operations/"):
             operation_id = urlparse(self.path).path.removeprefix("/api/v1/operations/")
             try:

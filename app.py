@@ -166,10 +166,10 @@ def build_candidate(project, release_lock=True):
     )
 
 
-def check_all(force=False, already_locked=False, release_lock=True):
+def check_all(force=False, already_locked=False, release_lock=True, on_start=None):
     return core_workers.check_all(force, already_locked, release_lock, check_lock=CHECK_LOCK,
         config_lock=LOCK, validate=validate, read_config=read_config, db=db, active=set_active,
-        run_check=run_check, run_image_check=run_image_check, log=log)
+        run_check=run_check, run_image_check=run_image_check, log=log, on_start=on_start)
 
 
 def run_single_check(project, kind, release_lock=True):
@@ -216,7 +216,7 @@ confirmed_from_updates = dashboard_node.confirmed_from_updates
 def scheduler():
     while True:
         try:
-            check_all()
+            core_operations.run_scheduled_checks(db, check_all)
         except Exception as exc:
             log.exception("Scheduler error: %s", exc)
         time.sleep(30)

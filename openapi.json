@@ -771,6 +771,84 @@
           }
         }
       }
+    },
+    "/operations": {
+      "get": {
+        "summary": "List the 100 most recent operation executions",
+        "description": "Includes scheduled checks that actually started. Finished means the worker ended; inspect the corresponding results.",
+        "responses": {
+          "200": {
+            "description": "Most recent first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "operations"
+                  ],
+                  "properties": {
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "kind",
+                          "target",
+                          "state",
+                          "started_at",
+                          "finished_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "finished",
+                              "failed",
+                              "interrupted"
+                            ]
+                          },
+                          "started_at": {
+                            "type": "number"
+                          },
+                          "finished_at": {
+                            "type": "number",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

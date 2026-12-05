@@ -4,7 +4,7 @@ import time
 import node_inventory
 
 
-def check_all(force, already_locked, release_lock, *, check_lock, config_lock, validate, read_config, db, active, run_check, run_image_check, log):
+def check_all(force, already_locked, release_lock, *, check_lock, config_lock, validate, read_config, db, active, run_check, run_image_check, log, on_start=None):
     if not already_locked and not check_lock.acquire(blocking=False):
         if force:
             log.info("Manual check ignored: another operation is in progress")
@@ -16,10 +16,18 @@ def check_all(force, already_locked, release_lock, *, check_lock, config_lock, v
             projects = validate(read_config())["projects"]
         checked = 0
         successful = True
+        started = False
+        def start_if_needed():
+            nonlocal started
+            if not started:
+                if on_start:
+                    on_start()
+                started = True
         for project in projects:
             with db() as con:
                 row = con.execute("SELECT checked FROM checks WHERE name=?", (project["name"],)).fetchone()
             if force or not row or time.time() - row[0] >= project.get("interval_minutes", 60) * 60:
+                start_if_needed()
                 active(project["name"], "source", True)
                 try:
                     successful = (run_check(project) is not False) and successful
@@ -30,6 +38,7 @@ def check_all(force, already_locked, release_lock, *, check_lock, config_lock, v
                 with db() as con:
                     scan = con.execute("SELECT checked, image FROM image_checks WHERE name=?", (project["name"],)).fetchone()
                 if force or not scan or scan[1] != project["image"] or time.time() - scan[0] >= project.get("interval_minutes", 60) * 60:
+                    start_if_needed()
                     active(project["name"], "image", True)
                     try:
                         successful = (run_image_check(project) is not False) and successful

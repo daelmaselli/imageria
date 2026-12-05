@@ -57,6 +57,33 @@ def get_operation(db, operation_id):
     return dict(zip(("id", "kind", "target", "state", "started_at", "finished_at"), row)) if row else None
 
 
+def list_operations(db, limit=100):
+    """Return the most recent executions, including scheduled checks."""
+    with db() as con:
+        rows = con.execute("SELECT id, kind, target, state, started, finished FROM operations ORDER BY started DESC, id DESC LIMIT ?", (limit,)).fetchall()
+    fields = ("id", "kind", "target", "state", "started_at", "finished_at")
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def run_scheduled_checks(db, worker):
+    """Track only scheduler cycles that actually start a check."""
+    operation_id = None
+    def started():
+        nonlocal operation_id
+        candidate = uuid.uuid4().hex
+        with db() as con:
+            con.execute("INSERT INTO operations VALUES (?, 'scheduled_project_checks', NULL, 'running', ?, NULL)", (candidate, time.time()))
+        operation_id = candidate
+    state = "failed"
+    try:
+        if worker(on_start=started) is not False:
+            state = "finished"
+    finally:
+        if operation_id:
+            with db() as con:
+                con.execute("UPDATE operations SET state=?, finished=? WHERE id=?", (state, time.time(), operation_id))
+
+
 def interrupt_running(db):
     """Mark operations left by a previous process as interrupted on startup."""
     with db() as con:
