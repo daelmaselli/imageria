@@ -7,6 +7,10 @@ Finish the core, API and dashboard separation in [ARCHITECTURE-PLAN.md](ARCHITEC
 
 Provide a CLI that uses the documented API as an independent client. It should cover existing inspection and operation workflows, report failures and progress clearly, support automation with machine-readable output, and preserve explicit confirmation for publication and other sensitive actions. Define credential handling and compatibility with the API when designing it.
 
+## Client without JavaScript
+
+Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. The current server-rendered fallback is an existing compatibility path, not a complete independent client.
+
 ## Notifications
 
 Provide configurable notifications for relevant events and operation outcomes, with independent delivery providers and per-project or per-operation policies. Report delivery failures without confusing them with the underlying check or build result, and keep credentials out of configuration and logs. Select channels and delivery guarantees during design.

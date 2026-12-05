@@ -4,7 +4,7 @@
 
 > I cataloghi delle traduzioni sono ancora incompleti: le poche etichette predisposte usano l’inglese se il catalogo selezionato con `IMAGERIA_LANGUAGE` non è disponibile.
 
-> Planned product capabilities after the separation, including a CLI, notifications and a unified multi-node dashboard, are recorded in [ROADMAP.md](ROADMAP.md).
+> Planned product capabilities after the separation, including a CLI, a possible client without JavaScript, notifications and a unified multi-node dashboard, are recorded in [ROADMAP.md](ROADMAP.md).
 
 Imageria è un coordinatore self-hosted per la manutenzione delle immagini container: collega sorgenti, controlli, build e registry indipendenti. Git, Trivy e Docker/BuildKit restano gli strumenti che eseguono il lavoro; Imageria conserva lo stato, spiega perché agire e presenta i passaggi in una dashboard. Non è limitato a immagini in esecuzione o a un singolo servizio Git/registry.
 

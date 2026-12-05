@@ -2,7 +2,7 @@
 
 ## Objective
 
-Separate the application into an English-language core, a versioned HTTP API for independent clients (including a future CLI), and a primarily English dashboard using that API. Prepare the dashboard for translations. Preserve existing behavior and safety checks, including explicit publication preview and confirmation. A single container and process are acceptable initially; independent boundaries are required. Compose files use `docker-compose.yml` naming.
+Separate the application into an English-language core, a versioned HTTP API for independent clients (including a future CLI), and a primarily English dashboard using that API. Prepare the dashboard for translations. Preserve existing behavior and safety checks, including explicit publication preview and confirmation. A single container and process are acceptable initially; independent boundaries are required. The dashboard may require JavaScript; a separate client without JavaScript is a possible future initiative, not a completion requirement. Compose files use `docker-compose.yml` naming.
 
 ## Current state
 
@@ -20,8 +20,8 @@ Future CLI, notifications and unified multi-node management are recorded in [ROA
 
 1. Stabilize the API contract, complete the schemas for detailed node evidence and saved snapshots, make error handling and operation results consistent, and document authentication and compatibility. Preserve accurate failure and interruption reporting, including scheduled work.
 2. Finish removing HTTP and presentation concerns from application wiring and transport. Keep configuration and existing stored data compatible. Preserve one-use publication expiry, identity, source freshness and visibility checks.
-3. Complete the dashboard boundary: verify that API-driven project and local-node rendering preserves all details, actions, loading and error states, refresh behavior, CVE summaries and status indicators. Verify the separate no-JavaScript fallback and complete browser workflow parity.
-4. Move remaining dashboard messages into the translation mechanism and ensure English is the default. Historical persisted diagnostics must remain readable.
+3. Complete the dashboard boundary: verify that API-driven project and local-node rendering preserves all details, actions, loading and error states, refresh behavior, CVE summaries and status indicators. Complete browser workflow parity for the JavaScript dashboard. The existing no-JavaScript fallback is not a completion requirement; do not describe it as a completed independent client.
+4. Move remaining messages of the JavaScript dashboard into the translation mechanism and ensure English is the default. Historical persisted diagnostics must remain readable.
 5. Update packaging and documentation. Verify upgrades from existing data and configuration, authentication and authorization, concurrency, failures and lost connections, stale candidates, publication confirmation and all dashboard workflows. Run the existing suite and meaningful API and browser integration tests; do not treat a mocked browser or JavaScript engine as a full browser test.
 
 Completion requires feature parity and all boundaries above. Intermediate extraction, in-process models or preliminary endpoints alone are not completion.
