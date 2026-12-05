@@ -5,7 +5,11 @@ function dashboardText(message) {
 }
 
 function dashboardFormat(message, values) {
-  return dashboardText(message).replace(/\{([a-z_]+)\}/g,
+  const placeholders = text => Array.from(text.matchAll(/\{([a-z_]+)\}/g), match => match[1]).sort().join(',');
+  const translated = dashboardText(message);
+  // A faulty catalog must not hide a candidate, destination or diagnostic.
+  const safe = placeholders(translated) === placeholders(message) ? translated : message;
+  return safe.replace(/\{([a-z_]+)\}/g,
     (placeholder, key) => Object.hasOwn(values, key) ? String(values[key] ?? '') : placeholder);
 }
 
