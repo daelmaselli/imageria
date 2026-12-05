@@ -350,6 +350,20 @@ class InventoryApiTest(unittest.TestCase):
             snapshot["scan"][2] = "broken"
             self.assertIsNone(api.snapshot_details(snapshot)["scan"]["counts"])
 
+    def test_dashboard_receives_sanitized_project_model(self):
+        import dashboard_controller
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "projects").mkdir()
+            config = root / "config.yaml"
+            config.write_text("projects:\n  - name: site\n    source:\n      type: directory\n      path: private-path\n    build: {}\n")
+            with mock.patch.multiple(app, DB=root / "state.db", CONFIG=config, PROJECTS=root / "projects"), \
+                 mock.patch.object(dashboard_controller.dashboard, "render", return_value="page") as render:
+                self.assertEqual(app.render(), "page")
+            project = render.call_args.args[0][1][0]
+            self.assertEqual(project["source"], {"type": "directory"})
+            self.assertNotIn("private-path", json.dumps(project))
+
     def test_project_configuration_summary_excludes_private_source_and_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             project = {"name": "site", "source": {"type": "directory", "path": "private"},

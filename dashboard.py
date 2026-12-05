@@ -45,8 +45,7 @@ def project_results_view(response):
 def render(view, message="", watch_check=False):
     (raw, projects, config_error, states, scans, builds, trials, repairs,
      snapshots, publications, candidate_specs, candidate_ids, lifecycles,
-     renovations, active, csrf_token, render_node, compare_findings,
-     build_spec_hash) = view
+     renovations, active, csrf_token, render_node, compare_findings) = view
     cards = []
     for project in projects:
         state = states.get(project["name"])
@@ -119,7 +118,7 @@ def render(view, message="", watch_check=False):
             build_status, build_style = "Pending", "pending"
         elif stale:
             build_status, build_style = "Update needed", "warning"
-        elif candidate_specs.get(name) and candidate_specs[name][1] != build_spec_hash(project):
+        elif project["candidate_configuration_changed"]:
             build_status, build_style = "Configuration changed", "warning"
         elif not remote_commit:
             build_status, build_style = ("Remote state unknown" if is_remote else "Source state unknown"), "pending"
