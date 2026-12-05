@@ -2,7 +2,7 @@
 function renderNode(model, status, csrf) {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sum = counts => Object.values(counts || {}).reduce((a, n) => a + n, 0);
-  const list = values => values.length ? `<ul>${values.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : '';
+  const list = (values, translate = false) => values.length ? `<ul>${values.map(v => `<li>${esc(translate ? dashboardText(v) : v)}</li>`).join('')}</ul>` : '';
   const running = status.active.some(item => item.target === '__node__' && item.operation === 'inventory');
   const inventory = model.inventory;
   const invStatus = running ? 'In progress' : inventory.state === 'running' ? 'Interrupted' : ({complete:'Complete',error:'Error'}[inventory.state] || 'Pending');
@@ -52,7 +52,7 @@ function renderNode(model, status, csrf) {
     else if (complete) { heading = 'No update detected'; actions.push(local ? 'Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details.' : 'The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details.'); }
     else if (missing.length) { heading = 'Check incomplete'; actions.push('There is not enough information to recommend a reliable action.'); }
     else { heading = 'No action identified'; actions.push('Completed checks did not identify updates or vulnerabilities.'); }
-    return `<div class="next-steps"><strong>${esc(dashboardText(heading))}</strong>${list(actions)}${missing.length && complete ? '<p>Other checks are incomplete: this result covers only the checks performed.</p>' : ''}${missing.length ? `<details><summary>How to complete the checks</summary>${list(missing)}</details>` : ''}</div>`;
+    return `<div class="next-steps"><strong>${esc(dashboardText(heading))}</strong>${list(actions, true)}${missing.length && complete ? '<p>Other checks are incomplete: this result covers only the checks performed.</p>' : ''}${missing.length ? `<details><summary>How to complete the checks</summary>${list(missing, true)}</details>` : ''}</div>`;
   }
   function service(s) {
     const d = s.details || {}, a = s.assessment;

@@ -129,6 +129,17 @@ class BrowserIntegrationTest(unittest.TestCase):
                         }).catch(error => done({error: String(error)}));
                     """, 'args': []})
                     self.assertEqual(parity['legacy'], parity['modern'])
+                    localized_node = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([inventory, status]) => {
+                          const original = window.dashboardMessages;
+                          window.dashboardMessages = {'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.': 'Azione tradotta'};
+                          const node = document.createElement('div'); node.innerHTML = renderNode(inventory, status, 'token');
+                          window.dashboardMessages = original; done(node.textContent);
+                        }).catch(error => done('ERROR: ' + error));
+                    """, 'args': []})
+                    self.assertIn('Azione tradotta', localized_node)
                     project_parity = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/legacy', '/api/v1/projects', '/api/v1/status'].map(url => fetch(url)))

@@ -22,7 +22,10 @@ def validate(entries):
     html = (ROOT / 'web' / 'dashboard.html').read_text(encoding='utf-8')
     used = set(re.findall(r'data-i18n(?:-placeholder)?="([^"]+)"', html))
     for path in (ROOT / 'web').glob('*.js'):
-        used.update(re.findall(r"dashboard(?:Text|Format)\('([^'\\]*)'", path.read_text(encoding='utf-8')))
+        source = path.read_text(encoding='utf-8')
+        used.update(re.findall(r"dashboard(?:Text|Format)\('([^'\\]*)'", source))
+        if path.name == 'dashboard_node.js':
+            used.update(re.findall(r"(?:actions|missing)\.push\('([^']+)'\)", source))
     missing = used - known
     if missing:
         raise ValueError('Unregistered dashboard messages: ' + ', '.join(sorted(missing)))
