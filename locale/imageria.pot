@@ -30,6 +30,9 @@ msgstr ""
 msgid "Attention"
 msgstr ""
 
+msgid "Base updated: consider a local build"
+msgstr ""
+
 msgid "Before publication"
 msgstr ""
 
@@ -40,6 +43,15 @@ msgid "Build the new version"
 msgstr ""
 
 msgid "Cancel"
+msgstr ""
+
+msgid "Candidate check {reference}: {system}, {state}. The scan covers the digest shown in the details and does not verify service compatibility."
+msgstr ""
+
+msgid "Candidate not applied: {old} → {new}."
+msgstr ""
+
+msgid "Candidate {reference} was not verified: {detail}"
 msgstr ""
 
 msgid "Changes available"
@@ -55,6 +67,9 @@ msgid "Check in progress"
 msgstr ""
 
 msgid "Check incomplete"
+msgstr ""
+
+msgid "Check incomplete: open for details"
 msgstr ""
 
 msgid "Check source"
@@ -153,6 +168,12 @@ msgstr ""
 msgid "Local"
 msgstr ""
 
+msgid "New tag suggested: open to review"
+msgstr ""
+
+msgid "Newer base tag suggested: open to review"
+msgstr ""
+
 msgid "No action identified"
 msgstr ""
 
@@ -163,6 +184,9 @@ msgid "No image is available for this scan."
 msgstr ""
 
 msgid "No update detected"
+msgstr ""
+
+msgid "No update detected · other checks incomplete"
 msgstr ""
 
 msgid "No update suggested"
@@ -183,7 +207,13 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
+msgid "Operating system"
+msgstr ""
+
 msgid "Operating system support could not be determined."
+msgstr ""
+
+msgid "Operating system unidentified"
 msgstr ""
 
 msgid "Other base versions were not checked. Make the Dockerfile accessible and retry to look for them."
@@ -204,6 +234,9 @@ msgstr ""
 msgid "Pending"
 msgstr ""
 
+msgid "Previous result: check the stack again"
+msgstr ""
+
 msgid "Project"
 msgstr ""
 
@@ -211,6 +244,9 @@ msgid "Projects"
 msgstr ""
 
 msgid "Publish to GHCR"
+msgstr ""
+
+msgid "Pull available: open for details"
 msgstr ""
 
 msgid "Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details."
@@ -297,6 +333,9 @@ msgstr ""
 msgid "The configuration is unavailable or invalid."
 msgstr ""
 
+msgid "The operating system"
+msgstr ""
+
 msgid "The operating system is out of support; the scan may be incomplete."
 msgstr ""
 
@@ -339,6 +378,9 @@ msgstr ""
 msgid "Trivy did not determine operating system support: see the details."
 msgstr ""
 
+msgid "Trivy reports {system} as out of support in the running image. This concerns the distribution inside the image and does not check support for the application tag. A supported distribution version is needed."
+msgstr ""
+
 msgid "Trivy results"
 msgstr ""
 
@@ -363,6 +405,18 @@ msgstr ""
 msgid "Your container image workshop"
 msgstr ""
 
+msgid "out of support according to Trivy"
+msgstr ""
+
+msgid "repeat the check."
+msgstr ""
+
+msgid "support not determined by Trivy"
+msgstr ""
+
+msgid "supported according to Trivy"
+msgstr ""
+
 msgid "{diagnostic} Remote state unknown."
 msgstr ""
 
@@ -373,4 +427,10 @@ msgid "{label}: {revision} · last candidate: {candidate}. A new build is needed
 msgstr ""
 
 msgid "{label}: {revision} · no candidate available."
+msgstr ""
+
+msgid "{system} in the image is out of support"
+msgstr ""
+
+msgid "{system} out of support · tag suggested"
 msgstr ""

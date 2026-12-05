@@ -17,19 +17,19 @@ function renderNode(model, status, csrf) {
     if (local && base.state === 'changed') actions.push('A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.');
     if (local && confirmed && base.state === 'changed') actions.push('Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.');
     if (scan.state === 'complete' && scan.eosl === true) {
-      const os = [scan.family, scan.release].filter(Boolean).join(' ') || 'The operating system';
-      actions.push(`Trivy reports ${os} as out of support in the running image. This concerns the distribution inside the image and does not check support for the application tag. A supported distribution version is needed.`);
+      const os = [scan.family, scan.release].filter(Boolean).join(' ') || dashboardText('The operating system');
+      actions.push(dashboardFormat('Trivy reports {system} as out of support in the running image. This concerns the distribution inside the image and does not check support for the application tag. A supported distribution version is needed.', {system: os}));
       if (local) actions.push('For a local build, consider a supported base in the Dockerfile and verify a new build before applying it.');
     }
     if (!local && !unknown && tag.updates?.length) {
       actions.push(tag.scope === 'running' ? 'Renovate suggests an alternative tag based on the running reference. Compose was not read: identify the file and line to update.' : 'Renovate suggests a different tag in Compose: review the proposal and compatibility; if adopted, update the file, pull and recreate the service.');
-      for (const u of tag.updates) actions.push(`Candidate not applied: ${u.old || ''} → ${u.new || ''}.`);
+      for (const u of tag.updates) actions.push(dashboardFormat('Candidate not applied: {old} → {new}.', {old: u.old || '', new: u.new || ''}));
       if (candidate) {
         if (candidate.state === 'complete') {
-          const os = [candidate.family, candidate.release].filter(Boolean).join(' ') || 'Operating system unidentified';
-          const state = candidate.eosl === false ? 'supported according to Trivy' : candidate.eosl === true ? 'out of support according to Trivy' : 'support not determined by Trivy';
-          actions.push(`Candidate check ${candidate.reference || ''}: ${os}, ${state}. The scan covers the digest shown in the details and does not verify service compatibility.`);
-        } else actions.push(`Candidate ${candidate.reference || ''} was not verified: ${candidate.detail || 'repeat the check.'}`);
+          const os = [candidate.family, candidate.release].filter(Boolean).join(' ') || dashboardText('Operating system unidentified');
+          const state = candidate.eosl === false ? dashboardText('supported according to Trivy') : candidate.eosl === true ? dashboardText('out of support according to Trivy') : dashboardText('support not determined by Trivy');
+          actions.push(dashboardFormat('Candidate check {reference}: {system}, {state}. The scan covers the digest shown in the details and does not verify service compatibility.', {reference: candidate.reference || '', system: os, state}));
+        } else actions.push(dashboardFormat('Candidate {reference} was not verified: {detail}', {reference: candidate.reference || '', detail: candidate.detail || dashboardText('repeat the check.')}));
       } else actions.push('The candidate has not yet been checked with Trivy: repeat the stack check.');
     } else if (scan.state === 'complete' && scan.eosl === true && !local) actions.push('No verified proposal has been identified: check the stack to search for an alternative tag.');
     if (rs === 'unknown' && !local) missing.push('The registry cannot be compared: check the stack again and verify network and registry access if needed.');
@@ -69,16 +69,16 @@ function renderNode(model, status, csrf) {
     const rs = registry.state || 'unknown', counts = scan.counts || {}, scanState = scan.state, tagState = tag.state || 'unknown';
     const [style, overall] = styles[s.status] || styles.incomplete;
     const from = (renovation.updates || []).filter(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
-    const os = [scan.family,scan.release].filter(Boolean).join(' ') || 'Operating system';
+    const os = [scan.family,scan.release].filter(Boolean).join(' ') || dashboardText('Operating system');
     let next;
     if (a.third_party && a.pull_confirmed) next = 'Pull available: open for details';
     else if (a.local && base.state === 'changed') next = 'Base updated: consider a local build';
     else if (a.local && from.length) next = 'Newer base tag suggested: open to review';
-    else if (a.third_party && tag.updates?.length) next = scanState === 'complete' && scan.eosl ? `${os} out of support · tag suggested` : 'New tag suggested: open to review';
-    else if ((a.local || a.third_party) && scanState === 'complete' && scan.eosl) next = `${os} in the image is out of support`;
+    else if (a.third_party && tag.updates?.length) next = scanState === 'complete' && scan.eosl ? dashboardFormat('{system} out of support · tag suggested', {system: os}) : 'New tag suggested: open to review';
+    else if ((a.local || a.third_party) && scanState === 'complete' && scan.eosl) next = dashboardFormat('{system} in the image is out of support', {system: os});
     else if (style === 'running') next = 'Check in progress';
     else if (style === 'pending') next = stale ? 'Previous result: check the stack again' : 'Check incomplete: open for details';
-    else next = 'No update detected' + (a.extra_incomplete ? ' · other checks incomplete' : '');
+    else next = dashboardText(a.extra_incomplete ? 'No update detected · other checks incomplete' : 'No update detected');
     const critical = counts.CRITICAL || 0, other = ['HIGH','MEDIUM','LOW','UNKNOWN'].reduce((n,k) => n + (counts[k] || 0), 0);
     const cves = scanState === 'complete' ? `<span class="cve-label">CVE</span> <span class="cve-pill ${critical ? 'error' : 'ok'}">${critical} critical</span> <span class="cve-pill ${other ? 'warning' : 'ok'}">${other} other</span>` : `<span class="cve-pill pending">CVE: ${scanState === 'running' ? 'in progress' : 'unverified'}</span>`;
     const scanLabel = scanState === 'running' ? 'In progress' : scanState !== 'complete' ? 'Unverified' : scan.eosl ? 'System out of support' : critical || counts.HIGH ? 'Severe CVEs' : sum(counts) ? 'CVEs detected' : 'No CVEs detected';
@@ -115,7 +115,7 @@ function renderNode(model, status, csrf) {
     const support = scan.eosl === true ? 'Out of support' : scan.eosl === false ? 'Supported according to Trivy' : 'Unverified';
     const candidateHtml = candidate.state === 'complete' ? `<p>Verified candidate digest: <code>${esc(candidate.digest)}</code> · platform: ${esc(candidate.platform)}. A scan does not verify service compatibility or behavior.</p>` : '';
     const platform = `${esc(s.platform.os || '?')}/${esc(s.platform.architecture || '?')}${s.platform.variant ? '/' + esc(s.platform.variant) : ''}`;
-    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="status-dot ${style}" title="${esc(dashboardText(overall))}" aria-label="${esc(dashboardText(overall))}"></span><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small></span><span class="service-image"><code>${esc(s.image)}</code><small>${esc(origin)}</small></span><span class="service-checks"><span>${cves}</span><span>${esc(next)}</span></span></summary><div class="service-details"><p><b>Running image:</b> <code>${esc(s.image)}</code><br><b>ID:</b> <code>${esc(s.image_id)}</code><br><b>Platform:</b> ${platform}<br><b>Last check:</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, base, renovation, tag, d.candidate_check || null, d.compose_files || '')}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>Check results and technical details</summary><div class="service-detail-columns">${registryHtml}<section><h4>Running image · Trivy</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p><p><b>System:</b> ${system} · ${support}</p>${cveDetails}</section></div>${candidateHtml}${previousHtml}</details></div></details>`;
+    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="status-dot ${style}" title="${esc(dashboardText(overall))}" aria-label="${esc(dashboardText(overall))}"></span><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small></span><span class="service-image"><code>${esc(s.image)}</code><small>${esc(origin)}</small></span><span class="service-checks"><span>${cves}</span><span>${esc(dashboardText(next))}</span></span></summary><div class="service-details"><p><b>Running image:</b> <code>${esc(s.image)}</code><br><b>ID:</b> <code>${esc(s.image_id)}</code><br><b>Platform:</b> ${platform}<br><b>Last check:</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, base, renovation, tag, d.candidate_check || null, d.compose_files || '')}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>Check results and technical details</summary><div class="service-detail-columns">${registryHtml}<section><h4>Running image · Trivy</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p><p><b>System:</b> ${system} · ${support}</p>${cveDetails}</section></div>${candidateHtml}${previousHtml}</details></div></details>`;
     return {html, style};
   }
   const priority = {error:4,warning:3,running:2,pending:1,ok:0};
