@@ -42,5 +42,15 @@ def shell_messages():
                 'Update available', 'System out of support', 'Essential checks incomplete', 'Up to date',
                 'Check in progress', 'Check incomplete', 'Action available', 'No update detected',
                 'No action identified', 'Unverified', 'Current image', 'Not applicable',
-                'No update suggested', 'Update suggested', 'Partial analysis')
+                'No update suggested', 'Update suggested', 'Partial analysis',
+                'Local', 'Remote', 'Loading local inventory…', 'Loading projects…', 'Loading configuration…',
+                'Configuration could not be loaded. Reload to retry.',
+                'This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.',
+                'The YAML file is shared with the server. Source directories are under',
+                'Do not put passwords or tokens in this file.',
+                'The token is stored in a private file on the server. Use HTTPS or an SSH tunnel: HTTP can expose it.',
+                'Credential name', 'GitHub user', 'Token',
+                'GHCR publication requires confirmation. Private repositories and notifications are not yet available.',
+                'Could not refresh all results. Displayed information may be out of date; retrying automatically.',
+                'Could not refresh results. Displayed information may be out of date; retrying automatically.')
     return {message: tr(message) for message in messages}

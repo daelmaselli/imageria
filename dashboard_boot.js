@@ -12,7 +12,8 @@ async function loadConfiguration() {
     field.disabled = false;
     form.querySelector('button').disabled = false;
   } catch (_) {
-    field.placeholder = 'Configuration could not be loaded. Reload to retry.';
+    field.dataset.i18nPlaceholder = 'Configuration could not be loaded. Reload to retry.';
+    field.placeholder = dashboardText(field.dataset.i18nPlaceholder);
   }
 }
 loadConfiguration();
@@ -29,6 +30,10 @@ async function loadShellTranslations() {
     lastSnapshot = null;
     lastProjects = null;
     refreshNodeInventory();
+    for (const element of document.querySelectorAll('[data-i18n-placeholder]')) {
+      const translated = messages[element.dataset.i18nPlaceholder];
+      if (typeof translated === 'string') element.placeholder = translated;
+    }
     for (const element of document.querySelectorAll('[data-i18n]')) {
       const translated = messages[element.dataset.i18n];
       if (typeof translated === 'string') element.textContent = translated;

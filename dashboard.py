@@ -266,7 +266,7 @@ def render(view, message="", watch_check=False):
         if (!errorBox) return;
         const failed = results.some(result => result.error);
         errorBox.hidden = !failed;
-        errorBox.textContent = failed ? 'Could not refresh all results. Displayed information may be out of date; retrying automatically.' : '';
+        errorBox.textContent = failed ? dashboardText('Could not refresh all results. Displayed information may be out of date; retrying automatically.') : '';
         const projectSnapshot = JSON.stringify([projects, status, window.dashboardMessages]);
         const current = document.getElementById('project-grid');
         if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {{
@@ -304,7 +304,7 @@ def render(view, message="", watch_check=False):
         const errorBox = document.getElementById('refresh-error');
         if (errorBox) {{
           errorBox.hidden = false;
-          errorBox.textContent = 'Could not refresh results. Displayed information may be out of date; retrying automatically.';
+          errorBox.textContent = dashboardText('Could not refresh results. Displayed information may be out of date; retrying automatically.');
         }}
       }} finally {{ nodeRefreshInFlight = false; }}
     }}

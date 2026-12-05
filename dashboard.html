@@ -7,13 +7,13 @@
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub" data-i18n="Your container image workshop">Your container image workshop</p></div><span class="badge" data-i18n="PROTOTYPE">PROTOTYPE</span></header>
     
     <div id="refresh-error" class="notice" role="alert" hidden></div>
-    <nav class="tabs" aria-label="Dashboard sections"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true">Local</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false">Remote</button></nav>
-    <div class="tab-panel" id="panel-local"><div id="node-grid"><div class="empty">Loading local inventory…</div></div></div>
+    <nav class="tabs" aria-label="Dashboard sections"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true" data-i18n="Local">Local</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false" data-i18n="Remote">Remote</button></nav>
+    <div class="tab-panel" id="panel-local"><div id="node-grid"><div class="empty" data-i18n="Loading local inventory…">Loading local inventory…</div></div></div>
     <div class="tab-panel" id="panel-remote" hidden>
-    <div class="bar"><h2 data-i18n="Projects">Projects</h2><form method="post" action="/check"><input type="hidden" name="csrf" value=""><button data-i18n="Check all sources and public images">Check all sources and public images</button></form></div><p>This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.</p><div class="grid" id="project-grid"><div class="empty">Loading projects…</div></div>
-    <h2 data-i18n="Configuration">Configuration</h2><div class="box"><p>The YAML file is shared with the server. Source directories are under <code>data/projects</code>.</p><form method="post" action="/config"><input type="hidden" name="csrf" value=""><input type="hidden" name="revision" value="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"><textarea name="config" spellcheck="false" disabled placeholder="Loading configuration…"></textarea><div class="bar"><small>Do not put passwords or tokens in this file.</small><button disabled data-i18n="Save configuration">Save configuration</button></div></form></div>
-    <h2 data-i18n="GHCR credentials">GHCR credentials</h2><div class="box"><p>The token is stored in a private file on the server. Use HTTPS or an SSH tunnel: HTTP can expose it.</p><form method="post" action="/credentials"><input type="hidden" name="csrf" value=""><p><label>Credential name <input required name="credential" autocomplete="off" placeholder="personal-ghcr"></label></p><p><label>GitHub user <input required name="username" autocomplete="off"></label></p><p><label>Token <input required type="password" name="token" autocomplete="new-password"></label></p><button data-i18n="Save credential">Save credential</button></form></div>
-    <p><small>GHCR publication requires confirmation. Private repositories and notifications are not yet available.</small></p></div></main>
+    <div class="bar"><h2 data-i18n="Projects">Projects</h2><form method="post" action="/check"><input type="hidden" name="csrf" value=""><button data-i18n="Check all sources and public images">Check all sources and public images</button></form></div><p data-i18n="This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.">This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.</p><div class="grid" id="project-grid"><div class="empty" data-i18n="Loading projects…">Loading projects…</div></div>
+    <h2 data-i18n="Configuration">Configuration</h2><div class="box"><p><span data-i18n="The YAML file is shared with the server. Source directories are under">The YAML file is shared with the server. Source directories are under</span> <code>data/projects</code>.</p><form method="post" action="/config"><input type="hidden" name="csrf" value=""><input type="hidden" name="revision" value="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"><textarea name="config" spellcheck="false" disabled placeholder="Loading configuration…" data-i18n-placeholder="Loading configuration…"></textarea><div class="bar"><small data-i18n="Do not put passwords or tokens in this file.">Do not put passwords or tokens in this file.</small><button disabled data-i18n="Save configuration">Save configuration</button></div></form></div>
+    <h2 data-i18n="GHCR credentials">GHCR credentials</h2><div class="box"><p data-i18n="The token is stored in a private file on the server. Use HTTPS or an SSH tunnel: HTTP can expose it.">The token is stored in a private file on the server. Use HTTPS or an SSH tunnel: HTTP can expose it.</p><form method="post" action="/credentials"><input type="hidden" name="csrf" value=""><p><label><span data-i18n="Credential name">Credential name</span> <input required name="credential" autocomplete="off" placeholder="personal-ghcr"></label></p><p><label><span data-i18n="GitHub user">GitHub user</span> <input required name="username" autocomplete="off"></label></p><p><label><span data-i18n="Token">Token</span> <input required type="password" name="token" autocomplete="new-password"></label></p><button data-i18n="Save credential">Save credential</button></form></div>
+    <p><small data-i18n="GHCR publication requires confirmation. Private repositories and notifications are not yet available.">GHCR publication requires confirmation. Private repositories and notifications are not yet available.</small></p></div></main>
     <script>
     function showTab(name) {
       for (const tab of ['local', 'remote']) {
@@ -46,7 +46,7 @@
         if (!errorBox) return;
         const failed = results.some(result => result.error);
         errorBox.hidden = !failed;
-        errorBox.textContent = failed ? 'Could not refresh all results. Displayed information may be out of date; retrying automatically.' : '';
+        errorBox.textContent = failed ? dashboardText('Could not refresh all results. Displayed information may be out of date; retrying automatically.') : '';
         const projectSnapshot = JSON.stringify([projects, status, window.dashboardMessages]);
         const current = document.getElementById('project-grid');
         if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {
@@ -84,7 +84,7 @@
         const errorBox = document.getElementById('refresh-error');
         if (errorBox) {
           errorBox.hidden = false;
-          errorBox.textContent = 'Could not refresh results. Displayed information may be out of date; retrying automatically.';
+          errorBox.textContent = dashboardText('Could not refresh results. Displayed information may be out of date; retrying automatically.');
         }
       } finally { nodeRefreshInFlight = false; }
     }
