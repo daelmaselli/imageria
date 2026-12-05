@@ -218,6 +218,46 @@ class BrowserIntegrationTest(unittest.TestCase):
                             time.sleep(.1)
                         confirm.assert_called_once_with('ticket', True)
                     request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
+                    request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Object.defineProperty(document, 'hidden', {value: false, configurable: true});
+                      const limit = Date.now() + 5000;
+                      async function waitForForm() {
+                        await refreshNodeInventory();
+                        if (document.querySelector('form[action=\"/source-check\"]')) done(true);
+                        else if (Date.now() > limit) done(false);
+                        else setTimeout(waitForForm, 100);
+                      } waitForForm();
+                    """, 'args': []})
+                    with mock.patch.object(app, 'start_project_operation', return_value='op') as operation:
+                        request('POST', prefix + '/execute/sync', {'script': "document.querySelector('form[action=\"/source-check\"]').requestSubmit()", 'args': []})
+                        deadline = time.monotonic() + 5
+                        while not operation.called:
+                            if time.monotonic() > deadline:
+                                self.fail('source check did not reach API')
+                            time.sleep(.1)
+                        operation.assert_called_once_with('site', 'source')
+                    request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
+                    request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Object.defineProperty(document, 'hidden', {value: false, configurable: true});
+                      const limit = Date.now() + 5000;
+                      async function waitForForm() {
+                        await refreshNodeInventory();
+                        if (document.querySelector('.stack-check')) done(true);
+                        else if (Date.now() > limit) done(false);
+                        else setTimeout(waitForForm, 100);
+                      } waitForForm();
+                    """, 'args': []})
+                    with mock.patch('core_operations.start_node_check', return_value='op') as node_check:
+                        request('POST', prefix + '/execute/sync', {'script': "document.querySelector('.stack-check').requestSubmit()", 'args': []})
+                        deadline = time.monotonic() + 5
+                        while not node_check.called:
+                            if time.monotonic() > deadline:
+                                self.fail('stack check did not reach API')
+                            time.sleep(.1)
+                        self.assertEqual(node_check.call_args.args[-1], 'stack')
+                    request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
                     deadline = time.monotonic() + 5
                     while not request('POST', prefix + '/execute/sync', {'script': "return !document.querySelector('textarea').disabled", 'args': []}):
                         if time.monotonic() > deadline:
