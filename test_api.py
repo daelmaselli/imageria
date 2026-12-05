@@ -81,6 +81,19 @@ class InventoryApiTest(unittest.TestCase):
                     project.assert_not_called()
                     save.assert_not_called()
 
+    def test_static_dashboard_does_not_render_application_state(self):
+        handler = object.__new__(app.Handler)
+        handler.path, handler.wfile = "/", io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(app, "render", side_effect=AssertionError("unexpected rendering")):
+            handler.do_GET()
+        handler.send_response.assert_called_once_with(200)
+        page = handler.wfile.getvalue()
+        self.assertIn(b'/dashboard-boot.js', page)
+        self.assertIn(b'url=/legacy', page)
+        self.assertNotIn(b'/?poll=1', page)
+
     def test_dashboard_actions_script_requires_authentication_and_is_served(self):
         handler = object.__new__(app.Handler)
         handler.path = "/dashboard-actions.js"

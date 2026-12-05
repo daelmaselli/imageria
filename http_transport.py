@@ -81,8 +81,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authenticate():
             return
-        if urlparse(self.path).path in ("/dashboard-actions.js", "/dashboard-projects.js", "/dashboard-node.js"):
-            filename = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js", "/dashboard-node.js": "dashboard_node.js"}[urlparse(self.path).path]
+        if urlparse(self.path).path in ("/dashboard-actions.js", "/dashboard-projects.js", "/dashboard-node.js", "/dashboard-boot.js"):
+            filename = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js", "/dashboard-node.js": "dashboard_node.js", "/dashboard-boot.js": "dashboard_boot.js"}[urlparse(self.path).path]
             body = Path(__file__).with_name(filename).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -190,10 +190,23 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if urlparse(self.path).path != "/":
+        path = urlparse(self.path).path
+        if path == "/legacy":
+            self.page()
+            return
+        if path != "/":
             self.send_error(404)
             return
-        self.page()
+        body = Path(__file__).with_name("dashboard.html").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_POST(self):
         if not self.authenticate():

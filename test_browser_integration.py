@@ -148,6 +148,20 @@ class BrowserIntegrationTest(unittest.TestCase):
                         if time.monotonic() > deadline:
                             self.fail('browser did not save configuration: ' + str(request('POST', prefix + '/execute/sync', {'script': 'return {alert:window.__alert, ready:document.readyState, value:document.querySelector(\"textarea\").value};', 'args': []})))
                         time.sleep(.1)
+                    request('DELETE', prefix)
+                    session = request('POST', '/session', {'capabilities': {'alwaysMatch': {
+                        'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless'],
+                                                                          'prefs': {'javascript.enabled': False}}}}})['sessionId']
+                    prefix = '/session/' + session
+                    request('POST', prefix + '/url', {'url': f'http://imageria:test-password@127.0.0.1:{server.server_port}/'})
+                    deadline = time.monotonic() + 10
+                    while '/legacy' not in request('GET', prefix + '/url'):
+                        if time.monotonic() > deadline:
+                            self.fail('no-script fallback did not load')
+                        time.sleep(.1)
+                    fallback = request('GET', prefix + '/source')
+                    self.assertIn('name="csrf"', fallback)
+                    self.assertIn('Configuration', fallback)
                 finally:
                     if session:
                         try:

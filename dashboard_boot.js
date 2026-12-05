@@ -1,0 +1,20 @@
+/* Load the editable configuration without overwriting an in-progress edit. */
+async function loadConfiguration() {
+  const form = document.querySelector('form[action="/config"]');
+  const field = form.elements.config;
+  try {
+    const response = await fetch('/api/v1/configuration', {cache: 'no-store'});
+    if (!response.ok) throw new Error('configuration unavailable');
+    const data = await response.json();
+    if (typeof data.content !== 'string' || typeof data.revision !== 'string') throw new Error('invalid configuration response');
+    field.value = data.content;
+    form.elements.revision.value = data.revision;
+    field.disabled = false;
+    form.querySelector('button').disabled = false;
+  } catch (_) {
+    field.placeholder = 'Configuration could not be loaded. Reload to retry.';
+  }
+}
+loadConfiguration();
+refreshNodeInventory();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNodeInventory(); });
