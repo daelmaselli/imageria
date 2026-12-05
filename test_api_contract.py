@@ -34,6 +34,8 @@ class ApiContractTest(unittest.TestCase):
             with app.db() as con:
                 con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
                 con.execute('INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, ?)', ('site', 'nginx:stable', 1, json.dumps({'HIGH': 1}), '[]', None))
+                snapshot = {'build': ['ready', 'image', 'rev', 'built', 1], 'scan': ['image', 1, '{\"HIGH\": 1}', '[]', None], 'trial': None, 'repair': None, 'lifecycle': ['image', 0]}
+                con.execute('INSERT INTO last_success VALUES (?, ?)', ('site', json.dumps(snapshot)))
             results = {'Projects': api.list_projects([{'name': 'site'}], app.db), 'Stacks': api.list_stacks(app.db, include_details=True)}
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', DeprecationWarning)

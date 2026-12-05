@@ -1,4 +1,6 @@
 """Versioned, client-facing representations of node inventory."""
+import json
+
 import core_views
 import core_node_status
 import core_publication
@@ -64,6 +66,41 @@ def list_stacks(db, active=False, include_details=False):
                           **({"detail": run[1] if run else None} if include_details else {})}}
 
 
+def snapshot_details(snapshot):
+    """Expose old positional snapshots as named, decoded read models.
+
+    Keep the stored snapshot unchanged for upgrades and existing clients.
+    Malformed or incomplete historical records are reported as unavailable.
+    """
+    if not isinstance(snapshot, dict):
+        return None
+    shapes = {
+        "build": ("state", "image", "source_revision", "details", "updated_at"),
+        "scan": ("image", "checked_at", "counts", "findings", "error"),
+        "trial": ("baseline_image", "baseline_findings", "candidate_image", "candidate_findings", "proposal", "reason"),
+        "repair": ("reference_image", "reference_id", "distribution", "packages", "command", "image", "state", "findings", "details"),
+        "lifecycle": ("image", "end_of_support"),
+    }
+    encoded = {"counts", "findings", "baseline_findings", "candidate_findings", "packages"}
+    result = {}
+    for key, fields in shapes.items():
+        value = snapshot.get(key)
+        if not isinstance(value, (list, tuple)) or len(value) != len(fields):
+            result[key] = None
+            continue
+        record = dict(zip(fields, value))
+        for field in encoded & record.keys():
+            if record[field] is not None:
+                try:
+                    record[field] = json.loads(record[field])
+                except (TypeError, ValueError):
+                    record[field] = None
+        if key == "lifecycle" and record["end_of_support"] is not None:
+            record["end_of_support"] = bool(record["end_of_support"])
+        result[key] = record
+    return result
+
+
 def list_projects(projects, db):
     """Return configured projects and their latest persisted results.
 
@@ -85,6 +122,9 @@ def list_projects(projects, db):
             "publication_destination": (project.get("publish") or {}).get("image"),
             "candidate_configuration_changed": changed,
         }
-        result.append({"name": name, "configuration": configuration,
-                       **{kind: values.get(name) for kind, values in records.items()}})
+        item = {"name": name, "configuration": configuration,
+                **{kind: values.get(name) for kind, values in records.items()}}
+        if item["last_success"] is not None:
+            item["last_success"]["details"] = snapshot_details(item["last_success"]["snapshot"])
+        result.append(item)
     return {"projects": result}

@@ -332,6 +332,24 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(site["build"]["source_revision"], "rev")
             self.assertNotIn("/private/source", json.dumps(result))
 
+    def test_snapshot_details_decode_legacy_results_and_preserve_original(self):
+        snapshot = {"build": ["ready", "image", "rev", "built", 1],
+                    "scan": ["image", 1, '{"HIGH": 1}', '[{"id": "CVE-1"}]', None],
+                    "trial": ["old", '[]', "image", '[{"id": "CVE-1"}]', None, "reason"],
+                    "repair": None, "lifecycle": ["image", 0]}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            with app.db() as con:
+                con.execute("INSERT INTO last_success VALUES (?, ?)", ("site", json.dumps(snapshot)))
+            result = api.list_projects([{"name": "site"}], app.db)["projects"][0]["last_success"]
+            self.assertEqual(result["snapshot"], snapshot)
+            self.assertEqual(result["details"]["scan"]["counts"], {"HIGH": 1})
+            self.assertEqual(result["details"]["trial"]["candidate_findings"][0]["id"], "CVE-1")
+            self.assertFalse(result["details"]["lifecycle"]["end_of_support"])
+            self.assertIsNone(result["details"]["repair"])
+            self.assertIsNone(api.snapshot_details({"build": ["ready"]})["build"])
+            snapshot["scan"][2] = "broken"
+            self.assertIsNone(api.snapshot_details(snapshot)["scan"]["counts"])
+
     def test_project_configuration_summary_excludes_private_source_and_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             project = {"name": "site", "source": {"type": "directory", "path": "private"},

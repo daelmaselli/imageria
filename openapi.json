@@ -1259,7 +1259,8 @@
         "type": "object",
         "nullable": true,
         "required": [
-          "snapshot"
+          "snapshot",
+          "details"
         ],
         "properties": {
           "snapshot": {
@@ -1267,6 +1268,35 @@
             "nullable": true,
             "additionalProperties": true,
             "description": "Preserved candidate and its associated scan and comparison."
+          },
+          "details": {
+            "type": "object",
+            "nullable": true,
+            "description": "Named, decoded view of the historical snapshot; individual records may be null if unavailable or incomplete. The legacy snapshot remains unchanged.",
+            "required": [
+              "build",
+              "scan",
+              "trial",
+              "repair",
+              "lifecycle"
+            ],
+            "properties": {
+              "build": {
+                "$ref": "#/components/schemas/Build"
+              },
+              "scan": {
+                "$ref": "#/components/schemas/ImageCheck"
+              },
+              "trial": {
+                "$ref": "#/components/schemas/SnapshotComparison"
+              },
+              "repair": {
+                "$ref": "#/components/schemas/SnapshotRepair"
+              },
+              "lifecycle": {
+                "$ref": "#/components/schemas/Lifecycle"
+              }
+            }
           }
         }
       },
@@ -1687,6 +1717,112 @@
             }
           }
         }
+      },
+      "SnapshotComparison": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "baseline_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseline_findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "candidate_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "candidate_findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "proposal": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "baseline_image",
+          "baseline_findings",
+          "candidate_image",
+          "candidate_findings",
+          "proposal",
+          "reason"
+        ]
+      },
+      "SnapshotRepair": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "reference_image": {
+            "type": "string",
+            "nullable": true
+          },
+          "reference_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "distribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "packages": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "details": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "reference_image",
+          "reference_id",
+          "distribution",
+          "packages",
+          "command",
+          "image",
+          "state",
+          "findings",
+          "details"
+        ]
       }
     }
   }
