@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import core_credentials
+from core import core_credentials
 
 
 class CredentialsTest(unittest.TestCase):

@@ -10,8 +10,8 @@ from unittest import mock
 
 import api
 import app
-import core_operations
-import core_configuration
+from core import core_operations
+from core import core_configuration
 
 
 class InventoryApiTest(unittest.TestCase):

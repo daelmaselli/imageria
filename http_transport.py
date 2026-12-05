@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlparse
 
 import yaml
 import api
-import core_configuration
-import core_operations
+from core import core_configuration
+from core import core_operations
 import dashboard_transport
 
 

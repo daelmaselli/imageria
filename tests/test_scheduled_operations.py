@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import app
-import core_operations
+from core import core_operations
 
 
 class ScheduledOperationsTest(unittest.TestCase):

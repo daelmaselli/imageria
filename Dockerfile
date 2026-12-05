@@ -9,5 +9,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY web ./web
 COPY schema ./schema
 COPY locale ./locale
-COPY app.py http_transport.py dashboard_transport.py api.py dashboard.py dashboard_controller.py dashboard_i18n.py dashboard_node.py dashboard_publication.py core_operations.py core_configuration.py core_storage.py core_views.py core_analysis.py core_sources.py core_scanning.py core_credentials.py core_renovate.py core_node_status.py core_publication.py core_build.py core_trials.py core_workers.py node_inventory.py base_inspection.py compose_renovate.py ./
+COPY core ./core
+COPY app.py http_transport.py dashboard_transport.py api.py dashboard.py dashboard_controller.py dashboard_i18n.py dashboard_node.py dashboard_publication.py node_inventory.py base_inspection.py compose_renovate.py ./
 CMD ["python", "-u", "app.py"]

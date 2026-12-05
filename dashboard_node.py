@@ -3,7 +3,7 @@ import html
 import re
 import time
 
-import core_node_status
+from core import core_node_status
 
 
 def escape(value):

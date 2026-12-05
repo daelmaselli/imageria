@@ -1,9 +1,9 @@
 """Versioned, client-facing representations of node inventory."""
 import json
 
-import core_views
-import core_node_status
-import core_publication
+from core import core_views
+from core import core_node_status
+from core import core_publication
 
 
 def list_stacks(db, active=False, include_details=False):

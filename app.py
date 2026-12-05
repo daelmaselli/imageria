@@ -23,19 +23,19 @@ import api
 import dashboard_node
 import dashboard_publication
 import dashboard_controller
-import core_operations
-import core_configuration
-import core_storage
-import core_views
-import core_analysis
-import core_sources
-import core_scanning
-import core_credentials
-import core_renovate
-import core_publication
-import core_build
-import core_trials
-import core_workers
+from core import core_operations
+from core import core_configuration
+from core import core_storage
+from core import core_views
+from core import core_analysis
+from core import core_sources
+from core import core_scanning
+from core import core_credentials
+from core import core_renovate
+from core import core_publication
+from core import core_build
+from core import core_trials
+from core import core_workers
 import http_transport
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()

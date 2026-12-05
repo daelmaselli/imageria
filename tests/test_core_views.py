@@ -5,8 +5,8 @@ import sqlite3
 import tempfile
 import unittest
 
-import core_storage
-import core_views
+from core import core_storage
+from core import core_views
 
 
 class ReadSnapshotTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 import unittest
 
-from core_node_status import assess
+from core.core_node_status import assess
 
 
 class NodeStatusTest(unittest.TestCase):

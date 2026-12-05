@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import core_storage
-import core_operations
+from core import core_storage
+from core import core_operations
 
 
 class StorageUpgradeTest(unittest.TestCase):

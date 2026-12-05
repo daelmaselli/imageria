@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-import core_analysis
+from core import core_analysis
 
 
 def renovate_dockerfile(content, filename):

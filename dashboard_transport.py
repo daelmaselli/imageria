@@ -4,8 +4,8 @@ import subprocess
 from urllib.parse import parse_qs
 
 import yaml
-import core_configuration
-import core_operations
+from core import core_configuration
+from core import core_operations
 import dashboard_publication
 import dashboard_i18n
 

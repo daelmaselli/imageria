@@ -293,7 +293,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                         else setTimeout(waitForForm, 100);
                       } waitForForm();
                     """, 'args': []})
-                    with mock.patch('core_operations.start_node_check', return_value='op') as node_check:
+                    with mock.patch('core.core_operations.start_node_check', return_value='op') as node_check:
                         request('POST', prefix + '/execute/sync', {'script': "document.querySelector('.stack-check input[value=\"stack\"]').form.requestSubmit()", 'args': []})
                         deadline = time.monotonic() + 5
                         while not node_check.called:

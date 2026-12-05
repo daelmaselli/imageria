@@ -8,7 +8,7 @@ import time
 import re
 import secrets
 
-import core_operations
+from core import core_operations
 
 
 def candidate_for_publish(project, db):
