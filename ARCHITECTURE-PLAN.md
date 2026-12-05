@@ -12,7 +12,7 @@ The experimental `/api/v1` exposes configuration with revision conflict detectio
 
 The dashboard submits actions through the API with a non-JavaScript fallback. It renders from the same API read models in-process and polls JSON endpoints for changes, then refreshes server-rendered fragments while retaining expansion state. Publication preview and explicit visibility confirmation are preserved. Legacy form writes require a session token, including global checks, builds and configuration saves. HTML rendering and some fallback handling remain coupled to the server; most dashboard text is still embedded in templates. An initial gettext lookup exists for a few shell labels and can select a catalog with IMAGERIA_LANGUAGE, falling back to English; complete translation catalogs and extraction are not yet implemented.
 
-Docker packaging includes the separated modules. Existing Compose configuration, data, credentials and images must be preserved. Use scoped Conventional Commits; do not publish, push or restart services without appropriate authorization.
+An opt-in Firefox integration test exercises authenticated dashboard loading and configuration saving through the API on an isolated temporary installation. It does not yet cover the remaining browser workflows. Docker packaging includes the separated modules. Existing Compose configuration, data, credentials and images must be preserved. Use scoped Conventional Commits; do not publish, push or restart services without appropriate authorization.
 
 Future CLI, notifications and unified multi-node management are recorded in [ROADMAP.md](ROADMAP.md) and follow this separation.
 

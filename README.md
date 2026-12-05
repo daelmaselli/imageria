@@ -71,6 +71,7 @@ Il socket Docker concede a Imageria accesso molto ampio all'host: considera atte
 La configurazione attiva è `data/config.yaml`; `data/config.example.yaml` contiene un esempio. Lo stato è in `data/state.sqlite3`, la cache Trivy in `data/trivy-cache`. I file dei progetti locali sono sotto `data/projects`. Una configurazione modificata a mano viene riletta ai controlli successivi; nell'editor il salvataggio è rifiutato se il file è cambiato durante la modifica.
 
 Per seguire l'attività: `docker compose logs -f imageria`. Per i test locali: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v` (richiede PyYAML).
+Una prova opzionale con Firefox e geckodriver verifica il caricamento autenticato e il salvataggio della configurazione su dati temporanei: `IMAGERIA_BROWSER_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_browser_integration`. Non copre ancora tutti i flussi della dashboard.
 Le richieste periodiche riuscite della dashboard non vengono riportate nei log; errori e accessi normali rimangono visibili.
 
 ## Azioni della dashboard
