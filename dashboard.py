@@ -35,7 +35,19 @@ def project_results_view(response):
             if record is None:
                 continue
             if key == "last_success":
-                records[key][name] = record["snapshot"]
+                details = record.get("details")
+                if details and details.get("build") and details.get("scan"):
+                    mapping = {"build": fields["build"], "scan": fields["image_check"],
+                               "trial": fields["comparison"], "repair": fields["repair"],
+                               "lifecycle": fields["lifecycle"]}
+                    records[key][name] = {
+                        kind: (tuple(json.dumps(value[field]) if field in encoded and value[field] is not None
+                                     else value[field] for field in columns) if value else None)
+                        for kind, columns in mapping.items() for value in (details.get(kind),)
+                    }
+                else:
+                    # Older or incomplete saved snapshots remain readable.
+                    records[key][name] = record["snapshot"]
             else:
                 records[key][name] = tuple(json.dumps(record[field]) if field in encoded and record[field] is not None else record[field]
                                            for field in fields[key])

@@ -332,6 +332,20 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(site["build"]["source_revision"], "rev")
             self.assertNotIn("/private/source", json.dumps(result))
 
+    def test_dashboard_uses_named_candidate_snapshot(self):
+        import dashboard
+        snapshot = {"build": ["ready", "image", "rev", "built", 1],
+                    "scan": ["image", 1, '{"HIGH": 1}', '[]', None],
+                    "trial": None, "repair": None, "lifecycle": ["image", 0]}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            with app.db() as con:
+                con.execute("INSERT INTO last_success VALUES (?, ?)", ("site", json.dumps(snapshot)))
+            response = api.list_projects([{"name": "site"}], app.db)
+            response["projects"][0]["last_success"]["snapshot"]["build"][1] = "legacy-only"
+            saved = dashboard.project_results_view(response)[5]["site"]
+            self.assertEqual(saved["build"][1], "image")
+            self.assertEqual(json.loads(saved["scan"][2]), {"HIGH": 1})
+
     def test_snapshot_details_decode_legacy_results_and_preserve_original(self):
         snapshot = {"build": ["ready", "image", "rev", "built", 1],
                     "scan": ["image", 1, '{"HIGH": 1}', '[{"id": "CVE-1"}]', None],
