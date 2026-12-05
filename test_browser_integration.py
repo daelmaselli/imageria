@@ -26,7 +26,7 @@ class BrowserIntegrationTest(unittest.TestCase):
             root = Path(tmp)
             (root / 'projects').mkdir()
             (root / 'projects' / 'site').mkdir()
-            (root / 'config.yaml').write_text('projects:\n  - name: site\n    source: {type: directory, path: site}\n    build: {}\n    image: nginx:stable\n')
+            (root / 'config.yaml').write_text('projects:\n  - name: site\n    source: {type: directory, path: site}\n    build: {}\n    image: nginx:stable\n    publish: {image: ghcr.io/test/site:latest, credential: test}\n')
             (root / 'password').write_text('test-password\n')
             with mock.patch.multiple(app, DATA=root, CONFIG=root / 'config.yaml',
                                      PROJECTS=root / 'projects', DB=root / 'state.sqlite3',
@@ -40,7 +40,26 @@ class BrowserIntegrationTest(unittest.TestCase):
                         'compose_tag': {'state': 'updates', 'updates': [{'old': 'nginx:1', 'new': 'nginx:2'}]}}
                 with app.db() as con:
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-1', json.dumps(item)))
+                    local = {'id': 'container-2', 'project': 'stack', 'service': 'worker', 'name': 'stack-worker',
+                             'reference': 'local:latest', 'image_id': 'sha256:def', 'actual_origin': 'local',
+                             'source': {'kind': 'local'}, 'os': 'linux', 'arch': 'amd64',
+                             'registry': {'state': 'not_applicable', 'version': 2},
+                             'scan': {'state': 'complete', 'counts': {'CRITICAL': 0, 'HIGH': 0}, 'eosl': False},
+                             'base_digest': {'state': 'changed', 'materials': [{'reference': 'alpine:3', 'state': 'changed', 'recorded_digest': 'sha256:1'}]},
+                             'renovate': {'state': 'partial', 'updates': [{'dependency': 'alpine', 'current': '3', 'new': '4', 'diff': '+FROM alpine:4'}], 'warnings': ['partial']},
+                             'compose_tag': {'state': 'not_applicable'}}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-2', json.dumps(local)))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
+                    counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
+                    findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
+                    con.execute('INSERT INTO checks VALUES (?, ?, ?, ?, ?)', ('site', 'new-revision', 'baseline', 1, None))
+                    con.execute('INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)', ('site', 'error', 'failed', 'bad', 'build failed', 1))
+                    snapshot = {'build': ['ready', 'saved', 'old-revision', 'built', 1],
+                                'scan': ['saved', 1, json.dumps(counts), json.dumps(findings), None],
+                                'trial': ['old', json.dumps([]), 'saved', json.dumps(findings), 'diff', 'reason'],
+                                'repair': ['saved', 'id', 'Alpine', json.dumps(['pkg']), 'upgrade', 'repair', 'ready', json.dumps([]), 'done'],
+                                'lifecycle': ['saved', 0]}
+                    con.execute('INSERT INTO last_success VALUES (?, ?)', ('site', json.dumps(snapshot)))
                 server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
@@ -76,6 +95,28 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    parity = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/legacy', '/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url)))
+                        .then(async ([page, inventory, status]) => {
+                          const legacy = new DOMParser().parseFromString(await page.text(), 'text/html').getElementById('node-grid');
+                          const modern = document.createElement('div'); modern.innerHTML = renderNode(await inventory.json(), await status.json(), 'token');
+                          const norm = node => node.textContent.replace(/,/g, '').replace(/\\s+/g, ' ').trim();
+                          done({legacy: norm(legacy), modern: norm(modern)});
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertEqual(parity['legacy'], parity['modern'])
+                    project_parity = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/legacy', '/api/v1/projects', '/api/v1/status'].map(url => fetch(url)))
+                        .then(async ([page, projects, status]) => {
+                          const legacy = new DOMParser().parseFromString(await page.text(), 'text/html').getElementById('project-grid');
+                          const modern = document.createElement('div'); modern.innerHTML = renderProjects(await projects.json(), await status.json(), 'token');
+                          const norm = node => node.textContent.replace(/\\s+/g, ' ').trim();
+                          done({legacy: norm(legacy), modern: norm(modern)});
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertEqual(project_parity['legacy'], project_parity['modern'])
                     node = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
@@ -142,6 +183,46 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Results from the last successful candidate are retained', retained['text'])
                     self.assertIn('Previous candidate result', retained['text'])
                     self.assertEqual(retained['images'], 0)
+                    candidate = {'image': 'saved', 'image_id': 'sha256:test', 'revision': 'old',
+                                 'counts': {'CRITICAL': 1, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}, 'eosl': True}
+                    project = {'name': 'site', 'publish': {'image': 'ghcr.io/test/site:latest'}}
+                    with mock.patch.object(app, 'prepare_publication', return_value=('ticket', project, candidate)), \
+                         mock.patch.object(app, 'confirm_publication', return_value='operation') as confirm:
+                        preview = request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          document.querySelector('form[action="/publish-preview"]').requestSubmit();
+                          const limit = Date.now() + 5000;
+                          function check() {
+                            const form = document.querySelector('form[action="/publish"]');
+                            if (form) done({valid: form.checkValidity(), text: document.body.textContent});
+                            else if (Date.now() > limit) done({error: 'preview did not load'});
+                            else setTimeout(check, 50);
+                          } check();
+                        """, 'args': []})
+                        self.assertFalse(preview['valid'])
+                        self.assertIn('Nothing has been published yet', preview['text'])
+                        confirm.assert_not_called()
+                        request('POST', prefix + '/execute/sync', {'script': """
+                          const form = document.querySelector('form[action="/publish"]');
+                          form.requestSubmit();
+                        """, 'args': []})
+                        confirm.assert_not_called()
+                        request('POST', prefix + '/execute/sync', {'script': """
+                          const form = document.querySelector('form[action="/publish"]');
+                          form.elements.visibility_confirmed.checked = true; form.requestSubmit();
+                        """, 'args': []})
+                        deadline = time.monotonic() + 5
+                        while not confirm.called:
+                            if time.monotonic() > deadline:
+                                self.fail('publication confirmation did not reach API')
+                            time.sleep(.1)
+                        confirm.assert_called_once_with('ticket', True)
+                    request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
+                    deadline = time.monotonic() + 5
+                    while not request('POST', prefix + '/execute/sync', {'script': "return !document.querySelector('textarea').disabled", 'args': []}):
+                        if time.monotonic() > deadline:
+                            self.fail('configuration did not load')
+                        time.sleep(.1)
                     request('POST', prefix + '/execute/sync', {'script': "window.alert=(x)=>window.__alert=x; const f=document.querySelector('form[action=\\\"/config\\\"]'); f.elements.config.value='projects: []\\n# browser test\\n'; f.requestSubmit();", 'args': []})
                     deadline = time.monotonic() + 10
                     while 'browser test' not in (root / 'config.yaml').read_text():
