@@ -307,6 +307,24 @@ class BrowserIntegrationTest(unittest.TestCase):
                         if time.monotonic() > deadline:
                             self.fail('configuration did not load')
                         time.sleep(.1)
+                    config_path = root / 'config.yaml'
+                    config_path.write_text(config_path.read_text() + '# external edit\n')
+                    conflict = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      window.alert = message => done(message);
+                      const form = document.querySelector('form[action="/config"]');
+                      form.elements.config.value = 'projects: []\\n# conflicting edit\\n';
+                      form.requestSubmit();
+                    """, 'args': []})
+                    self.assertIn('configuration changed', conflict.lower())
+                    self.assertIn('external edit', config_path.read_text())
+                    self.assertNotIn('conflicting edit', config_path.read_text())
+                    request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
+                    deadline = time.monotonic() + 5
+                    while not request('POST', prefix + '/execute/sync', {'script': "return !document.querySelector('textarea').disabled", 'args': []}):
+                        if time.monotonic() > deadline:
+                            self.fail('configuration did not reload')
+                        time.sleep(.1)
                     request('POST', prefix + '/execute/sync', {'script': "window.alert=(x)=>window.__alert=x; const f=document.querySelector('form[action=\\\"/config\\\"]'); f.elements.config.value='projects: []\\n# browser test\\n'; f.requestSubmit();", 'args': []})
                     deadline = time.monotonic() + 10
                     while 'browser test' not in (root / 'config.yaml').read_text():
