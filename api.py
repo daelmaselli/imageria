@@ -1,6 +1,7 @@
 """Versioned, client-facing representations of node inventory."""
 import core_views
 import core_node_status
+import core_publication
 
 
 def list_stacks(db, active=False, include_details=False):
@@ -70,6 +71,20 @@ def list_projects(projects, db):
     diagnostic details. Missing records do not imply a successful check.
     """
     records = core_views.project_results(db)
-    return {"projects": [{"name": project["name"],
-                           **{kind: values.get(project["name"]) for kind, values in records.items()}}
-                          for project in sorted(projects, key=lambda project: project["name"])]}
+    result = []
+    for project in sorted(projects, key=lambda project: project["name"]):
+        name = project["name"]
+        candidate_spec = records["candidate_spec"].get(name)
+        changed = None
+        if candidate_spec and project.get("source"):
+            changed = candidate_spec["spec_hash"] != core_publication.build_spec_hash(project)
+        configuration = {
+            "source_type": (project.get("source") or {}).get("type"),
+            "image": project.get("image"),
+            "build_configured": "build" in project,
+            "publication_destination": (project.get("publish") or {}).get("image"),
+            "candidate_configuration_changed": changed,
+        }
+        result.append({"name": name, "configuration": configuration,
+                       **{kind: values.get(name) for kind, values in records.items()}})
+    return {"projects": result}

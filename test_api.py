@@ -332,6 +332,19 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(site["build"]["source_revision"], "rev")
             self.assertNotIn("/private/source", json.dumps(result))
 
+    def test_project_configuration_summary_excludes_private_source_and_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            project = {"name": "site", "source": {"type": "directory", "path": "private"},
+                       "build": {}, "image": "nginx:stable",
+                       "publish": {"image": "ghcr.io/a/b:latest", "credential": "private-token-name"}}
+            with app.db() as con:
+                con.execute("INSERT INTO candidate_specs VALUES (?, ?, ?)", ("site", "id", "old"))
+            data = api.list_projects([project], app.db)["projects"][0]
+            self.assertEqual(data["configuration"], {"source_type": "directory", "image": "nginx:stable",
+                "build_configured": True, "publication_destination": "ghcr.io/a/b:latest",
+                "candidate_configuration_changed": True})
+            self.assertNotIn("private", json.dumps(data))
+
     def test_projects_expose_comparison_and_prior_candidate_without_inventing_success(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             with app.db() as con:

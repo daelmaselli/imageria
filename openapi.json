@@ -1285,7 +1285,8 @@
           "candidate",
           "candidate_spec",
           "scan_metadata",
-          "lifecycle"
+          "lifecycle",
+          "configuration"
         ],
         "properties": {
           "name": {
@@ -1326,6 +1327,38 @@
           },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
+          },
+          "configuration": {
+            "type": "object",
+            "description": "Dashboard-relevant settings without source paths, URLs or credential names. A null candidate configuration comparison means no comparable candidate was recorded.",
+            "required": [
+              "source_type",
+              "image",
+              "build_configured",
+              "publication_destination",
+              "candidate_configuration_changed"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "nullable": true
+              },
+              "image": {
+                "type": "string",
+                "nullable": true
+              },
+              "build_configured": {
+                "type": "boolean"
+              },
+              "publication_destination": {
+                "type": "string",
+                "nullable": true
+              },
+              "candidate_configuration_changed": {
+                "type": "boolean",
+                "nullable": true
+              }
+            }
           }
         }
       },
