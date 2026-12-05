@@ -1568,8 +1568,7 @@
             "description": "Unix timestamp in seconds."
           },
           "details": {
-            "type": "object",
-            "additionalProperties": true,
+            "$ref": "#/components/schemas/NodeDetails",
             "description": "Present only with details=true; may contain Compose source paths and diagnostics."
           }
         }
@@ -1823,6 +1822,238 @@
           "findings",
           "details"
         ]
+      },
+      "NodeScanEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "family": {
+            "type": "string",
+            "nullable": true
+          },
+          "release": {
+            "type": "string",
+            "nullable": true
+          },
+          "eosl": {
+            "type": "boolean",
+            "nullable": true
+          }
+        }
+      },
+      "NodeRegistryEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "nullable": true
+          },
+          "remote_manifest": {
+            "type": "string",
+            "nullable": true
+          },
+          "platform_manifest": {
+            "type": "string",
+            "nullable": true
+          },
+          "remote_config": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "NodeCandidateEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "digest": {
+            "type": "string",
+            "nullable": true
+          },
+          "platform_manifest": {
+            "type": "string",
+            "nullable": true
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
+          },
+          "family": {
+            "type": "string",
+            "nullable": true
+          },
+          "release": {
+            "type": "string",
+            "nullable": true
+          },
+          "eosl": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "NodeUpdateEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "scope": {
+            "type": "string",
+            "nullable": true
+          },
+          "updates": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "NodeBaseEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "materials": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "NodeSourceEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "NodeDetails": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "properties": {
+          "registry": {
+            "$ref": "#/components/schemas/NodeRegistryEvidence"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/NodeScanEvidence"
+          },
+          "renovate": {
+            "$ref": "#/components/schemas/NodeUpdateEvidence"
+          },
+          "base_digest": {
+            "$ref": "#/components/schemas/NodeBaseEvidence"
+          },
+          "compose_tag": {
+            "$ref": "#/components/schemas/NodeUpdateEvidence"
+          },
+          "candidate_check": {
+            "$ref": "#/components/schemas/NodeCandidateEvidence"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NodeSourceEvidence"
+          },
+          "previous": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "compose_files": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       }
     }
   }
