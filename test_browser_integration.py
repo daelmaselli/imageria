@@ -56,6 +56,22 @@ class BrowserIntegrationTest(unittest.TestCase):
                                    'previous': {'scan': {'state': 'complete', 'counts': {'HIGH': 2}},
                                                 'compose_tag': {'state': 'updates', 'updates': [{'old': 'db:1', 'new': 'db:2'}]}}}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-3', json.dumps(interrupted)))
+                    unsupported = {'id': 'container-4', 'project': 'other', 'service': 'legacy', 'name': 'other-legacy',
+                                   'reference': 'old:tag', 'image_id': 'sha256:jkl', 'actual_origin': 'remote',
+                                   'source': {'kind': 'remote', 'detail': 'Compose unavailable'},
+                                   'registry': {'state': 'ok', 'version': 2},
+                                   'scan': {'state': 'complete', 'counts': {'CRITICAL': 0, 'HIGH': 0},
+                                            'family': 'debian', 'release': '10', 'eosl': True},
+                                   'compose_tag': {'state': 'partial', 'scope': 'running', 'updates': [{'old': 'old:tag', 'new': 'old:new'}], 'warnings': ['partial']},
+                                   'compose_files': '/allowed/compose.yml'}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-4', json.dumps(unsupported)))
+                    pinned = {'id': 'container-5', 'project': 'stack', 'service': 'pinned', 'name': 'stack-pinned',
+                              'reference': 'local:pinned', 'image_id': 'sha256:mno', 'actual_origin': 'local',
+                              'source': {'kind': 'local'}, 'registry': {'state': 'not_applicable', 'version': 2},
+                              'scan': {'state': 'complete', 'counts': {'CRITICAL': 0}, 'eosl': None},
+                              'base_digest': {'state': 'probable', 'materials': [{'reference': 'alpine@sha256:a', 'state': 'unknown', 'pinned': True}]},
+                              'renovate': {'state': 'unknown'}, 'compose_tag': {'state': 'not_applicable'}}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-5', json.dumps(pinned)))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
