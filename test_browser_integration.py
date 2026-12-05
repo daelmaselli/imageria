@@ -209,6 +209,14 @@ class BrowserIntegrationTest(unittest.TestCase):
                         self.assertFalse(preview['valid'])
                         self.assertIn('Nothing has been published yet', preview['text'])
                         confirm.assert_not_called()
+                        paused = request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          window.__previewFetch = 0;
+                          const original = window.fetch;
+                          window.fetch = (...args) => { window.__previewFetch++; return original(...args); };
+                          refreshNodeInventory().then(() => { window.fetch = original; done(window.__previewFetch); });
+                        """, 'args': []})
+                        self.assertEqual(paused, 0)
                         request('POST', prefix + '/execute/sync', {'script': """
                           const form = document.querySelector('form[action="/publish"]');
                           form.requestSubmit();

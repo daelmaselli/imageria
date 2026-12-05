@@ -253,7 +253,7 @@ def render(view, message="", watch_check=False):
     let lastProjects = null;
     let pendingProjectRefresh = false;
     async function refreshNodeInventory() {{
-      if (nodeRefreshInFlight || document.hidden) return;
+      if (nodeRefreshInFlight || document.hidden || !document.getElementById('node-grid')) return;
       nodeRefreshInFlight = true;
       try {{
         const endpoints = ['/api/v1/stacks?details=true&poll=1', '/api/v1/projects?poll=1', '/api/v1/status?poll=1'];
@@ -263,6 +263,7 @@ def render(view, message="", watch_check=False):
         }}));
         const [inventory, projects, status] = results;
         const errorBox = document.getElementById('refresh-error');
+        if (!errorBox) return;
         const failed = results.some(result => result.error);
         errorBox.hidden = !failed;
         errorBox.textContent = failed ? 'Could not refresh all results. Displayed information may be out of date; retrying automatically.' : '';
@@ -301,8 +302,10 @@ def render(view, message="", watch_check=False):
         }}
       }} catch (_) {{
         const errorBox = document.getElementById('refresh-error');
-        errorBox.hidden = false;
-        errorBox.textContent = 'Could not refresh results. Displayed information may be out of date; retrying automatically.';
+        if (errorBox) {{
+          errorBox.hidden = false;
+          errorBox.textContent = 'Could not refresh results. Displayed information may be out of date; retrying automatically.';
+        }}
       }} finally {{ nodeRefreshInFlight = false; }}
     }}
     setInterval(refreshNodeInventory, 5000);
