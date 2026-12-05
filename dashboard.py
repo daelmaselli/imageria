@@ -214,6 +214,7 @@ def render(view, message="", watch_check=False):
     .status-legend{{margin-top:24px;padding:16px;background:#fff;border:1px solid #e1e6df;border-radius:10px}}.status-legend h3{{margin:0 0 10px}}.status-legend table{{width:100%;border-collapse:collapse;font-size:13px}}.status-legend th,.status-legend td{{text-align:left;padding:7px;border-top:1px solid #e8ece8;vertical-align:top}}.status-legend th{{white-space:nowrap}}.legend-dot{{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:middle}}.legend-dot.error{{background:#c73c34}}.legend-dot.warning{{background:#dca329}}.legend-dot.pending{{background:#98a39c}}.legend-dot.running{{background:#4286c5}}.legend-dot.ok{{background:#398b59}}.stack[data-status="ok"]{{background:#f3faf4;border-color:#dbeadd}}.stack[data-status="warning"]{{background:#fffaf0;border-color:#f0e5c7}}.stack[data-status="error"]{{background:#fff5f3;border-color:#f0dfda}}.stack[data-status="running"]{{background:#f1f7fd;border-color:#dce9f5}}.stack[data-status="pending"]{{background:#f7f8f6;border-color:#e1e6df}}
     </style></head><body><main><header><div><h1>Imageria</h1><p class="sub">{escape(tr('Your container image workshop'))}</p></div><span class="badge">{escape(tr('PROTOTYPE'))}</span></header>
     {f'<div class="notice">{escape(message)}</div>' if message else ''}{f'<div class="notice">Invalid configuration: {escape(config_error)}</div>' if config_error else ''}
+    <div id="refresh-error" class="notice" role="alert" hidden></div>
     <nav class="tabs" aria-label="Dashboard sections"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true">Local</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false">Remote</button></nav>
     <div class="tab-panel" id="panel-local"><div id="node-grid">{node_html}</div></div>
     <div class="tab-panel" id="panel-remote" hidden>
@@ -261,6 +262,10 @@ def render(view, message="", watch_check=False):
           return response.ok ? response.json() : {{error: response.status}};
         }}));
         const [inventory, projects, status] = results;
+        const errorBox = document.getElementById('refresh-error');
+        const failed = results.some(result => result.error);
+        errorBox.hidden = !failed;
+        errorBox.textContent = failed ? 'Could not refresh all results. Displayed information may be out of date; retrying automatically.' : '';
         const projectSnapshot = JSON.stringify([projects, status]);
         const current = document.getElementById('project-grid');
         if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {{
@@ -273,12 +278,13 @@ def render(view, message="", watch_check=False):
         }}
         const snapshot = JSON.stringify([inventory, status]);
         if (inventory.error || status.error || snapshot === lastSnapshot) return;
-        const response = await fetch('/?poll=1', {{cache: 'no-store'}});
-        if (!response.ok) return;
-        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        lastSnapshot = snapshot;
-        const nodeNext = page.getElementById('node-grid');
         const nodeCurrent = document.getElementById('node-grid');
+        if (!nodeCurrent) return;
+        const nodeNext = document.createElement('div');
+        nodeNext.id = 'node-grid';
+        const csrf = document.querySelector('form[action="/check"] input[name="csrf"]').value;
+        nodeNext.innerHTML = renderNode(inventory, status, csrf);
+        lastSnapshot = snapshot;
         if (nodeNext && nodeCurrent && !nodeNext.isEqualNode(nodeCurrent)) {{
           const scrollX = window.scrollX, scrollY = window.scrollY;
           const active = document.activeElement;
@@ -293,8 +299,12 @@ def render(view, message="", watch_check=False):
           if (focusWasInside) replacement.querySelector(`[data-detail="${{CSS.escape(focused)}}"] > summary`)?.focus({{preventScroll: true}});
           window.scrollTo(scrollX, scrollY);
         }}
-      }} catch (_) {{}} finally {{ nodeRefreshInFlight = false; }}
+      }} catch (_) {{
+        const errorBox = document.getElementById('refresh-error');
+        errorBox.hidden = false;
+        errorBox.textContent = 'Could not refresh results. Displayed information may be out of date; retrying automatically.';
+      }} finally {{ nodeRefreshInFlight = false; }}
     }}
     setInterval(refreshNodeInventory, 5000);
-    </script><script src="/dashboard-projects.js" defer></script><script src="/dashboard-actions.js" defer></script></body></html>'''
+    </script><script src="/dashboard-node.js" defer></script><script src="/dashboard-projects.js" defer></script><script src="/dashboard-actions.js" defer></script></body></html>'''
 

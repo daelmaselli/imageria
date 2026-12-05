@@ -31,6 +31,16 @@ class BrowserIntegrationTest(unittest.TestCase):
             with mock.patch.multiple(app, DATA=root, CONFIG=root / 'config.yaml',
                                      PROJECTS=root / 'projects', DB=root / 'state.sqlite3',
                                      PASSWORD_FILE=root / 'password'):
+                item = {'id': 'container-1', 'project': 'stack', 'service': 'web', 'name': 'stack-web',
+                        'reference': 'nginx:stable', 'image_id': 'sha256:abc', 'actual_origin': 'remote',
+                        'source': {'kind': 'remote'}, 'os': 'linux', 'arch': 'amd64',
+                        'registry': {'state': 'changed', 'version': 2, 'detail': 'New digest'},
+                        'scan': {'state': 'complete', 'counts': {'CRITICAL': 1, 'HIGH': 2}, 'eosl': False,
+                                 'findings': [{'id': 'CVE-1', 'severity': 'CRITICAL', 'package': 'pkg'}]},
+                        'compose_tag': {'state': 'updates', 'updates': [{'old': 'nginx:1', 'new': 'nginx:2'}]}}
+                with app.db() as con:
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-1', json.dumps(item)))
+                    con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
                 server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
@@ -66,6 +76,41 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    node = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([inventory, status]) => {
+                          const grid = document.getElementById('node-grid');
+                          grid.innerHTML = renderNode(inventory, status, 'token');
+                          grid.querySelector('[data-detail="stack-stack"]').open = true;
+                          grid.querySelector('[data-detail="service-container-1"]').open = true;
+                          Object.defineProperty(document, 'hidden', {value: false, configurable: true});
+                          const realFetch = window.fetch; window.__paths = [];
+                          window.fetch = (...args) => { window.__paths.push(args[0]); return realFetch(...args); };
+                          refreshNodeInventory().then(() => done({text: document.getElementById('node-grid').textContent,
+                            open: document.querySelector('[data-detail="service-container-1"]').open,
+                            dot: document.querySelector('.service-row .status-dot').className, paths: window.__paths}));
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertIn('CVE-1', node['text'])
+                    self.assertIn('nginx:2', node['text'])
+                    self.assertIn('1 critical', node['text'])
+                    self.assertIn('Pull available', node['text'])
+                    self.assertIn('error', node['dot'])
+                    self.assertTrue(node['open'])
+                    self.assertTrue(any('/api/v1/stacks?' in path for path in node['paths']))
+                    self.assertNotIn('/?poll=1', node['paths'])
+                    failure = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1], original = window.fetch;
+                      window.fetch = () => Promise.reject(new Error('offline'));
+                      refreshNodeInventory().then(() => {
+                        window.fetch = original;
+                        done({visible: !document.getElementById('refresh-error').hidden,
+                              text: document.getElementById('node-grid').textContent});
+                      });
+                    """, 'args': []})
+                    self.assertTrue(failure['visible'])
+                    self.assertIn('CVE-1', failure['text'])
                     rendered = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))

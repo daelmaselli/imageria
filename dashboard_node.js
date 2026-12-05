@@ -1,0 +1,127 @@
+/* Render the local inventory from the detailed public API. */
+function renderNode(model, status, csrf) {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const sum = counts => Object.values(counts || {}).reduce((a, n) => a + n, 0);
+  const list = values => values.length ? `<ul>${values.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : '';
+  const running = status.active.some(item => item.target === '__node__' && item.operation === 'inventory');
+  const inventory = model.inventory;
+  const invStatus = running ? 'In progress' : inventory.state === 'running' ? 'Interrupted' : ({complete:'Complete',error:'Error'}[inventory.state] || 'Pending');
+  const date = value => value ? new Date(value * 1000).toLocaleString('en-GB') : 'Unavailable';
+  const invDetail = !running && inventory.state === 'running' ? 'The previous check was interrupted; results may be incomplete.' : inventory.state === 'not_started' ? 'Not yet detected. Checks are manual.' : `${inventory.detail || ''} Last status: ${date(inventory.updated_at)}.`;
+  const styles = {update_available:['error','Update available'], end_of_support:['error','System out of support'], running:['running','In progress'], incomplete:['pending','Essential checks incomplete'], ok:['ok','Up to date']};
+  function steps(s, registry, scan, base, renovation, tag, candidate, files) {
+    const {local, origin_unknown: unknown, core_complete: complete} = s.assessment;
+    const actions = [], missing = [], rs = registry.state || 'unknown';
+    const confirmed = (renovation.updates || []).some(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
+    if (!local && !unknown && rs === 'changed') actions.push('A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.');
+    if (local && base.state === 'changed') actions.push('A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.');
+    if (local && confirmed && base.state === 'changed') actions.push('Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.');
+    if (scan.state === 'complete' && scan.eosl === true) {
+      const os = [scan.family, scan.release].filter(Boolean).join(' ') || 'The operating system';
+      actions.push(`Trivy reports ${os} as out of support in the running image. This concerns the distribution inside the image and does not check support for the application tag. A supported distribution version is needed.`);
+      if (local) actions.push('For a local build, consider a supported base in the Dockerfile and verify a new build before applying it.');
+    }
+    if (!local && !unknown && tag.updates?.length) {
+      actions.push(tag.scope === 'running' ? 'Renovate suggests an alternative tag based on the running reference. Compose was not read: identify the file and line to update.' : 'Renovate suggests a different tag in Compose: review the proposal and compatibility; if adopted, update the file, pull and recreate the service.');
+      for (const u of tag.updates) actions.push(`Candidate not applied: ${u.old || ''} → ${u.new || ''}.`);
+      if (candidate) {
+        if (candidate.state === 'complete') {
+          const os = [candidate.family, candidate.release].filter(Boolean).join(' ') || 'Operating system unidentified';
+          const state = candidate.eosl === false ? 'supported according to Trivy' : candidate.eosl === true ? 'out of support according to Trivy' : 'support not determined by Trivy';
+          actions.push(`Candidate check ${candidate.reference || ''}: ${os}, ${state}. The scan covers the digest shown in the details and does not verify service compatibility.`);
+        } else actions.push(`Candidate ${candidate.reference || ''} was not verified: ${candidate.detail || 'repeat the check.'}`);
+      } else actions.push('The candidate has not yet been checked with Trivy: repeat the stack check.');
+    } else if (scan.state === 'complete' && scan.eosl === true && !local) actions.push('No verified proposal has been identified: check the stack to search for an alternative tag.');
+    if (rs === 'unknown' && !local) missing.push('The registry cannot be compared: check the stack again and verify network and registry access if needed.');
+    if (!['complete','running'].includes(scan.state)) missing.push('The Trivy scan is unavailable: check the stack again.');
+    else if (scan.state === 'complete' && scan.eosl == null) missing.push('Trivy did not determine operating system support: see the details.');
+    if (local && (!renovation.state || ['unknown','error'].includes(renovation.state))) missing.push('Other base versions were not checked. Make the Dockerfile accessible and retry to look for them.');
+    else if (local && renovation.state === 'partial') missing.push('Renovate completed only part of the Dockerfile analysis: see the check details.');
+    if (local && renovation.updates?.length && !confirmed) missing.push('Renovate suggests changes, but a FROM change could not be confirmed: see the details.');
+    if (!local && !['complete','updates','running'].includes(tag.state)) {
+      if (tag.scope === 'running') missing.push('Compose is inaccessible: the proposal concerns the running reference and does not identify a file change.' + (files ? ` Docker reports: ${files.split(',').filter(Boolean).join(', ')}.` : '') + ' Make the Compose file accessible and repeat the check to identify the line to change.');
+      else missing.push('To search for other tags, check access to the Compose file and retry; see details if Renovate reports a partial analysis.');
+    }
+    if (local) missing.push('Source changes are not yet compared with the running build.');
+    if (local && !['ok','changed'].includes(base.state)) missing.push('The actual base is unverified: see provenance or layer details.');
+    if (local && (base.materials || []).some(m => m.pinned)) missing.push('A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.');
+    if (unknown) missing.push('Source type is unconfirmed: changes to build files have not been checked.');
+    let heading;
+    if (actions.length) heading = 'Action available';
+    else if ([rs, scan.state, tag.state].includes('running')) { heading = 'Check in progress'; actions.push('Wait for completion before deciding on an action.'); }
+    else if (complete) { heading = 'No update detected'; actions.push(local ? 'Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details.' : 'The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details.'); }
+    else if (missing.length) { heading = 'Check incomplete'; actions.push('There is not enough information to recommend a reliable action.'); }
+    else { heading = 'No action identified'; actions.push('Completed checks did not identify updates or vulnerabilities.'); }
+    return `<div class="next-steps"><strong>${esc(heading)}</strong>${list(actions)}${missing.length && complete ? '<p>Other checks are incomplete: this result covers only the checks performed.</p>' : ''}${missing.length ? `<details><summary>How to complete the checks</summary>${list(missing)}</details>` : ''}</div>`;
+  }
+  function service(s) {
+    const d = s.details || {}, a = s.assessment;
+    let registry = d.registry || {}, scan = d.scan || {}, source = d.source || {kind:'unknown'}, renovation = d.renovate || {state:'unknown'}, base = d.base_digest || {state:'unknown'}, tag = d.compose_tag || {state:'unknown',detail:'Check not yet performed.'};
+    const previous = d.previous || {}, candidate = d.candidate_check || {};
+    if (!running) {
+      if (registry.state === 'running') registry = {state:'unknown',detail:'Check interrupted.'};
+      if (scan.state === 'running') scan = {state:'error',detail:'Scan interrupted.'};
+      if (source.kind === 'checking') source = {kind:'unknown',detail:'Check interrupted.'};
+      if (tag.state === 'running') tag = {state:'unknown',detail:'Renovate check interrupted; retry.'};
+    }
+    const stale = registry.version !== 2 && ['ok','changed'].includes(registry.state);
+    if (stale) registry = {state:'unknown',detail:'Previous result requires rechecking: the comparison method changed.'};
+    const rs = registry.state || 'unknown', counts = scan.counts || {}, scanState = scan.state, tagState = tag.state || 'unknown';
+    const [style, overall] = styles[s.status] || styles.incomplete;
+    const from = (renovation.updates || []).filter(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
+    const os = [scan.family,scan.release].filter(Boolean).join(' ') || 'Operating system';
+    let next;
+    if (a.third_party && a.pull_confirmed) next = 'Pull available: open for details';
+    else if (a.local && base.state === 'changed') next = 'Base updated: consider a local build';
+    else if (a.local && from.length) next = 'Newer base tag suggested: open to review';
+    else if (a.third_party && tag.updates?.length) next = scanState === 'complete' && scan.eosl ? `${os} out of support · tag suggested` : 'New tag suggested: open to review';
+    else if ((a.local || a.third_party) && scanState === 'complete' && scan.eosl) next = `${os} in the image is out of support`;
+    else if (style === 'running') next = 'Check in progress';
+    else if (style === 'pending') next = stale ? 'Previous result: check the stack again' : 'Check incomplete: open for details';
+    else next = 'No update detected' + (a.extra_incomplete ? ' · other checks incomplete' : '');
+    const critical = counts.CRITICAL || 0, other = ['HIGH','MEDIUM','LOW','UNKNOWN'].reduce((n,k) => n + (counts[k] || 0), 0);
+    const cves = scanState === 'complete' ? `<span class="cve-label">CVE</span> <span class="cve-pill ${critical ? 'error' : 'ok'}">${critical} critical</span> <span class="cve-pill ${other ? 'warning' : 'ok'}">${other} other</span>` : `<span class="cve-pill pending">CVE: ${scanState === 'running' ? 'in progress' : 'unverified'}</span>`;
+    const scanLabel = scanState === 'running' ? 'In progress' : scanState !== 'complete' ? 'Unverified' : scan.eosl ? 'System out of support' : critical || counts.HIGH ? 'Severe CVEs' : sum(counts) ? 'CVEs detected' : 'No CVEs detected';
+    const scanDetail = scanState === 'complete' ? `${sum(counts)} findings · Critical ${critical} · High ${counts.HIGH || 0} · Medium ${counts.MEDIUM || 0} · Low ${counts.LOW || 0} · Unknown ${counts.UNKNOWN || 0}` : scan.detail || 'Scan in progress.';
+    const findings = scan.findings || [], findingRows = findings.map(f => `<li>${esc(f.id)} · ${esc(f.severity)} · ${esc(f.package)} ${esc(f.installed)} · fix: ${esc(f.fixed || 'not specified')}</li>`).join('');
+    const cveDetails = findings.length ? `<details class="vulnerabilities" data-detail="cves-${esc(s.id)}"><summary>CVE details (first ${findings.length})</summary><ul>${findingRows}</ul></details>` : '';
+    let previousHtml = '';
+    if (Object.keys(previous).length) {
+      previousHtml = `<p>Previous scan for the same image: ${esc(previous.scan?.state || 'unknown')}, ${sum(previous.scan?.counts)} findings.</p>`;
+      const old = previous.compose_tag || {};
+      if (['complete','updates','partial'].includes(old.state)) previousHtml += `<p>Previous Compose Renovate check: ${esc(old.state)}; previous result, not confirmed by the new check.</p>${old.updates?.length ? `<ul>${old.updates.map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code></li>`).join('')}</ul>` : ''}`;
+    }
+    const origin = a.local ? (s.origin === 'local' ? 'Local build confirmed by Docker' : 'Configured for a local build') : s.origin === 'remote' ? 'Image pulled · Docker' : rs === 'ok' ? 'Tag compared with registry' : source.kind === 'remote' ? 'Configured with image' : 'Source type unconfirmed';
+    let registryHtml;
+    if (a.local) {
+      const renLabel = {ok:'No update suggested',updates:'Update suggested',partial:'Partial analysis',running:'In progress'}[renovation.state] || 'Unverified';
+      const proposals = (renovation.updates || []).map(u => `<li>${esc(u.dependency)}: ${esc(u.current)} → ${esc(u.new || u.digest)}${u.diff ? `<pre>${esc(u.diff)}</pre>` : ''}</li>`).join('');
+      const warnings = list(renovation.warnings || []);
+      const baseLabel = {ok:'Provenance available · bases current',changed:'Provenance available · update',probable:'Likely base',unknown:'Unidentified or unverified'}[base.state] || 'Unverified';
+      const materials = (base.materials || []).map(m => `<li><code>${esc(m.reference)}</code> · ${esc(({ok:'digest unchanged',changed:'new digest available',unknown:'comparison unverified'})[m.state] || 'unverified')} · recorded digest <code>${esc(m.recorded_digest)}</code>${m.pinned ? ' · digest-pinned reference' : ''}${m.detail ? ' · ' + esc(m.detail) : ''}</li>`).join('');
+      const candidates = (base.candidates || []).map(c => `<li>${esc((c.tags || []).join(', '))} · ${Number(c.layers || 0)} matching initial layers</li>`).join('');
+      registryHtml = `<section><h4>FROM versions · Renovate</h4><p><b>${esc(renLabel)}</b>. ${esc(renovation.detail || 'Dockerfile analysis without modifications.')}</p>${proposals ? '<ul>' + proposals + '</ul>' : ''}${warnings ? '<p>Incomplete checks:</p>' + warnings : ''}<h4>Build bases · Docker / Skopeo</h4><p><b>${esc(baseLabel)}.</b> ${esc(base.detail || 'Build provenance unavailable.')}</p>${materials || candidates ? '<ul>' + (materials || candidates) + '</ul>' : ''}${base.incomplete ? '<p>Provenance includes unevaluated data: partial check.</p>' : ''}<p>Compose specifies a local build: no destination registry required.</p></section>`;
+    } else {
+      const registryLabel = {running:'In progress',unknown:'Unverified',changed:'Update available',ok:'Current image',not_applicable:'Not applicable'}[rs] || 'Unverified';
+      const tagLabel = {complete:'No update suggested',updates:'Update suggested',partial:'Partial analysis',running:'In progress',unknown:'Unverified'}[tagState] || 'Unverified';
+      const updates = (tag.updates || []).map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code> (${esc(u.kind || 'update')})</li>`).join('');
+      const digest = registry.remote_manifest ? `<p>Remote manifest digest: <code>${esc(registry.remote_manifest)}</code><br>Remote configuration digest: <code>${esc(registry.remote_config)}</code></p>` : '';
+      const file = tag.file ? `<p>File: <code>${esc(tag.file)}</code> · configured reference: <code>${esc(tag.configured)}</code></p>` : '';
+      const proposals = updates ? `<p>${tag.scope === 'running' ? 'Candidate tags from the running image — Compose file unverified:' : 'Proposed changes — not applied:'}</p><ul>${updates}</ul>` : '';
+      const warnings = list(tag.warnings || []);
+      registryHtml = `<section><h4>Registry tag · Skopeo</h4><p><b>${esc(registryLabel)}</b> · ${esc(registry.detail || 'Check in progress.')}</p>${digest}<h4>New tag versions · Renovate</h4><p><b>${esc(tagLabel)}.</b> ${esc(tag.detail || (tagState === 'running' ? 'Analysis in progress.' : 'Renovate analyzes only image references; no files are modified.'))}</p>${file}${proposals}${warnings ? '<p>Incomplete checks:</p>' + warnings : ''}${source.detail ? `<p>${esc(source.detail)}</p>` : ''}</section>`;
+    }
+    const system = scan.family ? `${esc(scan.family)} ${esc(scan.release)}` : 'Unidentified';
+    const support = scan.eosl === true ? 'Out of support' : scan.eosl === false ? 'Supported according to Trivy' : 'Unverified';
+    const candidateHtml = candidate.state === 'complete' ? `<p>Verified candidate digest: <code>${esc(candidate.digest)}</code> · platform: ${esc(candidate.platform)}. A scan does not verify service compatibility or behavior.</p>` : '';
+    const platform = `${esc(s.platform.os || '?')}/${esc(s.platform.architecture || '?')}${s.platform.variant ? '/' + esc(s.platform.variant) : ''}`;
+    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="status-dot ${style}" title="${overall}" aria-label="${overall}"></span><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small></span><span class="service-image"><code>${esc(s.image)}</code><small>${esc(origin)}</small></span><span class="service-checks"><span>${cves}</span><span>${esc(next)}</span></span></summary><div class="service-details"><p><b>Running image:</b> <code>${esc(s.image)}</code><br><b>ID:</b> <code>${esc(s.image_id)}</code><br><b>Platform:</b> ${platform}<br><b>Last check:</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, base, renovation, tag, d.candidate_check || null, d.compose_files || '')}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>Check results and technical details</summary><div class="service-detail-columns">${registryHtml}<section><h4>Running image · Trivy</h4><p><b>${esc(scanLabel)}</b> · ${esc(scanDetail)}</p><p><b>System:</b> ${system} · ${support}</p>${cveDetails}</section></div>${candidateHtml}${previousHtml}</details></div></details>`;
+    return {html, style};
+  }
+  const priority = {error:4,warning:3,running:2,pending:1,ok:0};
+  const groups = model.stacks.map(stack => {
+    const rows = stack.services.map(service), style = rows.reduce((a,r) => priority[r.style] > priority[a] ? r.style : a, 'ok');
+    return `<article class="stack" data-status="${style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><button>Check stack</button></form><details class="stack-toggle" data-detail="stack-${esc(stack.name)}"${style !== 'ok' ? ' open' : ''}><summary class="stack-title"><span class="status-dot ${style}"></span><h3>${esc(stack.name)}</h3><span>${rows.length} ${rows.length === 1 ? 'service' : 'services'}</span></summary><div class="stack-columns" aria-hidden="true"><span>Service</span><span>Image and origin</span><span>Status</span></div>${rows.map(r => r.html).join('')}</details></article>`;
+  }).join('');
+  return `<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="${esc(csrf)}"><button>Check all stacks</button></form></div><p>Status: <strong>${esc(invStatus)}</strong> · ${esc(invDetail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots indicate updates and end of support; CVE labels show severity but do not change the dot. Missing checks are indicated separately. Trivy counts can include the same CVE in multiple packages.</small></p><div class="stack-list">${groups || '<div class="empty">Inventory unavailable or no Compose containers detected.</div>'}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>Update needed: pull available, base changed or operating system out of support.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Risk or condition to review, without a confirmed update.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Essential checks incomplete or operating system support undetermined.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>Essential checks complete: no required update detected and system supported.</td></tr></tbody></table><p><small>CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service.</small></p></section>`;
+}

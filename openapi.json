@@ -1426,7 +1426,8 @@
           "base",
           "tag_proposals",
           "base_proposals",
-          "checked_at"
+          "checked_at",
+          "assessment"
         ],
         "properties": {
           "status": {
@@ -1570,6 +1571,38 @@
           "details": {
             "$ref": "#/components/schemas/NodeDetails",
             "description": "Present only with details=true; may contain Compose source paths and diagnostics."
+          },
+          "assessment": {
+            "type": "object",
+            "required": [
+              "local",
+              "third_party",
+              "origin_unknown",
+              "pull_confirmed",
+              "core_complete",
+              "extra_incomplete"
+            ],
+            "properties": {
+              "local": {
+                "type": "boolean"
+              },
+              "third_party": {
+                "type": "boolean"
+              },
+              "origin_unknown": {
+                "type": "boolean"
+              },
+              "pull_confirmed": {
+                "type": "boolean"
+              },
+              "core_complete": {
+                "type": "boolean"
+              },
+              "extra_incomplete": {
+                "type": "boolean"
+              }
+            },
+            "description": "Derived classification for clients; CVE counts do not determine the main status."
           }
         }
       },

@@ -32,6 +32,7 @@ def list_stacks(db, active=False, include_details=False):
                                              compose_tag, stale_registry)
         service = {
             "status": assessment["status"],
+            "assessment": {key: assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete")},
             "id": item["id"], "name": item["service"],
             "container_name": item["name"], "image": item["reference"],
             "image_id": item["image_id"],
