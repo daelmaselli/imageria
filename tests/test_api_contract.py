@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 import warnings
 
-import api
+from api import api
 import app
 
 

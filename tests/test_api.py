@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import api
+from api import api
 import app
 from core import core_operations
 from core import core_configuration
@@ -16,7 +16,7 @@ from core import core_configuration
 
 class InventoryApiTest(unittest.TestCase):
     def test_successful_dashboard_api_poll_is_not_logged(self):
-        import http_transport
+        from api import http_transport
         handler = object.__new__(app.Handler)
         with mock.patch.object(http_transport.BaseHTTPRequestHandler, "log_message") as logged:
             handler.log_message('%s %s', 'GET /api/v1/stacks?details=true&poll=1 HTTP/1.1', '200')
@@ -357,7 +357,7 @@ class InventoryApiTest(unittest.TestCase):
             self.assertNotIn("/private/source", json.dumps(result))
 
     def test_dashboard_uses_named_candidate_snapshot(self):
-        import dashboard
+        from dashboard import dashboard
         snapshot = {"build": ["ready", "image", "rev", "built", 1],
                     "scan": ["image", 1, '{"HIGH": 1}', '[]', None],
                     "trial": None, "repair": None, "lifecycle": ["image", 0]}
@@ -389,7 +389,7 @@ class InventoryApiTest(unittest.TestCase):
             self.assertIsNone(api.snapshot_details(snapshot)["scan"]["counts"])
 
     def test_dashboard_receives_sanitized_project_model(self):
-        import dashboard_controller
+        from dashboard import dashboard_controller
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "projects").mkdir()
@@ -466,7 +466,7 @@ class InventoryApiTest(unittest.TestCase):
             self.assertNotIn("/secret/path", json.dumps(data))
 
     def test_detailed_inventory_preserves_dashboard_and_limits_paths_by_default(self):
-        import dashboard_node
+        from dashboard import dashboard_node
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "compose_files": "/private/compose.yml", "source": {"kind": "remote", "dockerfile": "/private/unused"}, "registry": {"state": "ok", "version": 2}, "scan": {"state": "complete", "eosl": True, "family": "alpine", "release": "3.1", "counts": {}}, "compose_tag": {"state": "unknown", "scope": "running"}}
             run = ("complete", "done", 123)

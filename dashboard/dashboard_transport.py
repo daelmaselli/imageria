@@ -6,8 +6,8 @@ from urllib.parse import parse_qs
 import yaml
 from core import core_configuration
 from core import core_operations
-import dashboard_publication
-import dashboard_i18n
+from dashboard import dashboard_publication
+from dashboard import dashboard_i18n
 
 
 class DashboardFallback:

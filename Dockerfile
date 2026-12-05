@@ -10,5 +10,7 @@ COPY web ./web
 COPY schema ./schema
 COPY locale ./locale
 COPY core ./core
-COPY app.py http_transport.py dashboard_transport.py api.py dashboard.py dashboard_controller.py dashboard_i18n.py dashboard_node.py dashboard_publication.py node_inventory.py base_inspection.py compose_renovate.py ./
+COPY api ./api
+COPY dashboard ./dashboard
+COPY app.py ./
 CMD ["python", "-u", "app.py"]

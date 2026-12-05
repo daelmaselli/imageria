@@ -1,7 +1,7 @@
 """Workers for scheduled and manual checks."""
 import time
 
-import node_inventory
+from core import node_inventory
 
 
 def check_all(force, already_locked, release_lock, *, check_lock, config_lock, validate, read_config, db, active, run_check, run_image_check, log, on_start=None):

@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 import app
-import base_inspection as base
-import node_inventory as node
+from core import base_inspection as base
+from core import node_inventory as node
 
 
 def digest(c):

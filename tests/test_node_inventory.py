@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import app
-import node_inventory as node
+from core import node_inventory as node
 
 
 class NodeInventoryTest(unittest.TestCase):
@@ -385,7 +385,7 @@ class NodeInventoryTest(unittest.TestCase):
             inspect.assert_not_called()
 
     def test_pull_identity_fallback_is_used_only_for_matching_unambiguous_origin(self):
-        import base_inspection
+        from core import base_inspection
         item = self.item()
         image = {'Id': item['image_id'], 'Descriptor': {'digest': item['image_id']}, 'Identity': {'Pull': [{'Repository': 'docker.io/library/nginx'}]}}
         with mock.patch.object(base_inspection, 'docker_api', return_value=image):
@@ -418,8 +418,8 @@ class NodeInventoryTest(unittest.TestCase):
         self.assertIn('supported distribution version', text)
 
     def test_remote_descriptor_is_retrieved_even_with_repo_digest(self):
-        import base_inspection
-        import compose_renovate
+        from core import base_inspection
+        from core import compose_renovate
         item = self.item()
         item.update(descriptor='', compose_dir='', compose_files='')
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):

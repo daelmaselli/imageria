@@ -6,7 +6,7 @@ import socket
 import subprocess
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
-import node_inventory as node
+from core import node_inventory as node
 
 
 class DockerConnection(http.client.HTTPConnection):

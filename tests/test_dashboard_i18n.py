@@ -1,8 +1,9 @@
 import gettext
+from pathlib import Path
 import unittest
 from unittest import mock
 
-import dashboard_i18n
+from dashboard import dashboard_i18n
 
 class DashboardTranslationTest(unittest.TestCase):
     def test_english_and_missing_catalog_fall_back_to_original(self):
@@ -14,6 +15,7 @@ class DashboardTranslationTest(unittest.TestCase):
         with mock.patch.object(gettext, 'translation', return_value=mock.sentinel.catalog) as lookup:
             self.assertIs(dashboard_i18n.load_catalog('it'), mock.sentinel.catalog)
         self.assertEqual(lookup.call_args.kwargs['languages'], ['it'])
+        self.assertEqual(lookup.call_args.kwargs['localedir'], Path(__file__).resolve().parent.parent / 'locale')
         self.assertTrue(lookup.call_args.kwargs['fallback'])
 
     def test_shell_messages_use_the_selected_catalog(self):

@@ -247,7 +247,7 @@ def scan_local(item, scan_image):
 
 def verify_tag_candidate(reference, item, scan_image):
     """Scan one candidate by immutable registry digest and requested platform."""
-    import compose_renovate
+    from core import compose_renovate
     if not compose_renovate.valid_image(reference):
         return {"state": "unknown", "reference": "", "detail": "Invalid candidate reference."}
     platform = '/'.join(filter(None, (item.get("os"), item.get("arch"), item.get("variant"))))
@@ -289,8 +289,8 @@ def perform(db, scan_image, stack=None, renovate=None):
                 item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventory collected; checks in progress." if not stack else "Stack " + stack + " check in progress.", time.time()))
-        import base_inspection
-        import compose_renovate
+        from core import base_inspection
+        from core import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
         runtime_tag_checks, candidate_checks = {}, {}
         for item in items:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 def load_catalog(language=None):
     """Load a selected catalog, falling back to the original English messages."""
-    return gettext.translation('imageria', localedir=Path(__file__).with_name('locale'),
+    return gettext.translation('imageria', localedir=Path(__file__).resolve().parent.parent / 'locale',
                                languages=[language or 'en'], fallback=True)
 
 

@@ -1,6 +1,6 @@
 import unittest
 
-import dashboard_publication
+from dashboard import dashboard_publication
 
 
 class PublicationPageTest(unittest.TestCase):

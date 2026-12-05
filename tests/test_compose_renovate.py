@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 import app
-import compose_renovate as cr
-import node_inventory as node
+from core import compose_renovate as cr
+from core import node_inventory as node
 
 
 def report(deps, warnings=False):
@@ -153,7 +153,7 @@ class ComposeRenovateTest(unittest.TestCase):
         self.assertNotIn('eosl', result)
 
     def test_worker_only_looks_up_running_reference_for_remote_eol(self):
-        import base_inspection
+        from core import base_inspection
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             item = {'id': 'remote', 'project': 'p', 'service': 'web', 'name': 'web', 'reference': 'nginx:1.27-alpine', 'compose_dir': '/unavailable', 'compose_files': '/unavailable/compose.yaml', 'image_id': 'sha256:' + 'a' * 64, 'os': 'linux', 'arch': 'amd64', 'variant': '', 'repo_digests': []}
             proposal = {'state': 'partial', 'scope': 'running', 'updates': [{'old': item['reference'], 'new': 'nginx:1.31-alpine'}]}
@@ -168,7 +168,7 @@ class ComposeRenovateTest(unittest.TestCase):
             self.assertEqual(stored['compose_tag']['scope'], 'running')
 
     def test_stack_worker_records_remote_tag_result_without_touching_local_build(self):
-        import base_inspection
+        from core import base_inspection
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             shared = {'project': 'p', 'compose_dir': '/unavailable', 'compose_files': '/unavailable/compose.yaml', 'image_id': 'sha256:' + 'a' * 64, 'os': 'linux', 'arch': 'amd64', 'variant': '', 'repo_digests': []}
             remote = dict(shared, id='remote', service='web', name='web', reference='alpine:3.17')

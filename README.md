@@ -45,7 +45,7 @@ Il confronto è riferito all'ultima scansione registrata e non prova che una CVE
 
 ## Struttura del progetto
 
-I moduli del core sono in `core/`, le risorse della dashboard in `web/`, il contratto OpenAPI in `schema/` e i test in `tests/`. I file di avvio e i collegamenti tra API e dashboard restano nella directory principale. La configurazione e i dati attivi restano in `data/`.
+I moduli del core sono in `core/`, quelli dell’API in `api/` e quelli della dashboard in `dashboard/`. Le risorse del browser sono in `web/`, il contratto OpenAPI in `schema/` e i test in `tests/`. Il punto di avvio `app.py` e i file Docker restano nella directory principale. La configurazione e i dati attivi restano in `data/`.
 
 ## Avvio
 

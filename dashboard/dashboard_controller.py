@@ -1,9 +1,9 @@
 """Prepare server-rendered dashboard views from application services."""
 import yaml
 
-import api
-import dashboard
-import dashboard_node
+from api import api
+from dashboard import dashboard
+from dashboard import dashboard_node
 
 
 def render_node(context, active):

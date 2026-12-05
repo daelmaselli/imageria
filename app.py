@@ -18,11 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import yaml
-import node_inventory
-import api
-import dashboard_node
-import dashboard_publication
-import dashboard_controller
+from core import node_inventory
+from api import api
+from dashboard import dashboard_node
+from dashboard import dashboard_publication
+from dashboard import dashboard_controller
 from core import core_operations
 from core import core_configuration
 from core import core_storage
@@ -36,7 +36,7 @@ from core import core_publication
 from core import core_build
 from core import core_trials
 from core import core_workers
-import http_transport
+from api import http_transport
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
 CONFIG = DATA / "config.yaml"

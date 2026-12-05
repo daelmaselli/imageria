@@ -9,7 +9,7 @@ import subprocess
 
 import yaml
 
-import node_inventory as node
+from core import node_inventory as node
 
 
 def valid_image(value):

@@ -3,7 +3,7 @@ import hashlib
 import html
 import json
 
-from dashboard_i18n import tr
+from dashboard.dashboard_i18n import tr
 
 
 def escape(value):
