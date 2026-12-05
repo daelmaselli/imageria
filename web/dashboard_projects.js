@@ -16,12 +16,12 @@ function renderProjects(model, status, csrf) {
     let sourceStatus, sourceDetail, sourceStyle;
     if (active(name, 'source')) [sourceStatus, sourceDetail, sourceStyle] = ['In progress', 'Source check in progress', 'running'];
     else if (!state) [sourceStatus, sourceDetail, sourceStyle] = ['Pending', 'Not checked yet', 'pending'];
-    else if (state.error) [sourceStatus, sourceDetail, sourceStyle] = ['Error', `${state.error} Remote state unknown.`, 'error'];
-    else if (!built && cfg.build_configured) [sourceStatus, sourceDetail, sourceStyle] = ['Build needed', `${remote ? 'Remote commit' : 'Source fingerprint'}: ${short(state.fingerprint)} · no candidate available.`, 'warning'];
-    else if (stale) [sourceStatus, sourceDetail, sourceStyle] = ['Changes available', `${remote ? 'Remote commit' : 'Source fingerprint'}: ${short(current)} · last candidate: ${short(built)}. A new build is needed.`, 'warning'];
-    else if (built) [sourceStatus, sourceDetail, sourceStyle] = ['OK', `${remote ? 'Remote commit' : 'Source'} and last candidate: ${short(current)}`, 'ok'];
-    else if (state.previous && state.fingerprint !== state.previous) [sourceStatus, sourceDetail, sourceStyle] = ['Attention', `Changes detected: ${short(state.fingerprint)} · initial baseline: ${short(state.previous)}`, 'warning'];
-    else [sourceStatus, sourceDetail, sourceStyle] = ['OK', `No changes · baseline: ${short(state.fingerprint)}`, 'ok'];
+    else if (state.error) [sourceStatus, sourceDetail, sourceStyle] = ['Error', dashboardFormat('{diagnostic} Remote state unknown.', {diagnostic: state.error}), 'error'];
+    else if (!built && cfg.build_configured) [sourceStatus, sourceDetail, sourceStyle] = ['Build needed', dashboardFormat('{label}: {revision} · no candidate available.', {label: dashboardText(remote ? 'Remote commit' : 'Source fingerprint'), revision: short(state.fingerprint)}), 'warning'];
+    else if (stale) [sourceStatus, sourceDetail, sourceStyle] = ['Changes available', dashboardFormat('{label}: {revision} · last candidate: {candidate}. A new build is needed.', {label: dashboardText(remote ? 'Remote commit' : 'Source fingerprint'), revision: short(current), candidate: short(built)}), 'warning'];
+    else if (built) [sourceStatus, sourceDetail, sourceStyle] = ['OK', dashboardFormat('{label} and last candidate: {revision}', {label: dashboardText(remote ? 'Remote commit' : 'Source'), revision: short(current)}), 'ok'];
+    else if (state.previous && state.fingerprint !== state.previous) [sourceStatus, sourceDetail, sourceStyle] = ['Attention', dashboardFormat('Changes detected: {revision} · initial baseline: {baseline}', {revision: short(state.fingerprint), baseline: short(state.previous)}), 'warning'];
+    else [sourceStatus, sourceDetail, sourceStyle] = ['OK', dashboardFormat('No changes · baseline: {baseline}', {baseline: short(state.fingerprint)}), 'ok'];
     const image = build?.image && scan?.image === build.image ? build.image : cfg.image;
     let imageStatus, imageDetail, imageStyle;
     if (!image) [imageStatus, imageDetail, imageStyle] = ['Not configured', 'Add image to the YAML file.', 'pending'];
@@ -36,8 +36,8 @@ function renderProjects(model, status, csrf) {
       if (life?.image === image && life.end_of_support) { imageStatus = 'Out of support'; imageStyle = 'warning'; imageDetail += ' · Operating system out of support: the scan may be incomplete.'; }
       else if (!life || life.image !== image || life.end_of_support == null) { imageStatus = 'Attention'; imageStyle = 'warning'; imageDetail += ' · Operating system support undetermined.'; }
     }
-    if (stale && scan?.image === image) imageDetail += ` · Previous candidate result (commit ${short(built)}).`;
-    else if (remote && built && !current && scan?.image === image) imageDetail += ` · Result for commit ${short(built)}; remote state unknown.`;
+    if (stale && scan?.image === image) imageDetail += dashboardFormat(' · Previous candidate result (commit {revision}).', {revision: short(built)});
+    else if (remote && built && !current && scan?.image === image) imageDetail += dashboardFormat(' · Result for commit {revision}; remote state unknown.', {revision: short(built)});
     const findings = scan?.image === image && !scan.error ? scan.findings : null;
     const findingsHtml = findings?.length ? `<details><summary>Vulnerability details (first ${Math.min(100, findings.length)})</summary><ul>${findings.slice(0, 100).map(f => `<li><b>${esc(f.id)}</b> · ${esc(f.severity)} · ${esc(f.package)} ${esc(f.installed)} · fix: ${esc(f.fixed || 'not specified')}</li>`).join('')}</ul></details>` : '';
     let buildStatus, buildStyle;

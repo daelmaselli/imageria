@@ -35,9 +35,9 @@ class DashboardActionsTest(unittest.TestCase):
         listener({target:new HTMLFormElement('/publish',{ticket:'123',visibility_confirmed:'yes'}),preventDefault(){}});
         listener({target:new HTMLFormElement('/publish',{ticket:'456'}),preventDefault(){}});
         listener({target:new HTMLFormElement('/config',{config:'projects: []',revision:'rev'}),preventDefault(){}});
-        window.dashboardMessages={'Before publication':'Anteprima'};
+        window.dashboardMessages={'Before publication':'Anteprima', '{label}: {revision}':'{revision} — {label}'};
         showPublicationPreview({ticket:'token',project:'<site>',destination:'ghcr.io/a/b:tag',candidate:{image:'candidate',image_id:'sha256:abc',revision:'rev',counts:{CRITICAL:1},eosl:false}});
-        JSON.stringify({requests,preview:document.preview});'''
+        JSON.stringify({requests,preview:document.preview,formatted:dashboardFormat('{label}: {revision}', {label:'Source',revision:'abc'})});'''
         source = (stubs + (Path(__file__).resolve().parent.parent / 'web' / 'dashboard_actions.js').read_text() + exercises).encode()
         ctx = js.JSGlobalContextCreate(None)
         script = js.JSStringCreateWithUTF8CString(source)
@@ -50,6 +50,7 @@ class DashboardActionsTest(unittest.TestCase):
             js.JSStringGetUTF8CString(value_string, result, len(result))
             self.assertFalse(exception.value, result.value.decode())
             output = json.loads(result.value)
+            self.assertEqual(output['formatted'], 'abc — Source')
             self.assertEqual(output["requests"], [
                 ['/api/v1/project-operations', {'project': 'site', 'operation': 'source'}],
                 ['/api/v1/node-checks', {'stack': 'stack'}],

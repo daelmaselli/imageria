@@ -3,6 +3,12 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid " · Previous candidate result (commit {revision})."
+msgstr ""
+
+msgid " · Result for commit {revision}; remote state unknown."
+msgstr ""
+
 msgid "Action available"
 msgstr ""
 
@@ -28,6 +34,9 @@ msgid "Cancel"
 msgstr ""
 
 msgid "Changes available"
+msgstr ""
+
+msgid "Changes detected: {revision} · initial baseline: {baseline}"
 msgstr ""
 
 msgid "Check all sources and public images"
@@ -132,6 +141,9 @@ msgstr ""
 msgid "No action identified"
 msgstr ""
 
+msgid "No changes · baseline: {baseline}"
+msgstr ""
+
 msgid "No image is available for this scan."
 msgstr ""
 
@@ -183,6 +195,9 @@ msgstr ""
 msgid "Remote"
 msgstr ""
 
+msgid "Remote commit"
+msgstr ""
+
 msgid "Remote state unknown"
 msgstr ""
 
@@ -202,6 +217,12 @@ msgid "Scan with Trivy"
 msgstr ""
 
 msgid "Scanned image"
+msgstr ""
+
+msgid "Source"
+msgstr ""
+
+msgid "Source fingerprint"
 msgstr ""
 
 msgid "Source revision"
@@ -268,4 +289,16 @@ msgid "Update suggested"
 msgstr ""
 
 msgid "Your container image workshop"
+msgstr ""
+
+msgid "{diagnostic} Remote state unknown."
+msgstr ""
+
+msgid "{label} and last candidate: {revision}"
+msgstr ""
+
+msgid "{label}: {revision} · last candidate: {candidate}. A new build is needed."
+msgstr ""
+
+msgid "{label}: {revision} · no candidate available."
 msgstr ""

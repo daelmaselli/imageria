@@ -4,6 +4,11 @@ function dashboardText(message) {
   return (window.dashboardMessages && window.dashboardMessages[message]) || message;
 }
 
+function dashboardFormat(message, values) {
+  return dashboardText(message).replace(/\{([a-z_]+)\}/g,
+    (placeholder, key) => Object.hasOwn(values, key) ? String(values[key] ?? '') : placeholder);
+}
+
 function showPublicationPreview(preview) {
   const candidate = preview.candidate;
   if (!candidate || !candidate.counts || !preview.ticket || !preview.project || !preview.destination) {
