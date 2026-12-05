@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import base64
 import io
 import tempfile
@@ -367,6 +368,43 @@ class InventoryApiTest(unittest.TestCase):
             adapted_run, adapted = dashboard_node.inventory_view(detailed)
             self.assertEqual(dashboard_node.render_node(set(), run, [item], app.csrf_token),
                              dashboard_node.render_node(set(), adapted_run, adapted, app.csrf_token))
+
+    def test_api_storage_errors_and_invalid_json_are_structured(self):
+        for path, target in (("/api/v1/operations/123", "get_operation"),
+                             ("/api/v1/project-checks", "start_all_project_checks")):
+            with self.subTest(path=path):
+                handler = object.__new__(app.Handler)
+                handler.path = path
+                handler.wfile = io.BytesIO()
+                handler.authenticate = mock.Mock(return_value=True)
+                handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                handler.headers = {"Content-Type": "application/json", "Content-Length": "2"}
+                handler.rfile = io.BytesIO(b"{}")
+                with mock.patch.object(core_operations, target, side_effect=sqlite3.OperationalError("private path")):
+                    (handler.do_GET if "/operations/" in path else handler.do_POST)()
+                handler.send_response.assert_called_once_with(503)
+                self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "storage_unavailable")
+                self.assertNotIn(b"private path", handler.wfile.getvalue())
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/project-checks"
+        handler.wfile, handler.rfile = io.BytesIO(), io.BytesIO(b"{")
+        handler.headers = {"Content-Type": "application/json", "Content-Length": "1"}
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.do_POST()
+        self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "invalid_request")
+
+    def test_inventory_storage_failure_returns_structured_error_without_details(self):
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/stacks"
+        handler.wfile = io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(api, "list_stacks", side_effect=sqlite3.OperationalError("private path")):
+            handler.do_GET()
+        handler.send_response.assert_called_once_with(503)
+        self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "inventory_unavailable")
+        self.assertNotIn(b"private path", handler.wfile.getvalue())
 
     def test_inventory_exposes_results_without_internal_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

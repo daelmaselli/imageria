@@ -4,6 +4,7 @@ import hmac
 import json
 from pathlib import Path
 import subprocess
+import sqlite3
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
@@ -65,6 +66,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def json_response(self, result, status=200):
+        body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_GET(self):
         if not self.authenticate():
             return
@@ -111,17 +124,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if urlparse(self.path).path.startswith("/api/v1/operations/"):
             operation_id = urlparse(self.path).path.removeprefix("/api/v1/operations/")
-            operation = core_operations.get_operation(self.context.db, operation_id)
-            body = json.dumps(operation if operation else {"error": {"code": "operation_not_found"}}).encode("utf-8")
-            self.send_response(200 if operation else 404)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
             try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+                operation = core_operations.get_operation(self.context.db, operation_id)
+            except sqlite3.Error:
+                self.json_response({"error": {"code": "storage_unavailable"}}, 503)
+                return
+            self.json_response(operation if operation else {"error": {"code": "operation_not_found"}}, 200 if operation else 404)
             return
         if urlparse(self.path).path == "/api/v1/projects":
             try:
@@ -130,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
                 result, status = api.list_projects(projects, self.context.db), 200
             except (OSError, ValueError, yaml.YAMLError):
                 result, status = {"error": {"code": "configuration_unavailable"}}, 503
+            except sqlite3.Error:
+                result, status = {"error": {"code": "storage_unavailable"}}, 503
             body = json.dumps(result, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -145,7 +155,12 @@ class Handler(BaseHTTPRequestHandler):
             with self.context.ACTIVE_LOCK:
                 active = ("__node__", "inventory") in self.context.ACTIVE
             include_details = parse_qs(urlparse(self.path).query).get("details") == ["true"]
-            body = json.dumps(api.list_stacks(self.context.db, active, include_details), ensure_ascii=False).encode("utf-8")
+            try:
+                result = api.list_stacks(self.context.db, active, include_details)
+            except (sqlite3.Error, ValueError, TypeError, KeyError):
+                self.json_response({"error": {"code": "inventory_unavailable"}}, 503)
+                return
+            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -183,7 +198,10 @@ class Handler(BaseHTTPRequestHandler):
                 limit = 1048576 if self.path == "/api/v1/configuration" else 16384
                 if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= limit:
                     raise ValueError("invalid_request")
-                data = json.loads(self.rfile.read(length))
+                try:
+                    data = json.loads(self.rfile.read(length))
+                except (ValueError, UnicodeError) as exc:
+                    raise ValueError("invalid_request") from exc
                 if not isinstance(data, dict):
                     raise ValueError("invalid_request")
                 if self.path == "/api/v1/project-checks":
@@ -234,6 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, result = 400, {"error": error}
             except yaml.YAMLError:
                 status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if self.path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
+            except sqlite3.Error:
+                status, result = 503, {"error": {"code": "storage_unavailable"}}
             except OSError:
                 status, result = 503, {"error": {"code": "configuration_unavailable"}}
             body = json.dumps(result).encode("utf-8")
