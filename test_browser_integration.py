@@ -290,6 +290,13 @@ class BrowserIntegrationTest(unittest.TestCase):
                     fallback = request('GET', prefix + '/source')
                     self.assertIn('name="csrf"', fallback)
                     self.assertIn('Configuration', fallback)
+                    element_key = 'element-6066-11e4-a52e-4f735466cecf'
+                    field = request('POST', prefix + '/element', {'using': 'css selector', 'value': 'form[action="/config"] textarea'})[element_key]
+                    request('POST', prefix + '/element/' + field + '/clear', {})
+                    request('POST', prefix + '/element/' + field + '/value', {'text': 'projects: []\n# no script\n'})
+                    button = request('POST', prefix + '/element', {'using': 'css selector', 'value': 'form[action="/config"] button'})[element_key]
+                    request('POST', prefix + '/element/' + button + '/click', {})
+                    self.assertIn('no script', (root / 'config.yaml').read_text())
                 finally:
                     if session:
                         try:
