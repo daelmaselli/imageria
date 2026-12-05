@@ -25,6 +25,10 @@ async function loadShellTranslations() {
     if (!response.ok) return;
     const messages = await response.json();
     window.dashboardMessages = messages;
+    // Re-render API-driven views after the catalog arrives.
+    lastSnapshot = null;
+    lastProjects = null;
+    refreshNodeInventory();
     for (const element of document.querySelectorAll('[data-i18n]')) {
       const translated = messages[element.dataset.i18n];
       if (typeof translated === 'string') element.textContent = translated;

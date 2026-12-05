@@ -32,5 +32,15 @@ def shell_messages():
                 'The configuration changed. Reload the page before saving.', 'Another operation is already in progress.',
                 'The project or its build configuration was not found.', 'The stack is not in the inventory. Run a full inventory first.',
                 'No image is available for this scan.', 'The configuration is unavailable or invalid.',
-                'The server could not complete the request.', 'The request could not be completed: ')
+                'The server could not complete the request.', 'The request could not be completed: ',
+                'In progress', 'Pending', 'Error', 'Build needed', 'Changes available', 'Attention',
+                'OK', 'Not configured', 'Scan complete', 'Out of support', 'Update needed',
+                'Configuration changed', 'Remote state unknown', 'Source state unknown', 'Interrupted',
+                'Complete', 'Partial', 'Check source', 'Check with Renovate', 'Build the new version',
+                'Scan with Trivy', 'Review before push', 'Analyzes without modifying files.',
+                'Checks the image; does not publish.', 'Does not publish: opens a preview only.',
+                'Update available', 'System out of support', 'Essential checks incomplete', 'Up to date',
+                'Check in progress', 'Check incomplete', 'Action available', 'No update detected',
+                'No action identified', 'Unverified', 'Current image', 'Not applicable',
+                'No update suggested', 'Update suggested', 'Partial analysis')
     return {message: tr(message) for message in messages}

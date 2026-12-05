@@ -267,7 +267,7 @@ def render(view, message="", watch_check=False):
         const failed = results.some(result => result.error);
         errorBox.hidden = !failed;
         errorBox.textContent = failed ? 'Could not refresh all results. Displayed information may be out of date; retrying automatically.' : '';
-        const projectSnapshot = JSON.stringify([projects, status]);
+        const projectSnapshot = JSON.stringify([projects, status, window.dashboardMessages]);
         const current = document.getElementById('project-grid');
         if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {{
           pendingProjectRefresh = Boolean(current.querySelector('details[open]'));
@@ -277,7 +277,7 @@ def render(view, message="", watch_check=False):
             lastProjects = projectSnapshot;
           }}
         }}
-        const snapshot = JSON.stringify([inventory, status]);
+        const snapshot = JSON.stringify([inventory, status, window.dashboardMessages]);
         if (inventory.error || status.error || snapshot === lastSnapshot) return;
         const nodeCurrent = document.getElementById('node-grid');
         if (!nodeCurrent) return;

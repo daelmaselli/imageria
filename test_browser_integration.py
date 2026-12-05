@@ -124,6 +124,19 @@ class BrowserIntegrationTest(unittest.TestCase):
                         }).catch(error => done({error: String(error)}));
                     """, 'args': []})
                     self.assertEqual(project_parity['legacy'], project_parity['modern'])
+                    localized = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([projects, status]) => {
+                          const original = window.dashboardMessages;
+                          window.dashboardMessages = {'Error': 'Errore', 'Check source': 'Controlla sorgente'};
+                          const card = document.createElement('div'); card.innerHTML = renderProjects(projects, status, 'token');
+                          window.dashboardMessages = original;
+                          done(card.textContent);
+                        }).catch(error => done('ERROR: ' + error));
+                    """, 'args': []})
+                    self.assertIn('Errore', localized)
+                    self.assertIn('Controlla sorgente', localized)
                     node = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
