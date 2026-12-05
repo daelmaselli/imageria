@@ -49,6 +49,13 @@ class BrowserIntegrationTest(unittest.TestCase):
                              'renovate': {'state': 'partial', 'updates': [{'dependency': 'alpine', 'current': '3', 'new': '4', 'diff': '+FROM alpine:4'}], 'warnings': ['partial']},
                              'compose_tag': {'state': 'not_applicable'}}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-2', json.dumps(local)))
+                    interrupted = {'id': 'container-3', 'project': 'other', 'service': 'db', 'name': 'other-db',
+                                   'reference': 'db:old', 'image_id': 'sha256:ghi', 'actual_origin': 'unknown',
+                                   'source': {'kind': 'checking'}, 'registry': {'state': 'ok', 'version': 1},
+                                   'scan': {'state': 'running'}, 'compose_tag': {'state': 'running'},
+                                   'previous': {'scan': {'state': 'complete', 'counts': {'HIGH': 2}},
+                                                'compose_tag': {'state': 'updates', 'updates': [{'old': 'db:1', 'new': 'db:2'}]}}}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-3', json.dumps(interrupted)))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
@@ -130,7 +137,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                           window.fetch = (...args) => { window.__paths.push(args[0]); return realFetch(...args); };
                           refreshNodeInventory().then(() => done({text: document.getElementById('node-grid').textContent,
                             open: document.querySelector('[data-detail="service-container-1"]').open,
-                            dot: document.querySelector('.service-row .status-dot').className, paths: window.__paths}));
+                            dot: document.querySelector('[data-detail="service-container-1"] .status-dot').className, paths: window.__paths}));
                         }).catch(error => done({error: String(error)}));
                     """, 'args': []})
                     self.assertIn('CVE-1', node['text'])
@@ -250,7 +257,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                       } waitForForm();
                     """, 'args': []})
                     with mock.patch('core_operations.start_node_check', return_value='op') as node_check:
-                        request('POST', prefix + '/execute/sync', {'script': "document.querySelector('.stack-check').requestSubmit()", 'args': []})
+                        request('POST', prefix + '/execute/sync', {'script': "document.querySelector('.stack-check input[value=\"stack\"]').form.requestSubmit()", 'args': []})
                         deadline = time.monotonic() + 5
                         while not node_check.called:
                             if time.monotonic() > deadline:
