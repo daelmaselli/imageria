@@ -4,6 +4,7 @@ import json
 
 def node_results(db):
     with db() as con:
+        con.execute("BEGIN")
         run = con.execute("SELECT state, detail, updated FROM node_run WHERE id=1").fetchone()
         items = [json.loads(row[0]) for row in con.execute("SELECT data FROM node_containers")]
     return run, items
@@ -26,6 +27,7 @@ def project_results(db):
     }
     records = {}
     with db() as con:
+        con.execute("BEGIN")
         for kind, (query, fields) in queries.items():
             records[kind] = {}
             for row in con.execute(query):
