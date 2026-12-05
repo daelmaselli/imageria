@@ -22,7 +22,7 @@ import node_inventory
 import api
 import dashboard_node
 import dashboard_publication
-import dashboard
+import dashboard_controller
 import core_operations
 import core_configuration
 import core_storage
@@ -207,10 +207,7 @@ def confirm_publication(ticket, visibility_confirmed):
 
 
 def render_node(active):
-    response = api.list_stacks(db, ("__node__", "inventory") in active, include_details=True)
-    run, items = dashboard_node.inventory_view(response)
-    return dashboard_node.render_node(active, run, items, csrf_token)
-
+    return dashboard_controller.render_node(sys.modules[__name__], active)
 
 node_next_steps = dashboard_node.node_next_steps
 confirmed_from_updates = dashboard_node.confirmed_from_updates
@@ -230,23 +227,7 @@ def escape(value):
 
 
 def render(message="", watch_check=False):
-    try:
-        with LOCK:
-            raw = read_config()
-        projects = validate(raw)["projects"]
-        config_error = ""
-    except (OSError, ValueError, yaml.YAMLError) as exc:
-        raw = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else ""
-        projects, config_error = [], str(exc)
-    (states, scans, builds, trials, repairs, snapshots, publications, candidate_specs, candidate_ids, lifecycles, renovations) = dashboard.project_results_view(api.list_projects(projects, db))
-    with ACTIVE_LOCK:
-        active = set(ACTIVE)
-    view = (raw, projects, config_error, states, scans, builds, trials, repairs,
-            snapshots, publications, candidate_specs, candidate_ids, lifecycles,
-            renovations, active, csrf_token, render_node, compare_findings,
-            build_spec_hash)
-    return dashboard.render(view, message, watch_check)
-
+    return dashboard_controller.render(sys.modules[__name__], message, watch_check)
 
 class Handler(http_transport.Handler):
     context = sys.modules[__name__]
