@@ -1,9 +1,13 @@
 /* Dashboard forms use the public API when JavaScript is available. The
    existing form endpoints remain a fallback for browsers without scripts. */
+function dashboardText(message) {
+  return (window.dashboardMessages && window.dashboardMessages[message]) || message;
+}
+
 function showPublicationPreview(preview) {
   const candidate = preview.candidate;
   if (!candidate || !candidate.counts || !preview.ticket || !preview.project || !preview.destination) {
-    throw new Error('Invalid publication preview.');
+    throw new Error(dashboardText('Invalid publication preview.'));
   }
   const element = (tag, text) => {
     const node = document.createElement(tag);
@@ -12,30 +16,30 @@ function showPublicationPreview(preview) {
   };
   const page = element('main');
   page.style.cssText = 'font:16px system-ui;max-width:760px;margin:3rem auto;padding:0 1rem';
-  page.append(element('h1', 'Before publication'));
-  const notice = element('p'); notice.append(element('strong', 'Nothing has been published yet.')); page.append(notice);
-  for (const [label, value] of [['Project', preview.project], ['Destination', preview.destination],
-    ['Scanned image', candidate.image], ['Image ID', candidate.image_id], ['Source revision', candidate.revision]]) {
+  page.append(element('h1', dashboardText('Before publication')));
+  const notice = element('p'); notice.append(element('strong', dashboardText('Nothing has been published yet.'))); page.append(notice);
+  for (const [label, value] of [[dashboardText('Project'), preview.project], [dashboardText('Destination'), preview.destination],
+    [dashboardText('Scanned image'), candidate.image], [dashboardText('Image ID'), candidate.image_id], [dashboardText('Source revision'), candidate.revision]]) {
     const row = element('p', label + ': '); row.append(element('code', value)); page.append(row);
   }
   const counts = candidate.counts;
   const risk = candidate.eosl || counts.CRITICAL || counts.HIGH;
   const scan = element('div');
   scan.style.cssText = 'background:' + (risk ? '#ffe2df' : '#fff3d4') + ';border-left:6px solid ' + (risk ? '#aa2921' : '#a16d00') + ';padding:1rem';
-  scan.append(element('strong', 'Trivy results'));
+  scan.append(element('strong', dashboardText('Trivy results')));
   scan.append(element('p', ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'].map(level => level + ': ' + (counts[level] || 0)).join(' · ')));
-  scan.append(element('p', candidate.eosl === true ? 'The operating system is out of support; the scan may be incomplete.' : candidate.eosl === false ? 'The operating system is supported according to Trivy.' : 'Operating system support could not be determined.'));
+  scan.append(element('p', candidate.eosl === true ? dashboardText('The operating system is out of support; the scan may be incomplete.') : candidate.eosl === false ? dashboardText('The operating system is supported according to Trivy.') : dashboardText('Operating system support could not be determined.')));
   page.append(scan);
-  page.append(element('p', 'GHCR visibility is not verified: the package may be public or private. Check its settings on GitHub before continuing. Publishing can update the remote tag.'));
+  page.append(element('p', dashboardText('GHCR visibility is not verified: the package may be public or private. Check its settings on GitHub before continuing. Publishing can update the remote tag.')));
   const form = element('form'); form.method = 'post'; form.action = '/publish';
   const ticket = element('input'); ticket.type = 'hidden'; ticket.name = 'ticket'; ticket.value = preview.ticket; form.append(ticket);
   const label = element('label'); const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.name = 'visibility_confirmed'; checkbox.value = 'yes'; checkbox.required = true;
-  label.append(checkbox, document.createTextNode(' I checked the package visibility and want to continue.'));
+  label.append(checkbox, document.createTextNode(' ' + dashboardText('I checked the package visibility and want to continue.')));
   const row = element('p'); row.append(label); form.append(row);
-  const button = element('button', 'Publish to GHCR'); button.type = 'submit'; form.append(button, document.createTextNode(' '));
-  const cancel = element('a', 'Cancel'); cancel.href = '/'; form.append(cancel); page.append(form);
+  const button = element('button', dashboardText('Publish to GHCR')); button.type = 'submit'; form.append(button, document.createTextNode(' '));
+  const cancel = element('a', dashboardText('Cancel')); cancel.href = '/'; form.append(cancel); page.append(form);
   document.body.replaceChildren(page);
-  document.title = 'Confirm publication';
+  document.title = dashboardText('Confirm publication');
   window.scrollTo(0, 0);
 }
 
@@ -87,15 +91,15 @@ document.addEventListener('submit', async (event) => {
     else window.location.reload();
   } catch (error) {
     const errors = {
-      configuration_conflict: 'The configuration changed. Reload the page before saving.',
-      operation_in_progress: 'Another operation is already in progress.',
-      project_not_found: 'The project or its build configuration was not found.',
-      stack_not_found: 'The stack is not in the inventory. Run a full inventory first.',
-      image_not_available: 'No image is available for this scan.',
-      configuration_unavailable: 'The configuration is unavailable or invalid.',
-      request_failed: 'The server could not complete the request.'
+      configuration_conflict: dashboardText('The configuration changed. Reload the page before saving.'),
+      operation_in_progress: dashboardText('Another operation is already in progress.'),
+      project_not_found: dashboardText('The project or its build configuration was not found.'),
+      stack_not_found: dashboardText('The stack is not in the inventory. Run a full inventory first.'),
+      image_not_available: dashboardText('No image is available for this scan.'),
+      configuration_unavailable: dashboardText('The configuration is unavailable or invalid.'),
+      request_failed: dashboardText('The server could not complete the request.')
     };
-    window.alert(errors[error.message] || 'The request could not be completed: ' + error.message);
+    window.alert(errors[error.message] || dashboardText('The request could not be completed: ') + error.message);
     buttons.forEach(button => { button.disabled = false; });
   }
 });

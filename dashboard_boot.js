@@ -24,6 +24,7 @@ async function loadShellTranslations() {
     const response = await fetch('/dashboard-translations.json', {cache: 'no-store'});
     if (!response.ok) return;
     const messages = await response.json();
+    window.dashboardMessages = messages;
     for (const element of document.querySelectorAll('[data-i18n]')) {
       const translated = messages[element.dataset.i18n];
       if (typeof translated === 'string') element.textContent = translated;
