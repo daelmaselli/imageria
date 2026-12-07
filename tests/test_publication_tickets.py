@@ -1,10 +1,13 @@
 """Publication confirmation must stay explicit, fresh and one-use."""
 import copy
 import threading
+import tempfile
+from pathlib import Path
 import unittest
 from unittest import mock
 
 from core import core_publication
+from core import core_storage
 
 
 class PublicationTicketTest(unittest.TestCase):
@@ -82,3 +85,18 @@ class PublicationTicketTest(unittest.TestCase):
         self.assertCountEqual(outcomes, ['operation', 'rejected'])
         launched.assert_called_once()
         self.assertFalse(self.lock.locked())
+
+    def test_preview_does_not_invent_support_for_invalid_saved_flag(self):
+        image_id = 'sha256:' + 'a' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            db = lambda: core_storage.database(Path(tmp) / 'state.sqlite3')
+            with db() as con:
+                con.execute('INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)', ('site', 'ready', 'candidate', 'rev', '', 1))
+                con.execute('INSERT INTO candidate_ids VALUES (?, ?, ?, ?)', ('site', 'candidate', image_id, 'rev'))
+                con.execute('INSERT INTO candidate_specs VALUES (?, ?, ?)', ('site', image_id, core_publication.build_spec_hash(self.project)))
+                con.execute('INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, ?)', ('site', 'candidate', 1, '{}', '[]', None))
+                con.execute('INSERT INTO scan_lifecycle VALUES (?, ?, ?)', ('site', 'candidate', 'false'))
+            self.assertIsNone(core_publication.candidate_for_publish(self.project, db)['eosl'])
+            with db() as con:
+                con.execute('UPDATE scan_lifecycle SET eosl=1 WHERE name=?', ('site',))
+            self.assertIs(core_publication.candidate_for_publish(self.project, db)['eosl'], True)

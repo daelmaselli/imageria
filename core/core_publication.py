@@ -9,6 +9,7 @@ import re
 import secrets
 
 from core import core_operations
+from core import core_views
 
 
 def candidate_for_publish(project, db):
@@ -22,7 +23,7 @@ def candidate_for_publish(project, db):
         raise ValueError("A current candidate with a successful scan is required; rebuild first.")
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", candidate[1]):
         raise ValueError("Invalid candidate image ID.")
-    return {"image": candidate[0], "image_id": candidate[1], "revision": candidate[2], "counts": json.loads(scan[1]), "eosl": bool(life[1]) if life and life[0] == candidate[0] and life[1] is not None else None}
+    return {"image": candidate[0], "image_id": candidate[1], "revision": candidate[2], "counts": json.loads(scan[1]), "eosl": core_views.support_value(life[1]) if life and life[0] == candidate[0] else None}
 
 
 def already_published(name, destination, image_id, db):
