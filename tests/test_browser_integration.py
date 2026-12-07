@@ -228,6 +228,15 @@ class BrowserIntegrationTest(unittest.TestCase):
                     """, 'args': []})
                     self.assertTrue(failure['visible'])
                     self.assertIn('CVE-1', failure['text'])
+                    recovered = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      refreshNodeInventory().then(() => done({hidden: document.getElementById('refresh-error').hidden,
+                        open: document.querySelector('[data-detail="service-container-1"]').open,
+                        text: document.getElementById('node-grid').textContent}));
+                    """, 'args': []})
+                    self.assertTrue(recovered['hidden'])
+                    self.assertTrue(recovered['open'])
+                    self.assertIn('CVE-1', recovered['text'])
                     rendered = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
