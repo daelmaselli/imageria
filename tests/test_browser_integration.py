@@ -72,6 +72,21 @@ class BrowserIntegrationTest(unittest.TestCase):
                               'base_digest': {'state': 'probable', 'materials': [{'reference': 'alpine@sha256:a', 'state': 'unknown', 'pinned': True}]},
                               'renovate': {'state': 'unknown'}, 'compose_tag': {'state': 'not_applicable'}}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-5', json.dumps(pinned)))
+                    verified = {'id': 'container-6', 'project': 'other', 'service': 'candidate', 'name': 'other-candidate',
+                                'reference': 'image:old', 'image_id': 'sha256:pqr', 'actual_origin': 'remote',
+                                'source': {'kind': 'remote'}, 'os': 'linux', 'arch': 'amd64',
+                                'registry': {'state': 'ok', 'version': 2, 'remote_manifest': 'sha256:manifest', 'remote_config': 'sha256:config'},
+                                'scan': {'state': 'complete', 'counts': {'CRITICAL': 0, 'HIGH': 0}, 'family': 'debian', 'release': '10', 'eosl': True},
+                                'compose_tag': {'state': 'updates', 'file': '/allowed/compose.yml', 'configured': 'image:old', 'updates': [{'old': 'image:old', 'new': 'image:new'}]},
+                                'candidate_check': {'state': 'complete', 'reference': 'image:new', 'digest': 'sha256:new', 'platform': 'linux/amd64', 'family': 'debian', 'release': '12', 'eosl': False}}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-6', json.dumps(verified)))
+                    probable = {'id': 'container-7', 'project': 'other', 'service': 'probable', 'name': 'other-probable',
+                                'reference': 'local:probable', 'image_id': 'sha256:stu', 'actual_origin': 'local',
+                                'source': {'kind': 'local'}, 'registry': {'state': 'not_applicable', 'version': 2},
+                                'scan': {'state': 'complete', 'counts': {'CRITICAL': 0}, 'eosl': False},
+                                'base_digest': {'state': 'probable', 'candidates': [{'tags': ['alpine:3'], 'layers': 2}]},
+                                'renovate': {'state': 'ok', 'updates': []}, 'compose_tag': {'state': 'not_applicable'}}
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-7', json.dumps(probable)))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
