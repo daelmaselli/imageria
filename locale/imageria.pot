@@ -3,6 +3,9 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid " Docker reports: {paths}."
+msgstr ""
+
 msgid " Last successful candidate: {kind} {revision}."
 msgstr ""
 
@@ -63,6 +66,9 @@ msgstr ""
 msgid "Already published"
 msgstr ""
 
+msgid "Analysis in progress."
+msgstr ""
+
 msgid "Analyze the Dockerfile with Renovate without modifying it."
 msgstr ""
 
@@ -93,6 +99,9 @@ msgstr ""
 msgid "Build needed"
 msgstr ""
 
+msgid "Build provenance unavailable."
+msgstr ""
+
 msgid "Build the new version"
 msgstr ""
 
@@ -115,6 +124,9 @@ msgid "Candidate check {reference}: {system}, {state}. The scan covers the diges
 msgstr ""
 
 msgid "Candidate not applied: {old} → {new}."
+msgstr ""
+
+msgid "Candidate tags from the running image — Compose file unverified:"
 msgstr ""
 
 msgid "Candidate {reference} was not verified: {detail}"
@@ -183,6 +195,12 @@ msgstr ""
 msgid "Completed checks did not identify updates or vulnerabilities."
 msgstr ""
 
+msgid "Compose is inaccessible: the proposal concerns the running reference and does not identify a file change.{paths} Make the Compose file accessible and repeat the check to identify the line to change."
+msgstr ""
+
+msgid "Compose specifies a local build: no destination registry required."
+msgstr ""
+
 msgid "Compose stacks on the local node"
 msgstr ""
 
@@ -228,6 +246,9 @@ msgstr ""
 msgid "Do not put passwords or tokens in this file."
 msgstr ""
 
+msgid "Dockerfile analysis without modifications."
+msgstr ""
+
 msgid "Does not publish: opens a preview only."
 msgstr ""
 
@@ -244,6 +265,9 @@ msgid "Essential checks incomplete or operating system support undetermined."
 msgstr ""
 
 msgid "FROM versions · Renovate"
+msgstr ""
+
+msgid "File:"
 msgstr ""
 
 msgid "For a local build, consider a supported base in the Dockerfile and verify a new build before applying it."
@@ -294,6 +318,9 @@ msgstr ""
 msgid "In progress"
 msgstr ""
 
+msgid "Incomplete checks:"
+msgstr ""
+
 msgid "Interrupted"
 msgstr ""
 
@@ -307,6 +334,9 @@ msgid "Last attempt ({state}) per {image}: {details}"
 msgstr ""
 
 msgid "Last check:"
+msgstr ""
+
+msgid "Likely base"
 msgstr ""
 
 msgid "Loading configuration…"
@@ -429,16 +459,34 @@ msgstr ""
 msgid "Platform:"
 msgstr ""
 
+msgid "Previous Compose Renovate check: {state}; previous result, not confirmed by the new check."
+msgstr ""
+
 msgid "Previous result requires rechecking: the comparison method changed."
 msgstr ""
 
 msgid "Previous result: check the stack again"
 msgstr ""
 
+msgid "Previous scan for the same image: {state}, {count} findings."
+msgstr ""
+
 msgid "Project"
 msgstr ""
 
 msgid "Projects"
+msgstr ""
+
+msgid "Proposed changes — not applied:"
+msgstr ""
+
+msgid "Provenance available · bases current"
+msgstr ""
+
+msgid "Provenance available · update"
+msgstr ""
+
+msgid "Provenance includes unevaluated data: partial check."
 msgstr ""
 
 msgid "Publish to GHCR"
@@ -462,7 +510,16 @@ msgstr ""
 msgid "Remote commit"
 msgstr ""
 
+msgid "Remote configuration digest:"
+msgstr ""
+
+msgid "Remote manifest digest:"
+msgstr ""
+
 msgid "Remote state unknown"
+msgstr ""
+
+msgid "Renovate analyzes only image references; no files are modified."
 msgstr ""
 
 msgid "Renovate check interrupted; retry."
@@ -669,6 +726,9 @@ msgstr ""
 msgid "Unidentified"
 msgstr ""
 
+msgid "Unidentified or unverified"
+msgstr ""
+
 msgid "Unverified"
 msgstr ""
 
@@ -690,6 +750,9 @@ msgstr ""
 msgid "Verification candidate: {image}"
 msgstr ""
 
+msgid "Verified candidate digest: {digest} · platform: {platform}. A scan does not verify service compatibility or behavior."
+msgstr ""
+
 msgid "Vulnerability details (first {count})"
 msgstr ""
 
@@ -705,10 +768,25 @@ msgstr ""
 msgid "commit"
 msgstr ""
 
+msgid "comparison unverified"
+msgstr ""
+
+msgid "configured reference:"
+msgstr ""
+
+msgid "digest unchanged"
+msgstr ""
+
+msgid "digest-pinned reference"
+msgstr ""
+
 msgid "fix"
 msgstr ""
 
 msgid "in progress"
+msgstr ""
+
+msgid "new digest available"
 msgstr ""
 
 msgid "not detected"
@@ -718,6 +796,9 @@ msgid "not specified"
 msgstr ""
 
 msgid "out of support according to Trivy"
+msgstr ""
+
+msgid "recorded digest"
 msgstr ""
 
 msgid "repeat the check."
@@ -736,6 +817,9 @@ msgid "unverified"
 msgstr ""
 
 msgid "{count} critical"
+msgstr ""
+
+msgid "{count} matching initial layers"
 msgstr ""
 
 msgid "{count} other"

@@ -16,6 +16,20 @@ function dashboardFormat(message, values) {
     (placeholder, key) => Object.hasOwn(values, key) ? String(values[key] ?? '') : placeholder);
 }
 
+function dashboardMarkup(message, values, codeKeys = []) {
+  const escape = value => String(value ?? '').replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const template = dashboardTemplate(message);
+  let result = '', offset = 0;
+  for (const match of template.matchAll(/\{([a-z_]+)\}/g)) {
+    result += escape(template.slice(offset, match.index));
+    const value = escape(values[match[1]] ?? '');
+    result += codeKeys.includes(match[1]) ? `<code>${value}</code>` : value;
+    offset = match.index + match[0].length;
+  }
+  return result + escape(template.slice(offset));
+}
+
 function showPublicationPreview(preview) {
   const candidate = preview.candidate;
   if (!candidate || !candidate.counts || !preview.ticket || !preview.project || !preview.destination) {

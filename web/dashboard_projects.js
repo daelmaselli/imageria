@@ -2,17 +2,6 @@
    available as a fallback until the first successful API response. */
 function renderProjects(model, status, csrf) {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const formatMarkup = (message, values, codeKeys = []) => {
-    const template = dashboardTemplate(message);
-    let result = '', offset = 0;
-    for (const match of template.matchAll(/\{([a-z_]+)\}/g)) {
-      result += esc(template.slice(offset, match.index));
-      const value = esc(values[match[1]] ?? '');
-      result += codeKeys.includes(match[1]) ? `<code>${value}</code>` : value;
-      offset = match.index + match[0].length;
-    }
-    return result + esc(template.slice(offset));
-  };
   const active = (name, kind) => status.active.some(item => item.target === name && item.operation === kind);
   const short = value => String(value || '').slice(0, 12);
   const form = (action, name, label, note = '') => `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="name" value="${esc(name)}"><button>${esc(dashboardText(label))}</button>${note ? ' <small>' + esc(dashboardText(note)) + '</small>' : ''}</form>`;
@@ -73,13 +62,13 @@ function renderProjects(model, status, csrf) {
         const keys = list => new Set(list.map(f => JSON.stringify([f.id || '', f.package || ''])));
         const before = keys(trial.baseline_findings), after = keys(trial.candidate_findings);
         const fixed = [...before].filter(k => !after.has(k)).length, added = [...after].filter(k => !before.has(k)).length;
-        comparison = `<p>${formatMarkup('Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).', {image: trial.baseline_image, fixed, added, remaining: before.size - fixed}, ['image'])}</p>`;
+        comparison = `<p>${dashboardMarkup('Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).', {image: trial.baseline_image, fixed, added, remaining: before.size - fixed}, ['image'])}</p>`;
       }
       if (trial.reason) comparison += `<p>${esc(trial.reason)}</p>`;
       if (repair && repair.reference_image === trial.candidate_image) {
         comparison += `<p>${esc(dashboardFormat('Distribution: {distribution} · proposal verification: {state}', {distribution: repair.distribution || dashboardText('not detected'), state: repair.state}))}</p>`;
         if (repair.packages) comparison += `<p>${esc(dashboardFormat('Packages: {packages}', {packages: repair.packages.join(', ')}))}</p>`;
-        if (repair.image) comparison += `<p>${formatMarkup('Verification candidate: {image}', {image: repair.image}, ['image'])}</p>`;
+        if (repair.image) comparison += `<p>${dashboardMarkup('Verification candidate: {image}', {image: repair.image}, ['image'])}</p>`;
       }
       if (trial.proposal) comparison += `<details><summary>${esc(dashboardText('Show proposed change — not applied'))}</summary><pre>${esc(trial.proposal)}</pre></details><p>${esc(dashboardText('Applying the change is not yet available.'))}</p>`;
     }
@@ -95,7 +84,7 @@ function renderProjects(model, status, csrf) {
     if (cfg.publication_destination) {
       const target = cfg.publication_destination, pub = p.publication, cid = p.candidate;
       const published = pub?.state === 'complete' && pub.image === target && cid && build && cid.image === build.image && pub.image_id === cid.image_id;
-      const last = pub ? `<p>${formatMarkup('Last attempt ({state}) per {image}: {details}', {state: pub.state, image: pub.image, details: pub.details}, ['image'])}</p>` : `<p>${esc(dashboardText('No publication attempt recorded.'))}</p>`;
+      const last = pub ? `<p>${dashboardMarkup('Last attempt ({state}) per {image}: {details}', {state: pub.state, image: pub.image, details: pub.details}, ['image'])}</p>` : `<p>${esc(dashboardText('No publication attempt recorded.'))}</p>`;
       const action = published ? `<p><strong class="ok">${esc(dashboardText('Already published'))}</strong> ${esc(dashboardText('This candidate was published to this tag; current registry state is unverified.'))}</p>` : form('/publish-preview', name, 'Review before push', 'Does not publish: opens a preview only.');
       publishing = `<section><div><b>${esc(dashboardText('5 · Push to registry'))}</b></div><p>${esc(dashboardText('Destination'))}: <code>${esc(target)}</code></p><p>${esc(dashboardText('GHCR visibility is unverified; it may be public or private.'))}</p>${last}${action}</section>`;
     }
