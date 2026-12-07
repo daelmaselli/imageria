@@ -6,21 +6,52 @@ from core import core_node_status
 from core import core_publication
 
 
+
+def _node_mapping(value, field):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f'Invalid inventory {field}')
+    return value
+
+
+def _node_list(value, field):
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError(f'Invalid inventory {field}')
+    return value
+
+
+def _normalized_scan(value, field):
+    scan = _node_mapping(value, field)
+    counts = scan.get('counts')
+    if counts is not None and (not isinstance(counts, dict) or
+                               any(not isinstance(key, str) or type(count) is not int or count < 0
+                                   for key, count in counts.items())):
+        raise ValueError(f'Invalid inventory {field} counts')
+    _node_list(scan.get('findings'), f'{field} findings')
+    if scan.get('eosl') is not None and type(scan.get('eosl')) is not bool:
+        return {**scan, 'eosl': None}
+    return scan
+
+
 def list_stacks(db, active=False, include_details=False):
     """Return inventory; optional details include paths needed for guidance."""
     run, items = core_views.node_results(db)
     stacks = {}
     for item in items:
-        registry = item.get("registry") or {}
-        original_scan = item.get("scan") or {}
-        # Node JSON stores booleans. Invalid historical values are unknown,
-        # never a supported or unsupported determination.
-        invalid_support = original_scan.get("eosl") is not None and type(original_scan.get("eosl")) is not bool
-        if invalid_support:
-            original_scan = {**original_scan, "eosl": None}
+        item = _node_mapping(item, 'record')
+        registry = _node_mapping(item.get("registry"), 'registry')
+        original_scan = _normalized_scan(item.get("scan"), 'scan')
         scan = original_scan
-        source = item.get("source") or {"kind": "unknown"}
-        compose_tag = item.get("compose_tag") or {"state": "unknown"}
+        source = _node_mapping(item.get("source"), 'source') or {"kind": "unknown"}
+        compose_tag = _node_mapping(item.get("compose_tag"), 'compose tag') or {"state": "unknown"}
+        base = _node_mapping(item.get("base_digest"), 'base')
+        renovation = _node_mapping(item.get("renovate"), 'renovate')
+        _node_list(base.get('materials'), 'base materials')
+        _node_list(renovation.get('updates'), 'renovate updates')
+        _node_list(compose_tag.get('updates'), 'compose updates')
         if not active:
             if registry.get("state") == "running":
                 registry = {"state": "unknown"}
@@ -65,8 +96,20 @@ def list_stacks(db, active=False, include_details=False):
             detail_keys = ("registry", "scan", "renovate", "base_digest", "compose_tag",
                            "candidate_check", "previous", "compose_files")
             service["details"] = {key: item[key] for key in detail_keys if key in item}
-            if invalid_support:
-                service["details"]["scan"] = original_scan
+            if item.get('scan') is not None:
+                service['details']['scan'] = original_scan
+            candidate = item.get('candidate_check')
+            if candidate is not None:
+                service['details']['candidate_check'] = _normalized_scan(candidate, 'candidate check')
+            previous = item.get('previous')
+            if previous is not None:
+                previous = _node_mapping(previous, 'previous')
+                if previous.get('scan') is not None:
+                    previous = {**previous, 'scan': _normalized_scan(previous['scan'], 'previous scan')}
+                _node_mapping(previous.get('registry'), 'previous registry')
+                previous_tag = _node_mapping(previous.get('compose_tag'), 'previous compose tag')
+                _node_list(previous_tag.get('updates'), 'previous compose updates')
+                service['details']['previous'] = previous
             if item.get("source"):
                 service["details"]["source"] = {key: item["source"][key] for key in ("kind", "detail") if key in item["source"]}
         stacks.setdefault(item["project"], []).append(service)

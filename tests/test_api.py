@@ -551,6 +551,40 @@ class InventoryApiTest(unittest.TestCase):
             with app.db() as con:
                 self.assertEqual(json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0]), item)
 
+    def test_malformed_inventory_returns_structured_error_without_disclosing_data(self):
+        base = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web',
+                'reference': 'image:tag', 'image_id': 'sha256:abc'}
+        bad_values = ({'scan': 'private-path'}, {'scan': {'counts': {'HIGH': 'private-path'}}},
+                      {'base_digest': {'materials': ['private-path']}},
+                      {'compose_tag': {'updates': ['private-path']}})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            for bad in bad_values:
+                with self.subTest(bad=bad):
+                    with app.db() as con:
+                        con.execute('INSERT OR REPLACE INTO node_containers VALUES (?, ?)', ('id', json.dumps({**base, **bad})))
+                    handler = object.__new__(app.Handler)
+                    handler.path, handler.wfile = '/api/v1/stacks?details=true', io.BytesIO()
+                    handler.authenticate = mock.Mock(return_value=True)
+                    handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                    handler.do_GET()
+                    handler.send_response.assert_called_once_with(503)
+                    self.assertEqual(json.loads(handler.wfile.getvalue())['error']['code'], 'inventory_unavailable')
+                    self.assertNotIn(b'private-path', handler.wfile.getvalue())
+
+    def test_invalid_candidate_and_previous_support_are_unknown_and_not_rewritten(self):
+        item = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web',
+                'reference': 'image:tag', 'image_id': 'sha256:abc',
+                'candidate_check': {'state': 'complete', 'eosl': 'false'},
+                'previous': {'scan': {'state': 'complete', 'eosl': 'false'}}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            with app.db() as con:
+                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
+            details = api.list_stacks(app.db, include_details=True)['stacks'][0]['services'][0]['details']
+            self.assertIsNone(details['candidate_check']['eosl'])
+            self.assertIsNone(details['previous']['scan']['eosl'])
+            with app.db() as con:
+                self.assertEqual(json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0]), item)
+
     def test_inventory_storage_failure_returns_structured_error_without_details(self):
         handler = object.__new__(app.Handler)
         handler.path = "/api/v1/stacks"
