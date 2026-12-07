@@ -99,6 +99,15 @@ msgstr ""
 msgid "CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service."
 msgstr ""
 
+msgid "CVE details (first {count})"
+msgstr ""
+
+msgid "CVE: {state}"
+msgstr ""
+
+msgid "CVEs detected"
+msgstr ""
+
 msgid "Cancel"
 msgstr ""
 
@@ -133,6 +142,12 @@ msgid "Check incomplete"
 msgstr ""
 
 msgid "Check incomplete: open for details"
+msgstr ""
+
+msgid "Check interrupted."
+msgstr ""
+
+msgid "Check not yet performed."
 msgstr ""
 
 msgid "Check results and technical details"
@@ -181,6 +196,12 @@ msgid "Configuration could not be loaded. Reload to retry."
 msgstr ""
 
 msgid "Configure build in the YAML file."
+msgstr ""
+
+msgid "Configured for a local build"
+msgstr ""
+
+msgid "Configured with image"
 msgstr ""
 
 msgid "Confirm publication"
@@ -267,6 +288,9 @@ msgstr ""
 msgid "Image not checked yet."
 msgstr ""
 
+msgid "Image pulled · Docker"
+msgstr ""
+
 msgid "In progress"
 msgstr ""
 
@@ -274,6 +298,9 @@ msgid "Interrupted"
 msgstr ""
 
 msgid "Invalid publication preview."
+msgstr ""
+
+msgid "Inventory unavailable or no Compose containers detected."
 msgstr ""
 
 msgid "Last attempt ({state}) per {image}: {details}"
@@ -294,6 +321,9 @@ msgstr ""
 msgid "Local"
 msgstr ""
 
+msgid "Local build confirmed by Docker"
+msgstr ""
+
 msgid "New tag suggested: open to review"
 msgstr ""
 
@@ -301,6 +331,9 @@ msgid "New tag versions · Renovate"
 msgstr ""
 
 msgid "Newer base tag suggested: open to review"
+msgstr ""
+
+msgid "No CVEs detected"
 msgstr ""
 
 msgid "No action identified"
@@ -351,6 +384,9 @@ msgstr ""
 msgid "Not configured"
 msgstr ""
 
+msgid "Not yet detected. Checks are manual."
+msgstr ""
+
 msgid "Nothing has been published yet."
 msgstr ""
 
@@ -367,6 +403,9 @@ msgid "Operating system unidentified"
 msgstr ""
 
 msgid "Other base versions were not checked. Make the Dockerfile accessible and retry to look for them."
+msgstr ""
+
+msgid "Other checks are incomplete: this result covers only the checks performed."
 msgstr ""
 
 msgid "Out of support"
@@ -388,6 +427,9 @@ msgid "Pending"
 msgstr ""
 
 msgid "Platform:"
+msgstr ""
+
+msgid "Previous result requires rechecking: the comparison method changed."
 msgstr ""
 
 msgid "Previous result: check the stack again"
@@ -421,6 +463,9 @@ msgid "Remote commit"
 msgstr ""
 
 msgid "Remote state unknown"
+msgstr ""
+
+msgid "Renovate check interrupted; retry."
 msgstr ""
 
 msgid "Renovate completed only part of the Dockerfile analysis: see the check details."
@@ -459,6 +504,12 @@ msgstr ""
 msgid "Scan complete"
 msgstr ""
 
+msgid "Scan in progress."
+msgstr ""
+
+msgid "Scan interrupted."
+msgstr ""
+
 msgid "Scan results are unavailable."
 msgstr ""
 
@@ -469,6 +520,9 @@ msgid "Scanned image"
 msgstr ""
 
 msgid "Service"
+msgstr ""
+
+msgid "Severe CVEs"
 msgstr ""
 
 msgid "Show proposed change — not applied"
@@ -495,6 +549,9 @@ msgstr ""
 msgid "Source type is unconfirmed: changes to build files have not been checked."
 msgstr ""
 
+msgid "Source type unconfirmed"
+msgstr ""
+
 msgid "Status"
 msgstr ""
 
@@ -507,10 +564,16 @@ msgstr ""
 msgid "Status:"
 msgstr ""
 
+msgid "Supported according to Trivy"
+msgstr ""
+
 msgid "System out of support"
 msgstr ""
 
 msgid "System:"
+msgstr ""
+
+msgid "Tag compared with registry"
 msgstr ""
 
 msgid "The Trivy scan is unavailable: check the stack again."
@@ -528,6 +591,9 @@ msgstr ""
 msgid "The candidate has not yet been checked with Trivy: repeat the stack check."
 msgstr ""
 
+msgid "The check does not pull, update or restart services. Registries are queried without credentials."
+msgstr ""
+
 msgid "The configuration changed. Reload the page before saving."
 msgstr ""
 
@@ -541,6 +607,9 @@ msgid "The operating system is out of support; the scan may be incomplete."
 msgstr ""
 
 msgid "The operating system is supported according to Trivy."
+msgstr ""
+
+msgid "The previous check was interrupted; results may be incomplete."
 msgstr ""
 
 msgid "The project or its build configuration was not found."
@@ -594,6 +663,12 @@ msgstr ""
 msgid "Trivy scan in progress."
 msgstr ""
 
+msgid "Unavailable"
+msgstr ""
+
+msgid "Unidentified"
+msgstr ""
+
 msgid "Unverified"
 msgstr ""
 
@@ -633,6 +708,9 @@ msgstr ""
 msgid "fix"
 msgstr ""
 
+msgid "in progress"
+msgstr ""
+
 msgid "not detected"
 msgstr ""
 
@@ -652,6 +730,24 @@ msgid "support not determined by Trivy"
 msgstr ""
 
 msgid "supported according to Trivy"
+msgstr ""
+
+msgid "unverified"
+msgstr ""
+
+msgid "{count} critical"
+msgstr ""
+
+msgid "{count} other"
+msgstr ""
+
+msgid "{count} service"
+msgstr ""
+
+msgid "{count} services"
+msgstr ""
+
+msgid "{detail} Last status: {time}."
 msgstr ""
 
 msgid "{diagnostic} Remote state unknown."
