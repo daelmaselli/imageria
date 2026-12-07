@@ -932,8 +932,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "error": {
@@ -1067,8 +1066,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "candidate_image": {
@@ -1079,8 +1077,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "proposal": {
@@ -1146,8 +1143,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "details": {
@@ -1267,7 +1263,34 @@
             "type": "object",
             "nullable": true,
             "additionalProperties": true,
-            "description": "Preserved candidate and its associated scan and comparison."
+            "description": "Legacy positional snapshot retained for compatibility; JSON-encoded values may occur inside arrays. Prefer details for named decoded fields.",
+            "properties": {
+              "build": {
+                "type": "array",
+                "nullable": true,
+                "items": {}
+              },
+              "scan": {
+                "type": "array",
+                "nullable": true,
+                "items": {}
+              },
+              "trial": {
+                "type": "array",
+                "nullable": true,
+                "items": {}
+              },
+              "repair": {
+                "type": "array",
+                "nullable": true,
+                "items": {}
+              },
+              "lifecycle": {
+                "type": "array",
+                "nullable": true,
+                "items": {}
+              }
+            }
           },
           "details": {
             "type": "object",
@@ -1515,8 +1538,7 @@
           "findings": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "registry": {
@@ -1547,20 +1569,33 @@
           },
           "base": {
             "type": "object",
-            "additionalProperties": true
+            "required": [
+              "state",
+              "materials"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "nullable": true
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BaseMaterial"
+                }
+              }
+            }
           },
           "tag_proposals": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/UpdateEvidence"
             }
           },
           "base_proposals": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/UpdateEvidence"
             }
           },
           "checked_at": {
@@ -1762,8 +1797,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "candidate_image": {
@@ -1774,8 +1808,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "proposal": {
@@ -1835,8 +1868,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "details": {
@@ -1880,8 +1912,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/Finding"
             }
           },
           "family": {
@@ -2000,8 +2031,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/UpdateEvidence"
             }
           },
           "warnings": {
@@ -2030,8 +2060,22 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/BaseMaterial"
+            }
+          },
+          "method": {
+            "type": "string",
+            "nullable": true
+          },
+          "incomplete": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "candidates": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/BaseCandidate"
             }
           }
         }
@@ -2084,6 +2128,121 @@
           },
           "compose_files": {
             "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "description": "Vulnerability observation; older records may omit fields.",
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "severity": {
+            "type": "string",
+            "nullable": true
+          },
+          "package": {
+            "type": "string",
+            "nullable": true
+          },
+          "installed": {
+            "type": "string",
+            "nullable": true
+          },
+          "fixed": {
+            "type": "string",
+            "nullable": true
+          },
+          "class": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "UpdateEvidence": {
+        "type": "object",
+        "description": "Compose tag or Dockerfile proposal; fields vary by source and older records.",
+        "additionalProperties": true,
+        "properties": {
+          "old": {
+            "type": "string",
+            "nullable": true
+          },
+          "new": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "type": "string",
+            "nullable": true
+          },
+          "dependency": {
+            "type": "string",
+            "nullable": true
+          },
+          "current": {
+            "type": "string",
+            "nullable": true
+          },
+          "digest": {
+            "type": "string",
+            "nullable": true
+          },
+          "diff": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "BaseMaterial": {
+        "type": "object",
+        "description": "Recorded image dependency and comparison; provenance can be incomplete.",
+        "additionalProperties": true,
+        "properties": {
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "recorded_digest": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "pinned": {
+            "type": "boolean",
+            "nullable": true
+          }
+        }
+      },
+      "BaseCandidate": {
+        "type": "object",
+        "description": "Probable local base inferred from layers, not a confirmed build input.",
+        "additionalProperties": true,
+        "properties": {
+          "tags": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "layers": {
+            "type": "integer",
             "nullable": true
           }
         }
