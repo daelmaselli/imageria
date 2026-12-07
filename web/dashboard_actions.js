@@ -1,7 +1,9 @@
 /* Dashboard forms use the public API when JavaScript is available. The
    existing form endpoints remain a fallback for browsers without scripts. */
 function dashboardText(message) {
-  return (window.dashboardMessages && window.dashboardMessages[message]) || message;
+  const messages = window.dashboardMessages;
+  const translated = messages && Object.hasOwn(messages, message) ? messages[message] : null;
+  return typeof translated === 'string' && translated ? translated : message;
 }
 
 function dashboardTemplate(message) {
