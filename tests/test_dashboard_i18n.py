@@ -1,4 +1,6 @@
 import gettext
+import struct
+import tempfile
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -23,3 +25,36 @@ class DashboardTranslationTest(unittest.TestCase):
             messages = dashboard_i18n.shell_messages()
         self.assertEqual(messages['Projects'], 'translated:Projects')
         self.assertIn('Save configuration', messages)
+
+    def test_real_gettext_catalog_is_loaded_from_locale_directory(self):
+        translations = {'': 'Content-Type: text/plain; charset=UTF-8\n', 'Projects': 'Progetti'}
+        keys = sorted(translations)
+        originals = b''.join(key.encode('utf-8') + b'\0' for key in keys)
+        values = b''.join(translations[key].encode('utf-8') + b'\0' for key in keys)
+        count = len(keys)
+        original_table = 28
+        translated_table = original_table + count * 8
+        original_data = translated_table + count * 8
+        translated_data = original_data + len(originals)
+        def entries(strings, offset):
+            table = []
+            for value in strings:
+                encoded = value.encode('utf-8')
+                table.append(struct.pack('<II', len(encoded), offset))
+                offset += len(encoded) + 1
+            return b''.join(table)
+        data = (struct.pack('<7I', 0x950412de, 0, count, original_table, translated_table, 0, 0)
+                + entries(keys, original_data)
+                + entries([translations[key] for key in keys], translated_data)
+                + originals + values)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = root / 'locale' / 'it' / 'LC_MESSAGES' / 'imageria.mo'
+            catalog.parent.mkdir(parents=True)
+            catalog.write_bytes(data)
+            with mock.patch.object(dashboard_i18n, '__file__', str(root / 'dashboard' / 'dashboard_i18n.py')):
+                loaded = dashboard_i18n.load_catalog('it')
+            self.assertEqual(loaded.gettext('Projects'), 'Progetti')
+            self.assertEqual(loaded.gettext('Not translated'), 'Not translated')
+            with mock.patch.object(dashboard_i18n, '_catalog', loaded):
+                self.assertEqual(dashboard_i18n.shell_messages()['Projects'], 'Progetti')

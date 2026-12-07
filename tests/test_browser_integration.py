@@ -118,6 +118,15 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    with mock.patch('dashboard.dashboard_i18n.tr', side_effect=lambda message: 'Progetti' if message == 'Projects' else message):
+                        translated = request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          loadShellTranslations().then(() => done(document.querySelector('[data-i18n="Projects"]').textContent));
+                        """, 'args': []})
+                    self.assertEqual(translated, 'Progetti')
+                    request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1]; loadShellTranslations().then(() => done(true));
+                    """, 'args': []})
                     parity = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/legacy', '/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url)))
