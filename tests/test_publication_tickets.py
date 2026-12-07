@@ -27,13 +27,16 @@ class PublicationTicketTest(unittest.TestCase):
         return core_publication.confirm_publication('ticket', visible, **self.kwargs)
 
     def test_expired_ticket_never_starts_publication(self):
-        with mock.patch.object(core_publication.time, 'time', return_value=201), \
-             mock.patch.object(core_publication.core_operations, 'start_locked_publication') as start:
-            with self.assertRaisesRegex(ValueError, 'expired'):
-                self.confirm()
-        start.assert_not_called()
-        self.assertNotIn('ticket', self.tickets)
-        self.assertFalse(self.lock.locked())
+        for now in (200, 201):
+            with self.subTest(now=now):
+                self.setUp()
+                with mock.patch.object(core_publication.time, 'time', return_value=now), \
+                     mock.patch.object(core_publication.core_operations, 'start_locked_publication') as start:
+                    with self.assertRaisesRegex(ValueError, 'expired'):
+                        self.confirm()
+                start.assert_not_called()
+                self.assertNotIn('ticket', self.tickets)
+                self.assertFalse(self.lock.locked())
 
     def test_visibility_is_required_without_consuming_ticket(self):
         with self.assertRaisesRegex(ValueError, 'visibility'):

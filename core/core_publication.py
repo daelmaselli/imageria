@@ -97,7 +97,7 @@ def prepare_publication(name, *, config_lock, validate, read_config, candidate_f
     with ticket_lock:
         now = time.time()
         for key in list(tickets):
-            if tickets[key]["expires"] < now:
+            if tickets[key]["expires"] <= now:
                 del tickets[key]
         tickets[ticket] = {"project": project, "candidate": candidate, "expires": now + 600}
     return ticket, project, candidate
@@ -108,7 +108,7 @@ def confirm_publication(ticket, visibility_confirmed, *, config_lock, validate, 
         raise ValueError("Confirm that package visibility was checked before publishing.")
     with ticket_lock:
         saved = tickets.pop(ticket, None)
-    if not saved or saved["expires"] < time.time():
+    if not saved or saved["expires"] <= time.time():
         raise ValueError("Confirmation expired or already used; review the preview again.")
     with config_lock:
         projects = validate(read_config())["projects"]
