@@ -8,6 +8,20 @@
 
 Imageria è un coordinatore self-hosted per la manutenzione delle immagini container: collega sorgenti, controlli, build e registry indipendenti. Git, Trivy e Docker/BuildKit restano gli strumenti che eseguono il lavoro; Imageria conserva lo stato, spiega perché agire e presenta i passaggi in una dashboard. Non è limitato a immagini in esecuzione o a un singolo servizio Git/registry.
 
+## Anteprima
+
+**Dashboard attuale — nodo locale.** Schermata acquisita con Firefox usando solo dati sintetici del test, senza informazioni dell’installazione o credenziali reali.
+
+![Dashboard attuale: inventario del nodo locale con stati e riepiloghi CVE](docs/images/dashboard-local.png)
+
+**Dashboard attuale — progetti.** Controlli, build, scansione e confronto della candidata.
+
+![Dashboard attuale: vista progetti e operazioni](docs/images/dashboard-projects.png)
+
+**Mockup della direzione prevista.** Rappresenta le iniziative della [roadmap](ROADMAP.md): più nodi, notifiche, CLI e client accessibile senza JavaScript. È un concept, non una schermata di funzionalità già disponibili.
+
+![Mockup concettuale della futura dashboard Imageria, con più nodi, notifiche, CLI e client senza JavaScript](docs/images/roadmap-concept.png)
+
 ## Principi e obiettivi
 
 - Un progetto descrive sorgente, controlli, build, destinazione e politiche. La configurazione YAML resta leggibile e modificabile sia a mano sia dalla dashboard; segreti esclusi.

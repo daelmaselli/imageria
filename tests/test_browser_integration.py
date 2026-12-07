@@ -3,6 +3,7 @@
 Run with IMAGERIA_BROWSER_TEST=1 when Firefox and geckodriver are available.
 No external container tools or active installation are used.
 """
+import base64
 import json
 import os
 from pathlib import Path
@@ -93,7 +94,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                                           scan={'state': 'complete', 'eosl': False},
                                           compose_tag={'state': 'complete'})
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-8', json.dumps(missing_counts)))
-                    con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
+                    con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', ?)", (time.time(),))
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
                     con.execute('INSERT INTO checks VALUES (?, ?, ?, ?, ?)', ('site', 'new-revision', 'baseline', 1, None))
@@ -133,12 +134,33 @@ class BrowserIntegrationTest(unittest.TestCase):
                     session = request('POST', '/session', {'capabilities': {'alwaysMatch': {
                         'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless']}}}})['sessionId']
                     prefix = '/session/' + session
+                    request('POST', prefix + '/window/rect', {'width': 1600, 'height': 1200})
                     request('POST', prefix + '/url', {'url': f'http://imageria:test-password@127.0.0.1:{server.server_port}/'})
                     request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
                     result = request('POST', prefix + '/execute/sync', {'script': "return {title:document.title, form:!!document.querySelector('form[action=\\\"/config\\\"]'), fetch:typeof fetch};", 'args': []})
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    screenshot_dir = os.environ.get('IMAGERIA_BROWSER_SCREENSHOT_DIR')
+                    if screenshot_dir:
+                        request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          const deadline = Date.now() + 10000;
+                          const wait = () => {
+                            const ready = document.querySelector('#node-grid .stack') && document.querySelector('#project-grid article');
+                            if (ready || Date.now() >= deadline) done(Boolean(ready));
+                            else setTimeout(wait, 100);
+                          };
+                          wait();
+                        """, 'args': []})
+                        screenshot_path = Path(screenshot_dir)
+                        screenshot_path.mkdir(parents=True, exist_ok=True)
+                        (screenshot_path / 'dashboard-local.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/sync', {'script': "showTab('remote'); return true;", 'args': []})
+                        time.sleep(.5)
+                        (screenshot_path / 'dashboard-projects.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
                     with mock.patch('dashboard.dashboard_i18n.shell_messages', return_value={'_language': 'it', 'Projects': 'Progetti'}):
                         translated = request('POST', prefix + '/execute/async', {'script': """
                           const done = arguments[arguments.length - 1];
