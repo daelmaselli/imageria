@@ -1,6 +1,8 @@
 """Check representative live responses against the published API schemas."""
 import copy
 import json
+import io
+import threading
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,7 +10,21 @@ from unittest import mock
 import warnings
 
 from api import api
+from core import core_configuration, core_operations
 import app
+
+
+
+def to_json_schema(value):
+    """Adapt OpenAPI 3.0 nullable values for JSON Schema validation."""
+    if isinstance(value, dict):
+        result = {key: to_json_schema(item) for key, item in value.items() if key != 'nullable'}
+        if value.get('nullable') and isinstance(result.get('type'), str):
+            result['type'] = [result['type'], 'null']
+        return result
+    if isinstance(value, list):
+        return [to_json_schema(item) for item in value]
+    return value
 
 
 class ApiContractTest(unittest.TestCase):
@@ -18,16 +34,6 @@ class ApiContractTest(unittest.TestCase):
         except ImportError:
             self.skipTest('jsonschema is unavailable')
         document = json.loads((Path(__file__).resolve().parent.parent / 'schema' / 'openapi.json').read_text())
-        # OpenAPI 3.0's nullable extension predates JSON Schema's null type.
-        def to_json_schema(value):
-            if isinstance(value, dict):
-                result = {key: to_json_schema(item) for key, item in value.items() if key != 'nullable'}
-                if value.get('nullable') and isinstance(result.get('type'), str):
-                    result['type'] = [result['type'], 'null']
-                return result
-            if isinstance(value, list):
-                return [to_json_schema(item) for item in value]
-            return value
         schema_doc = to_json_schema(copy.deepcopy(document))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             item = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web', 'reference': 'nginx:stable', 'image_id': 'sha256:abc', 'scan': {'state': 'complete', 'counts': {'HIGH': 1}, 'findings': [], 'eosl': False}, 'registry': {'state': 'ok', 'version': 2}}
@@ -44,3 +50,97 @@ class ApiContractTest(unittest.TestCase):
                 resolver = jsonschema.RefResolver.from_schema(schema_doc)
                 for name, response in results.items():
                     jsonschema.validate(response, schema_doc['components']['schemas'][name], resolver=resolver)
+
+    def test_all_current_success_responses_match_openapi(self):
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest('jsonschema is unavailable')
+        document = json.loads((Path(__file__).resolve().parent.parent / 'schema' / 'openapi.json').read_text())
+        schema_doc = to_json_schema(copy.deepcopy(document))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'projects').mkdir()
+            config = root / 'config.yaml'
+            raw = 'projects: []\n'
+            config.write_text(raw)
+            candidate = {'image': 'candidate', 'image_id': 'sha256:abc', 'revision': 'rev',
+                         'counts': {'HIGH': 1}, 'eosl': False}
+            project = {'name': 'site', 'publish': {'image': 'ghcr.io/a/site:tag'}}
+            cases = [
+                ('GET', '/status', None, '/status', 200),
+                ('GET', '/stacks', None, '/stacks', 200),
+                ('GET', '/projects', None, '/projects', 200),
+                ('GET', '/configuration', None, '/configuration', 200),
+                ('GET', '/operations', None, '/operations', 200),
+                ('GET', '/operations/example', None, '/operations/{id}', 200),
+                ('POST', '/node-checks', {}, '/node-checks', 202),
+                ('POST', '/project-checks', {}, '/project-checks', 202),
+                ('POST', '/project-operations', {'project': 'site', 'operation': 'source'}, '/project-operations', 202),
+                ('POST', '/publication-previews', {'project': 'site'}, '/publication-previews', 200),
+                ('POST', '/publications', {'ticket': 'ticket', 'visibility_confirmed': True}, '/publications', 202),
+                ('POST', '/credentials', {'name': 'registry', 'username': 'user', 'token': 'secret'}, '/credentials', 200),
+                ('POST', '/configuration', {'content': raw, 'revision': core_configuration.revision(raw)}, '/configuration', 200),
+            ]
+            with mock.patch.multiple(app, DB=root / 'state.db', CONFIG=config, PROJECTS=root / 'projects',
+                                     CHECK_LOCK=threading.Lock(), ACTIVE=set()), \
+                 mock.patch.object(core_operations, 'start_node_check', return_value='op'), \
+                 mock.patch.object(core_operations, 'start_all_project_checks', return_value='op'), \
+                 mock.patch.object(app, 'start_project_operation', return_value='op'), \
+                 mock.patch.object(app, 'prepare_publication', return_value=('ticket', project, candidate)), \
+                 mock.patch.object(app, 'confirm_publication', return_value='op'), \
+                 mock.patch.object(app, 'save_credential'):
+                with app.db() as con:
+                    con.execute("INSERT INTO operations VALUES (?, ?, ?, ?, ?, ?)", ('example', 'source', 'site', 'finished', 1, 2))
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', DeprecationWarning)
+                    resolver = jsonschema.RefResolver.from_schema(schema_doc)
+                    for method, path, payload, spec_path, expected in cases:
+                        with self.subTest(method=method, path=path):
+                            handler = object.__new__(app.Handler)
+                            handler.path = '/api/v1' + path
+                            handler.wfile = io.BytesIO()
+                            handler.authenticate = mock.Mock(return_value=True)
+                            handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                            body = json.dumps(payload).encode() if payload is not None else b''
+                            handler.headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body))}
+                            handler.rfile = io.BytesIO(body)
+                            getattr(handler, 'do_' + method)()
+                            handler.send_response.assert_called_once_with(expected)
+                            response = json.loads(handler.wfile.getvalue())
+                            schema = schema_doc['paths'][spec_path][method.lower()]['responses'][str(expected)]['content']['application/json']['schema']
+                            jsonschema.validate(response, schema, resolver=resolver)
+
+    def test_api_error_responses_match_openapi(self):
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest('jsonschema is unavailable')
+        document = json.loads((Path(__file__).resolve().parent.parent / 'schema' / 'openapi.json').read_text())
+        schema_doc = to_json_schema(copy.deepcopy(document))
+        cases = [
+            ('GET', '/operations/missing', None, '/operations/{id}', 404, {}),
+            ('POST', '/node-checks', {'stack': 5}, '/node-checks', 400, {}),
+            ('POST', '/project-checks', {'unexpected': True}, '/project-checks', 400, {}),
+            ('POST', '/project-operations', {'project': 5, 'operation': 'source'}, '/project-operations', 400, {}),
+            ('POST', '/project-checks', {}, '/project-checks', 403, {'Origin': 'https://other.example', 'Host': 'local.example'}),
+            ('POST', '/node-checks', {}, '/node-checks', 409, {}),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'), \
+             mock.patch.object(core_operations, 'start_node_check', side_effect=core_operations.OperationError('operation_in_progress')):
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', DeprecationWarning)
+                resolver = jsonschema.RefResolver.from_schema(schema_doc)
+                for method, path, payload, spec_path, expected, headers in cases:
+                    with self.subTest(method=method, path=path, expected=expected):
+                        handler = object.__new__(app.Handler)
+                        handler.path, handler.wfile = '/api/v1' + path, io.BytesIO()
+                        handler.authenticate = mock.Mock(return_value=True)
+                        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                        body = json.dumps(payload).encode() if payload is not None else b''
+                        handler.headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body)), **headers}
+                        handler.rfile = io.BytesIO(body)
+                        getattr(handler, 'do_' + method)()
+                        handler.send_response.assert_called_once_with(expected)
+                        schema = schema_doc['paths'][spec_path][method.lower()]['responses'][str(expected)]['content']['application/json']['schema']
+                        jsonschema.validate(json.loads(handler.wfile.getvalue()), schema, resolver=resolver)
