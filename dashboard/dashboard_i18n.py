@@ -1,6 +1,7 @@
 """Dashboard message lookup. English is used when no catalog is available."""
 import gettext
 import os
+import re
 from pathlib import Path
 
 
@@ -240,4 +241,9 @@ def shell_messages():
                 'recorded digest',
                 '{count} matching initial layers',
                 )
-    return {message: tr(message) for message in messages}
+    # Missing catalogs fall back to English; expose the actual language so
+    # assistive technology does not interpret English text as another locale.
+    language = os.environ.get('IMAGERIA_LANGUAGE', 'en').split('.', 1)[0].split('@', 1)[0].replace('_', '-')
+    if not isinstance(_catalog, gettext.GNUTranslations) or not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', language):
+        language = 'en'
+    return {'_language': language, **{message: tr(message) for message in messages}}

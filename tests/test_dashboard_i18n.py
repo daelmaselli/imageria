@@ -56,5 +56,9 @@ class DashboardTranslationTest(unittest.TestCase):
                 loaded = dashboard_i18n.load_catalog('it')
             self.assertEqual(loaded.gettext('Projects'), 'Progetti')
             self.assertEqual(loaded.gettext('Not translated'), 'Not translated')
-            with mock.patch.object(dashboard_i18n, '_catalog', loaded):
-                self.assertEqual(dashboard_i18n.shell_messages()['Projects'], 'Progetti')
+            with mock.patch.object(dashboard_i18n, '_catalog', loaded), mock.patch.dict('os.environ', {'IMAGERIA_LANGUAGE': 'it_IT.UTF-8'}):
+                result = dashboard_i18n.shell_messages()
+            self.assertEqual(result['Projects'], 'Progetti')
+            self.assertEqual(result['_language'], 'it-IT')
+        with mock.patch.object(dashboard_i18n, '_catalog', gettext.NullTranslations()), mock.patch.dict('os.environ', {'IMAGERIA_LANGUAGE': 'it'}):
+            self.assertEqual(dashboard_i18n.shell_messages()['_language'], 'en')

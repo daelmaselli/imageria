@@ -26,6 +26,9 @@ async function loadShellTranslations() {
     if (!response.ok) return;
     const messages = await response.json();
     window.dashboardMessages = messages;
+    if (typeof messages._language === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(messages._language)) {
+      document.documentElement.lang = messages._language;
+    }
     // Re-render API-driven views after the catalog arrives.
     lastSnapshot = null;
     lastProjects = null;
