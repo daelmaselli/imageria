@@ -12,7 +12,13 @@ def list_stacks(db, active=False, include_details=False):
     stacks = {}
     for item in items:
         registry = item.get("registry") or {}
-        scan = item.get("scan") or {}
+        original_scan = item.get("scan") or {}
+        # Node JSON stores booleans. Invalid historical values are unknown,
+        # never a supported or unsupported determination.
+        invalid_support = original_scan.get("eosl") is not None and type(original_scan.get("eosl")) is not bool
+        if invalid_support:
+            original_scan = {**original_scan, "eosl": None}
+        scan = original_scan
         source = item.get("source") or {"kind": "unknown"}
         compose_tag = item.get("compose_tag") or {"state": "unknown"}
         if not active:
@@ -39,7 +45,7 @@ def list_stacks(db, active=False, include_details=False):
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
             "registry_state": registry.get("state", "unknown"),
             "scan_state": scan.get("state", "unknown"),
-            "operating_system": {"family": (item.get("scan") or {}).get("family"), "release": (item.get("scan") or {}).get("release"), "end_of_support": (item.get("scan") or {}).get("eosl")},
+            "operating_system": {"family": original_scan.get("family"), "release": original_scan.get("release"), "end_of_support": original_scan.get("eosl")},
             "vulnerabilities": (item.get("scan") or {}).get("counts"),
             "findings": scan.get("findings") or [],
             "registry": {key: registry.get(key) for key in ("state", "remote_manifest", "remote_config")},
@@ -59,6 +65,8 @@ def list_stacks(db, active=False, include_details=False):
             detail_keys = ("registry", "scan", "renovate", "base_digest", "compose_tag",
                            "candidate_check", "previous", "compose_files")
             service["details"] = {key: item[key] for key in detail_keys if key in item}
+            if invalid_support:
+                service["details"]["scan"] = original_scan
             if item.get("source"):
                 service["details"]["source"] = {key: item["source"][key] for key in ("kind", "detail") if key in item["source"]}
         stacks.setdefault(item["project"], []).append(service)
@@ -96,8 +104,8 @@ def snapshot_details(snapshot):
                     record[field] = json.loads(record[field])
                 except (TypeError, ValueError):
                     record[field] = None
-        if key == "lifecycle" and record["end_of_support"] is not None:
-            record["end_of_support"] = bool(record["end_of_support"])
+        if key == "lifecycle":
+            record["end_of_support"] = core_views.support_value(record["end_of_support"])
         result[key] = record
     return result
 

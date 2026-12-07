@@ -41,6 +41,8 @@ Imageria è un coordinatore self-hosted per la manutenzione delle immagini conta
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
 | Build da repository Git locali e worker remoti | Non implementati |
 
+Valori storici non validi relativi al supporto del sistema operativo vengono trattati come sconosciuti e non come una verifica riuscita.
+
 Il confronto è riferito all'ultima scansione registrata e non prova che una CVE sia definitivamente risolta; può risentire dei cambiamenti nel database di Trivy. Non si può ancora approvare l'applicazione di un diff dall'interfaccia. Se si cambia sorgente o configurazione mantenendo il nome del progetto, la baseline può non essere più confrontabile e va trattata con cautela.
 
 ## Struttura del progetto

@@ -11,7 +11,7 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
     origin_unknown = not local and not third_party
     needs_update = (base.get("state") == "changed") if local else (pull_confirmed or bool(tag_updates)) if third_party else False
-    lifecycle_checked = scan_state == "complete" and scan.get("eosl") is not None
+    lifecycle_checked = scan_state == "complete" and type(scan.get("eosl")) is bool
     core_complete = lifecycle_checked and (base.get("state") == "ok" if local else third_party or registry_state == "ok")
     extra_incomplete = True if local else tag_state not in ("complete", "updates")
     if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):

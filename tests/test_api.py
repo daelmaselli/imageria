@@ -529,6 +529,28 @@ class InventoryApiTest(unittest.TestCase):
         handler.do_POST()
         self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "invalid_request")
 
+    def test_malformed_support_flags_remain_unknown_without_changing_saved_data(self):
+        item = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web',
+                'reference': 'image:tag', 'image_id': 'sha256:abc', 'actual_origin': 'remote',
+                'source': {'kind': 'remote'}, 'registry': {'state': 'ok', 'version': 2},
+                'scan': {'state': 'complete', 'counts': {'HIGH': 1}, 'eosl': 'false'},
+                'compose_tag': {'state': 'complete'}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            with app.db() as con:
+                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
+                con.execute('INSERT INTO scan_lifecycle VALUES (?, ?, ?)', ('site', 'image:tag', 'false'))
+            service = api.list_stacks(app.db, include_details=True)['stacks'][0]['services'][0]
+            self.assertEqual(service['status'], 'incomplete')
+            self.assertIsNone(service['operating_system']['end_of_support'])
+            self.assertIsNone(service['details']['scan']['eosl'])
+            page = app.render_node(set())
+            self.assertIn('status-dot pending', page)
+            self.assertNotIn('System out of support', page)
+            self.assertIsNone(api.list_projects([{'name': 'site'}], app.db)['projects'][0]['lifecycle']['end_of_support'])
+            self.assertIsNone(api.snapshot_details({'lifecycle': ['image:tag', 'false']})['lifecycle']['end_of_support'])
+            with app.db() as con:
+                self.assertEqual(json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0]), item)
+
     def test_inventory_storage_failure_returns_structured_error_without_details(self):
         handler = object.__new__(app.Handler)
         handler.path = "/api/v1/stacks"

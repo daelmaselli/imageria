@@ -2,6 +2,16 @@
 import json
 
 
+
+def support_value(value):
+    """Decode SQLite or snapshot lifecycle flags without inventing certainty."""
+    if type(value) is bool:
+        return value
+    if type(value) is int and value in (0, 1):
+        return bool(value)
+    return None
+
+
 def node_results(db):
     with db() as con:
         con.execute("BEGIN")
@@ -38,7 +48,7 @@ def project_results(db):
                             result[field] = json.loads(result[field])
                         except (TypeError, ValueError):
                             result[field] = None
-                if kind == "lifecycle" and result["end_of_support"] is not None:
-                    result["end_of_support"] = bool(result["end_of_support"])
+                if kind == "lifecycle":
+                    result["end_of_support"] = support_value(result["end_of_support"])
                 records[kind][row[0]] = result
     return records

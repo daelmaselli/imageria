@@ -24,3 +24,11 @@ class NodeStatusTest(unittest.TestCase):
         item = {'actual_origin': 'remote'}
         status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {'CRITICAL': 99}}, {}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
+
+    def test_invalid_support_value_is_not_a_completed_check(self):
+        item = {'actual_origin': 'remote'}
+        for value in ('false', 0, 1, [], {}):
+            with self.subTest(value=value):
+                result = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': value},
+                                {'kind': 'remote'}, {'state': 'unknown'}, {'state': 'complete'})
+                self.assertEqual(result['status'], 'incomplete')
