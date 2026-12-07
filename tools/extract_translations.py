@@ -23,7 +23,7 @@ def validate(entries):
     used = set(re.findall(r'data-i18n(?:-placeholder)?="([^"]+)"', html))
     for path in (ROOT / 'web').glob('*.js'):
         source = path.read_text(encoding='utf-8')
-        used.update(re.findall(r"dashboard(?:Text|Format)\('([^'\\]*)'", source))
+        used.update(re.findall(r"(?:dashboard(?:Text|Format)|formatMarkup)\('([^'\\]*)'", source))
         if path.name == 'dashboard_node.js':
             used.update(re.findall(r"(?:actions|missing)\.push\('([^']+)'\)", source))
     missing = used - known

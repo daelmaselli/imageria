@@ -60,6 +60,9 @@ msgstr ""
 msgid "Add image to the YAML file."
 msgstr ""
 
+msgid "Already published"
+msgstr ""
+
 msgid "Analyze the Dockerfile with Renovate without modifying it."
 msgstr ""
 
@@ -135,6 +138,9 @@ msgstr ""
 msgid "Comparison unavailable: no successful reference scan."
 msgstr ""
 
+msgid "Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs)."
+msgstr ""
+
 msgid "Complete"
 msgstr ""
 
@@ -169,6 +175,9 @@ msgid "Current image"
 msgstr ""
 
 msgid "Destination"
+msgstr ""
+
+msgid "Distribution: {distribution} · proposal verification: {state}"
 msgstr ""
 
 msgid "Do not put passwords or tokens in this file."
@@ -219,6 +228,9 @@ msgstr ""
 msgid "Invalid publication preview."
 msgstr ""
 
+msgid "Last attempt ({state}) per {image}: {details}"
+msgstr ""
+
 msgid "Loading configuration…"
 msgstr ""
 
@@ -267,6 +279,12 @@ msgstr ""
 msgid "No update suggested"
 msgstr ""
 
+msgid "No updates suggested for evaluated dependencies."
+msgstr ""
+
+msgid "No updates suggested for evaluated dependencies; some checks are incomplete."
+msgstr ""
+
 msgid "No verified proposal has been identified: check the stack to search for an alternative tag."
 msgstr ""
 
@@ -301,6 +319,9 @@ msgid "Out of support"
 msgstr ""
 
 msgid "PROTOTYPE"
+msgstr ""
+
+msgid "Packages: {packages}"
 msgstr ""
 
 msgid "Partial"
@@ -456,6 +477,9 @@ msgstr ""
 msgid "There is not enough information to recommend a reliable action."
 msgstr ""
 
+msgid "This candidate was published to this tag; current registry state is unverified."
+msgstr ""
+
 msgid "This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations."
 msgstr ""
 
@@ -493,6 +517,9 @@ msgid "Update needed"
 msgstr ""
 
 msgid "Update suggested"
+msgstr ""
+
+msgid "Verification candidate: {image}"
 msgstr ""
 
 msgid "Vulnerability details (first {count})"

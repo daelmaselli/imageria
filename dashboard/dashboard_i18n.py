@@ -138,5 +138,14 @@ def shell_messages():
                 'not detected',
                 'not specified',
                 '{total} findings · Critical {critical} · High {high} · Medium {medium} · Low {low} · Unknown {unknown}',
+                                'Already published',
+                'Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).',
+                'Distribution: {distribution} · proposal verification: {state}',
+                'Last attempt ({state}) per {image}: {details}',
+                'No updates suggested for evaluated dependencies.',
+                'No updates suggested for evaluated dependencies; some checks are incomplete.',
+                'Packages: {packages}',
+                'This candidate was published to this tag; current registry state is unverified.',
+                'Verification candidate: {image}',
                 )
     return {message: tr(message) for message in messages}
