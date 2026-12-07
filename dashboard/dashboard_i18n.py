@@ -289,6 +289,9 @@ def shell_messages():
     # Missing catalogs fall back to English; expose the actual language so
     # assistive technology does not interpret English text as another locale.
     language = os.environ.get('IMAGERIA_LANGUAGE', 'en').split('.', 1)[0].split('@', 1)[0].replace('_', '-')
-    if not isinstance(_catalog, gettext.GNUTranslations) or not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', language):
+    translations = {message: tr(message) for message in messages}
+    if (not isinstance(_catalog, gettext.GNUTranslations)
+            or not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', language)
+            or not any(translated != message for message, translated in translations.items())):
         language = 'en'
-    return {'_language': language, **{message: tr(message) for message in messages}}
+    return {'_language': language, **translations}

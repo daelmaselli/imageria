@@ -62,3 +62,7 @@ class DashboardTranslationTest(unittest.TestCase):
             self.assertEqual(result['_language'], 'it-IT')
         with mock.patch.object(dashboard_i18n, '_catalog', gettext.NullTranslations()), mock.patch.dict('os.environ', {'IMAGERIA_LANGUAGE': 'it'}):
             self.assertEqual(dashboard_i18n.shell_messages()['_language'], 'en')
+        untranslated = mock.Mock(spec=gettext.GNUTranslations)
+        untranslated.gettext.side_effect = lambda message: message
+        with mock.patch.object(dashboard_i18n, '_catalog', untranslated), mock.patch.dict('os.environ', {'IMAGERIA_LANGUAGE': 'it'}):
+            self.assertEqual(dashboard_i18n.shell_messages()['_language'], 'en')
