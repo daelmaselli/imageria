@@ -1609,6 +1609,27 @@
           "image_id": {
             "type": "string"
           },
+          "container_running": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "container_state": {
+            "type": "string",
+            "enum": [
+              "created",
+              "restarting",
+              "running",
+              "removing",
+              "paused",
+              "exited",
+              "dead",
+              "unknown"
+            ]
+          },
+          "image_available": {
+            "type": "boolean",
+            "nullable": true
+          },
           "platform": {
             "type": "object",
             "required": [

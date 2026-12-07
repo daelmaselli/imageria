@@ -18,6 +18,10 @@ def scan_image(image, source, cache_dir, platform=None):
             capture_output=True, text=True, timeout=900, env=dict(os.environ, HOME="/nonexistent"),
         )
         if result.returncode:
+            scanner_error = (result.stderr or "").lower()
+            if source == "docker" and any(message in scanner_error for message in (
+                    "no such image", "unable to find the specified image", "image not known")):
+                raise ValueError("Image is no longer available in the local Docker image store.")
             raise ValueError("Scan failed; check image availability and network access.")
         report = json.loads(result.stdout)
         if not isinstance(report, dict) or not isinstance(report.get("Results", []), list):

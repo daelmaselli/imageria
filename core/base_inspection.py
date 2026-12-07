@@ -8,6 +8,32 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from core import node_inventory as node
 
+MAX_DOCKER_API_VERSION = (1, 55)
+
+
+def _docker_api_version(connection):
+    """Negotiate the newest Docker API version this client understands."""
+    connection.request('GET', '/_ping', headers={'Accept': 'text/plain'})
+    response = connection.getresponse()
+    response.read(4096)
+    if response.status != 200:
+        raise ValueError('Docker API version negotiation failed')
+    advertised = response.getheader('API-Version')
+    if not advertised:
+        # Older daemons may omit the ping header but still expose /version.
+        connection.request('GET', '/version', headers={'Accept': 'application/json'})
+        response = connection.getresponse()
+        body = response.read(4096)
+        if response.status != 200:
+            raise ValueError('Docker API version negotiation failed')
+        version_info = json.loads(body)
+        advertised = version_info.get('ApiVersion') if isinstance(version_info, dict) else None
+    match = re.fullmatch(r'(\d+)\.(\d+)', str(advertised or ''))
+    if not match:
+        raise ValueError('Docker API version unavailable')
+    server_version = tuple(map(int, match.groups()))
+    return '.'.join(map(str, min(server_version, MAX_DOCKER_API_VERSION)))
+
 
 class DockerConnection(http.client.HTTPConnection):
     def connect(self):
@@ -19,7 +45,8 @@ class DockerConnection(http.client.HTTPConnection):
 def docker_api(path):
     connection = DockerConnection('localhost', timeout=20)
     try:
-        connection.request('GET', '/v1.55' + path, headers={'Accept': 'application/json'})
+        version = _docker_api_version(connection)
+        connection.request('GET', '/v' + version + path, headers={'Accept': 'application/json'})
         response = connection.getresponse()
         body = response.read(4 * 1024 * 1024 + 1)
         if response.status != 200 or len(body) > 4 * 1024 * 1024:
@@ -56,7 +83,7 @@ def docker_pull_identity(item):
 
 
 def provenance(item):
-    """Return Docker image materials bound to the exact running manifest.
+    """Return Docker image materials bound to the exact container manifest.
 
     This checks the attestation subject, not a cryptographic signature.
     Raw statements may contain secrets; never return or log them.

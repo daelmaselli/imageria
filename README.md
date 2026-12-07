@@ -45,8 +45,8 @@ La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](A
 | Applicazione proposte, modifiche automatiche, commit/push Git | Non implementati |
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Renovate: controllo manuale delle dipendenze del Dockerfile | Disponibile in modalità locale sperimentale, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
-| Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura; Renovate analizza i riferimenti immagine Compose accessibili e i Dockerfile locali, Skopeo e Trivy verificano le immagini |
-| Basi delle immagini configurate per build locale | Provenienza SLSA legata al manifest in esecuzione, con confronto digest anonimo; ripiego su strati locali con risultato probabilistico |
+| Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; le immagini vengono analizzate staticamente senza avviare servizi |
+| Basi delle immagini configurate per build locale | Provenienza SLSA legata al manifest del container, con confronto digest anonimo; ripiego su strati locali con risultato probabilistico; API Docker negoziata con il daemon |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
 | Build da repository Git locali e worker remoti | Non implementati |
@@ -99,7 +99,7 @@ L’API è versionata nel percorso `/api/v1` e segue il contratto stabile 1.0: i
 
 `POST /api/v1/project-operations` accetta `{"project":"nome","operation":"source"}`; le operazioni disponibili sono `source`, `image`, `renovate` e `build`. Le stesse verifiche e il blocco delle operazioni concorrenti sono condivisi con la dashboard. Per pubblicare, `POST /api/v1/publication-previews` con `{"project":"nome"}` restituisce la candidata, la destinazione e un ticket valido dieci minuti. Dopo aver verificato visibilità e candidata, `POST /api/v1/publications` richiede `{"ticket":"...","visibility_confirmed":true}`. Il ticket è monouso e la conferma ripete i controlli sulla candidata. Anche la pubblicazione avviata restituisce un identificativo operazione; il suo esito è riportato nei risultati del progetto.
 
-Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build.
+Il socket Docker concede a Imageria accesso molto ampio all'host: considera attendibili gli utenti della dashboard e i Dockerfile configurati. Un Dockerfile può eseguire comandi arbitrari durante la build. I controlli delle immagini Compose, anche quando il container è fermo, leggono i metadati e i livelli dell'immagine e non la avviano. Se un container è stato rimosso o Docker ha eliminato la sua immagine, Imageria non lo può inventariare o scansionare; segnala il controllo come incompleto. I servizi effimeri rimossi con `--rm` non sono visibili all'inventario.
 
 La configurazione attiva è `data/config.yaml`; `data/config.example.yaml` contiene un esempio. Lo stato è in `data/state.sqlite3`, la cache Trivy in `data/trivy-cache`. I file dei progetti locali sono sotto `data/projects`. Una configurazione modificata a mano viene riletta ai controlli successivi; nell'editor il salvataggio è rifiutato se il file è cambiato durante la modifica.
 

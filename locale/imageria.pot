@@ -243,6 +243,9 @@ msgstr ""
 msgid "Confirmation expired or already used; review the preview again."
 msgstr ""
 
+msgid "Container state:"
+msgstr ""
+
 msgid "Could not refresh all results. Displayed information may be out of date; retrying automatically."
 msgstr ""
 
@@ -336,10 +339,22 @@ msgstr ""
 msgid "Image and origin"
 msgstr ""
 
+msgid "Image checks do not start containers."
+msgstr ""
+
 msgid "Image not checked yet."
 msgstr ""
 
 msgid "Image pulled · Docker"
+msgstr ""
+
+msgid "Image reference:"
+msgstr ""
+
+msgid "Image unavailable locally"
+msgstr ""
+
+msgid "Image · Trivy"
 msgstr ""
 
 msgid "In progress"
@@ -460,6 +475,9 @@ msgid "Not checked yet"
 msgstr ""
 
 msgid "Not configured"
+msgstr ""
+
+msgid "Not running"
 msgstr ""
 
 msgid "Not yet detected. Checks are manual."
@@ -606,6 +624,9 @@ msgstr ""
 msgid "Risk or condition to review, without a confirmed update."
 msgstr ""
 
+msgid "Running"
+msgstr ""
+
 msgid "Running image · Trivy"
 msgstr ""
 
@@ -670,6 +691,9 @@ msgid "Source type is unconfirmed: changes to build files have not been checked.
 msgstr ""
 
 msgid "Source type unconfirmed"
+msgstr ""
+
+msgid "State unavailable"
 msgstr ""
 
 msgid "Status"

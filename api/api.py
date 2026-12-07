@@ -67,12 +67,24 @@ def list_stacks(db, active=False, include_details=False):
         assessment = core_node_status.assess(item, registry, scan, source,
                                              item.get("base_digest") or {"state": "unknown"},
                                              compose_tag, stale_registry)
+        container_state = item.get("container_state", "unknown")
+        if container_state not in ("created", "restarting", "running", "removing", "paused", "exited", "dead", "unknown"):
+            container_state = "unknown"
+        container_running = item.get("running")
+        if type(container_running) is not bool:
+            container_running = None
+        image_available = item.get("image_available")
+        if type(image_available) is not bool:
+            image_available = None
         service = {
             "status": assessment["status"],
             "assessment": {key: assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete")},
             "id": item["id"], "name": item["service"],
             "container_name": item["name"], "image": item["reference"],
             "image_id": item["image_id"],
+            "container_running": container_running,
+            "container_state": container_state,
+            "image_available": image_available,
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
             "registry_state": registry.get("state", "unknown"),
             "scan_state": scan.get("state", "unknown"),

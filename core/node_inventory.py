@@ -1,4 +1,4 @@
-"""Read-only inventory of running Compose containers and their images."""
+"""Read-only inventory of existing Compose containers and their images."""
 import hashlib
 import json
 import logging
@@ -19,7 +19,7 @@ def docker_json(args):
 
 
 def inventory():
-    result = subprocess.run(["docker", "ps", "--filter", "label=com.docker.compose.project", "--quiet", "--no-trunc"], capture_output=True, text=True, timeout=60, check=True)
+    result = subprocess.run(["docker", "ps", "--all", "--filter", "label=com.docker.compose.project", "--quiet", "--no-trunc"], capture_output=True, text=True, timeout=60, check=True)
     ids = result.stdout.splitlines()
     if not ids:
         return []
@@ -37,14 +37,22 @@ def inventory():
                 inspected = docker_json(["image", "inspect", image_id])
                 images[image_id] = inspected[0]
             except (subprocess.CalledProcessError, IndexError):
-                # A running container may reference an image no longer in the image store.
+                # Keep the container visible when pruning removed its image.
                 images[image_id] = {}
         image = images[image_id]
+        state = container.get("State") or {}
+        state_name = state.get("Status")
+        if state_name not in ("created", "restarting", "running", "removing", "paused", "exited", "dead"):
+            state_name = "unknown"
+        running = state.get("Running") is True and state_name == "running"
         result.append({"id": container["Id"], "project": project, "service": service,
                        "name": container.get("Name", "").lstrip("/"),
                        "reference": (container.get("Config") or {}).get("Image", ""),
                        "image_id": image_id, "os": image.get("Os", ""),
                        "arch": image.get("Architecture", ""), "variant": image.get("Variant", ""),
+                       "running": running if state_name != "unknown" else None,
+                       "container_state": state_name,
+                       "image_available": bool(image),
                        "repo_digests": image.get("RepoDigests") or [],
                        "descriptor": (image.get("Descriptor") or {}).get("digest", ""),
                        "compose_dir": labels.get("com.docker.compose.project.working_dir", ""),
@@ -237,11 +245,17 @@ def renovate_local(source, renovate):
 
 
 def scan_local(item, scan_image):
+    if item.get("image_available") is False:
+        return {"state": "error", "detail": "Image is no longer available in the local Docker image store; scan skipped."}
     try:
         findings, family, release, eosl = scan_image(item["image_id"], "docker")
         counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
         return {"state": "complete", "counts": counts, "findings": findings[:100], "family": family, "release": release, "eosl": eosl}
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+    except ValueError as exc:
+        if str(exc) == "Image is no longer available in the local Docker image store.":
+            return {"state": "error", "detail": str(exc)}
+        return {"state": "error", "detail": "Trivy scan failed; result unknown."}
+    except (OSError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
         return {"state": "error", "detail": "Trivy scan failed; result unknown."}
 
 
@@ -272,7 +286,7 @@ def perform(db, scan_image, stack=None, renovate=None):
         all_items = inventory()
         items = [item for item in all_items if stack is None or item["project"] == stack]
         if stack is not None and not items:
-            raise ValueError("Stack is no longer running; repeat the full inventory.")
+            raise ValueError("No existing Compose containers found for this stack; repeat the full inventory.")
         with db() as con:
             old = {row[0]: json.loads(row[1]) for row in con.execute("SELECT id, data FROM node_containers")}
             if stack is None:
