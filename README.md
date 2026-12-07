@@ -1,14 +1,8 @@
 # Imageria
 
-> Core, API and dashboard separation is complete. See [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) for the delivered boundaries and verification record.
-
-> Il modello gettext `locale/imageria.pot` raccoglie i messaggi visibili della dashboard JavaScript; l’estrazione verifica le stringhe registrate e Firefox copre i principali stati dinamici. L’inglese è il ripiego. Non sono ancora distribuiti cataloghi di altre lingue; la pagina compatibile senza JavaScript resta in inglese.
-
-> Planned product capabilities after the separation, including a CLI, a possible client without JavaScript, notifications and a unified multi-node dashboard, are recorded in [ROADMAP.md](ROADMAP.md).
-
-> Prima di pubblicare repository, screenshot o rilasci, seguire la verifica di riservatezza descritta in [PUBLISHING.md](PUBLISHING.md), inclusi cronologia Git, metadati dei commit e dettagli dell'infrastruttura.
-
 Imageria è un coordinatore self-hosted per la manutenzione delle immagini container: collega sorgenti, controlli, build e registry indipendenti. Git, Trivy e Docker/BuildKit restano gli strumenti che eseguono il lavoro; Imageria conserva lo stato, spiega perché agire e presenta i passaggi in una dashboard. Non è limitato a immagini in esecuzione o a un singolo servizio Git/registry.
+
+La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) riassume i confini e le verifiche. Le funzionalità previste ma non ancora disponibili sono raccolte nella [roadmap](ROADMAP.md).
 
 ## Anteprima
 
@@ -180,6 +174,10 @@ Trivy scansiona l'immagine locale usata dal container, non quella eventualmente 
 ## Limiti operativi
 
 Il controllo directory non interpreta `.dockerignore` ed esclude `.git`; non descrive necessariamente gli input effettivi di una build. Per le directory locali il primo controllo riuscito stabilisce un riferimento. Si può eseguire una sola operazione di controllo/build alla volta. Le prove sono in gran parte simulate: verificare su una installazione reale prima di affidarle operazioni importanti.
+
+## Pubblicazione
+
+Prima di distribuire screenshot o release, segui la [verifica di riservatezza](PUBLISHING.md), che copre file, cronologia Git, metadati e dettagli dell’infrastruttura.
 
 ## Licenza
 

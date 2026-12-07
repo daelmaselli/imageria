@@ -12,7 +12,7 @@ Non pubblicare senza autorizzazione esplicita:
 - topologia privata di rete o deployment: porte e binding, mount, volumi, nomi di host e servizi, proxy, percorsi locali e risorse esposte;
 - screenshot o mockup derivati da un'installazione reale senza averne controllato il contenuto.
 
-La documentazione dell'architettura del prodotto Imageria può essere pubblica. I dettagli dell'installazione personale dell'utente restano privati. Per la pubblicazione corrente l'utente ha autorizzato il percorso `/root/docker`; questa eccezione non autorizza altri percorsi, host, email o informazioni infrastrutturali.
+La documentazione dell'architettura del prodotto Imageria può essere pubblica. I dettagli delle installazioni personali restano privati. Ogni eccezione richiede un'autorizzazione specifica e limitata al dato nominato; non autorizza altri percorsi, host, email o informazioni infrastrutturali.
 
 ## Verifiche prima di pubblicare
 
