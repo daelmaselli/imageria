@@ -84,10 +84,19 @@ msgstr ""
 msgid "Before publication"
 msgstr ""
 
+msgid "Blue"
+msgstr ""
+
+msgid "Build bases · Docker / Skopeo"
+msgstr ""
+
 msgid "Build needed"
 msgstr ""
 
 msgid "Build the new version"
+msgstr ""
+
+msgid "CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service."
 msgstr ""
 
 msgid "Cancel"
@@ -111,7 +120,13 @@ msgstr ""
 msgid "Check all sources and public images"
 msgstr ""
 
+msgid "Check all stacks"
+msgstr ""
+
 msgid "Check in progress"
+msgstr ""
+
+msgid "Check in progress."
 msgstr ""
 
 msgid "Check incomplete"
@@ -120,7 +135,13 @@ msgstr ""
 msgid "Check incomplete: open for details"
 msgstr ""
 
+msgid "Check results and technical details"
+msgstr ""
+
 msgid "Check source"
+msgstr ""
+
+msgid "Check stack"
 msgstr ""
 
 msgid "Check with Renovate"
@@ -145,6 +166,9 @@ msgid "Complete"
 msgstr ""
 
 msgid "Completed checks did not identify updates or vulnerabilities."
+msgstr ""
+
+msgid "Compose stacks on the local node"
 msgstr ""
 
 msgid "Configuration"
@@ -189,7 +213,16 @@ msgstr ""
 msgid "Error"
 msgstr ""
 
+msgid "Essential checks complete: no required update detected and system supported."
+msgstr ""
+
 msgid "Essential checks incomplete"
+msgstr ""
+
+msgid "Essential checks incomplete or operating system support undetermined."
+msgstr ""
+
+msgid "FROM versions · Renovate"
 msgstr ""
 
 msgid "For a local build, consider a supported base in the Dockerfile and verify a new build before applying it."
@@ -210,10 +243,25 @@ msgstr ""
 msgid "GitHub user"
 msgstr ""
 
+msgid "Gray"
+msgstr ""
+
+msgid "Green"
+msgstr ""
+
+msgid "How to complete the checks"
+msgstr ""
+
 msgid "I checked the package visibility and want to continue."
 msgstr ""
 
+msgid "ID:"
+msgstr ""
+
 msgid "Image ID"
+msgstr ""
+
+msgid "Image and origin"
 msgstr ""
 
 msgid "Image not checked yet."
@@ -231,6 +279,9 @@ msgstr ""
 msgid "Last attempt ({state}) per {image}: {details}"
 msgstr ""
 
+msgid "Last check:"
+msgstr ""
+
 msgid "Loading configuration…"
 msgstr ""
 
@@ -244,6 +295,9 @@ msgid "Local"
 msgstr ""
 
 msgid "New tag suggested: open to review"
+msgstr ""
+
+msgid "New tag versions · Renovate"
 msgstr ""
 
 msgid "Newer base tag suggested: open to review"
@@ -333,6 +387,9 @@ msgstr ""
 msgid "Pending"
 msgstr ""
 
+msgid "Platform:"
+msgstr ""
+
 msgid "Previous result: check the stack again"
 msgstr ""
 
@@ -349,6 +406,12 @@ msgid "Pull available: open for details"
 msgstr ""
 
 msgid "Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details."
+msgstr ""
+
+msgid "Red"
+msgstr ""
+
+msgid "Registry tag · Skopeo"
 msgstr ""
 
 msgid "Remote"
@@ -378,6 +441,15 @@ msgstr ""
 msgid "Review before push"
 msgstr ""
 
+msgid "Risk or condition to review, without a confirmed update."
+msgstr ""
+
+msgid "Running image · Trivy"
+msgstr ""
+
+msgid "Running image:"
+msgstr ""
+
 msgid "Save configuration"
 msgstr ""
 
@@ -394,6 +466,9 @@ msgid "Scan with Trivy"
 msgstr ""
 
 msgid "Scanned image"
+msgstr ""
+
+msgid "Service"
 msgstr ""
 
 msgid "Show proposed change — not applied"
@@ -420,7 +495,22 @@ msgstr ""
 msgid "Source type is unconfirmed: changes to build files have not been checked."
 msgstr ""
 
+msgid "Status"
+msgstr ""
+
+msgid "Status dot legend"
+msgstr ""
+
+msgid "Status dots indicate updates and end of support; CVE labels show severity but do not change the dot. Missing checks are indicated separately. Trivy counts can include the same CVE in multiple packages."
+msgstr ""
+
+msgid "Status:"
+msgstr ""
+
 msgid "System out of support"
+msgstr ""
+
+msgid "System:"
 msgstr ""
 
 msgid "The Trivy scan is unavailable: check the stack again."
@@ -516,6 +606,9 @@ msgstr ""
 msgid "Update needed"
 msgstr ""
 
+msgid "Update needed: pull available, base changed or operating system out of support."
+msgstr ""
+
 msgid "Update suggested"
 msgstr ""
 
@@ -526,6 +619,9 @@ msgid "Vulnerability details (first {count})"
 msgstr ""
 
 msgid "Wait for completion before deciding on an action."
+msgstr ""
+
+msgid "Yellow"
 msgstr ""
 
 msgid "Your container image workshop"
