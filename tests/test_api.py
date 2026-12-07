@@ -35,6 +35,26 @@ class InventoryApiTest(unittest.TestCase):
             {"target": "__node__", "operation": "inventory"},
             {"target": "site", "operation": "build"}])
 
+    def test_api_unknown_paths_and_invalid_content_length_have_json_errors(self):
+        for method in ('GET', 'POST'):
+            with self.subTest(method=method):
+                handler = object.__new__(app.Handler)
+                handler.path, handler.wfile = '/api/v1/missing', io.BytesIO()
+                handler.headers = {}
+                handler.authenticate = mock.Mock(return_value=True)
+                handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+                getattr(handler, 'do_' + method)()
+                handler.send_response.assert_called_once_with(404)
+                self.assertEqual(json.loads(handler.wfile.getvalue())['error']['code'], 'not_found')
+        handler = object.__new__(app.Handler)
+        handler.path, handler.wfile = '/api/v1/project-checks', io.BytesIO()
+        handler.headers = {'Content-Type': 'application/json', 'Content-Length': 'invalid'}
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.do_POST()
+        handler.send_response.assert_called_once_with(400)
+        self.assertEqual(json.loads(handler.wfile.getvalue())['error']['code'], 'invalid_request')
+
     def test_api_basic_auth_accepts_configured_credentials_and_rejects_malformed_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             password_file = Path(tmp) / "password"
@@ -56,10 +76,12 @@ class InventoryApiTest(unittest.TestCase):
         handler.path = "/api/v1/project-checks"
         handler.headers = {"Origin": "https://other.example", "Host": "imageria.example"}
         handler.authenticate = mock.Mock(return_value=True)
-        handler.send_error = mock.Mock()
+        handler.wfile = io.BytesIO()
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
         with mock.patch.object(core_operations, "start_all_project_checks") as start:
             handler.do_POST()
-        handler.send_error.assert_called_once_with(403)
+        handler.send_response.assert_called_once_with(403)
+        self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "origin_rejected")
         start.assert_not_called()
 
     def test_fallback_forms_require_session_token_before_writes(self):

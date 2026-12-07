@@ -173,6 +173,9 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
         if path == "/legacy":
             self.page()
             return
+        if path == "/api/v1" or path.startswith("/api/v1/"):
+            self.json_response({"error": {"code": "not_found"}}, 404)
+            return
         if path != "/":
             self.send_error(404)
             return
@@ -192,11 +195,17 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
             return
         origin = self.headers.get("Origin")
         if origin and urlparse(origin).netloc != self.headers.get("Host"):
-            self.send_error(403)
+            if urlparse(self.path).path.startswith("/api/v1/"):
+                self.json_response({"error": {"code": "origin_rejected"}}, 403)
+            else:
+                self.send_error(403)
             return
         if self.path in ("/api/v1/node-checks", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
             try:
-                length = int(self.headers.get("Content-Length", "0"))
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError as exc:
+                    raise ValueError("invalid_request") from exc
                 limit = 1048576 if self.path == "/api/v1/configuration" else 16384
                 if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= limit:
                     raise ValueError("invalid_request")
@@ -268,5 +277,9 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            return
+        path = urlparse(self.path).path
+        if path == "/api/v1" or path.startswith("/api/v1/"):
+            self.json_response({"error": {"code": "not_found"}}, 404)
             return
         self.legacy_post()

@@ -218,7 +218,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -283,7 +290,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -368,7 +382,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -437,7 +458,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -544,7 +572,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -606,7 +641,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
@@ -690,7 +732,14 @@
             "description": "Authentication required or invalid."
           },
           "403": {
-            "description": "Origin rejected."
+            "description": "Origin rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "503": {
             "description": "The requested data or storage is unavailable.",
