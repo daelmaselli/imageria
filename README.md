@@ -45,7 +45,7 @@ La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](A
 | Applicazione proposte, modifiche automatiche, commit/push Git | Non implementati |
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Renovate: controllo manuale delle dipendenze del Dockerfile | Disponibile in modalità locale sperimentale, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
-| Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; distingue l'ID dell'immagine usata dal container dal tag Compose corrente e può scansionare separatamente il tag se punta a un'altra immagine; non avvia servizi |
+| Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato; non avvia servizi |
 | Basi delle immagini configurate per build locale | Provenienza SLSA legata al manifest del container, con confronto digest anonimo; ripiego su strati locali con risultato probabilistico; API Docker negoziata con il daemon |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |

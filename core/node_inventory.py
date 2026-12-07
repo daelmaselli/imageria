@@ -229,11 +229,18 @@ def compose_sources(item):
         service = json.loads(result.stdout).get("services", {}).get(item["service"])
         if not isinstance(service, dict):
             raise ValueError("The service is absent from the resolved Compose configuration.")
-        configured_reference = service.get("image", "")
+        build = service.get("build")
+        if "image" in service:
+            configured_reference = service.get("image", "")
+        elif build:
+            # Compose names build-only images as <project>-<service> unless
+            # the configuration supplies an explicit image name.
+            configured_reference = f'{item["project"]}-{item["service"]}'
+        else:
+            configured_reference = ""
         if not isinstance(configured_reference, str) or not REFERENCE.fullmatch(configured_reference):
             configured_reference = ""
         reference_state = "complete" if configured_reference else "unknown"
-        build = service.get("build")
         if not build:
             return {"kind": "remote", "reference": configured_reference, "reference_state": reference_state}
         if not isinstance(build, dict):
