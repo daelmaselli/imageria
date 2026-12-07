@@ -21,3 +21,12 @@ class TranslationCatalogTest(unittest.TestCase):
         html = '<h1>Imageria</h1><p>Untranslated label</p><code>data/projects</code>'
         self.assertEqual(extract_translations.unmarked_shell_text(html), ['Untranslated label'])
         self.assertEqual(extract_translations.unmarked_shell_text('<p data-i18n="Ready">Ready</p>'), [])
+
+    def test_view_audit_detects_unmarked_text_but_ignores_acronyms(self):
+        self.assertEqual(extract_translations.unmarked_view_text('<p>Untranslated text</p>'), ['Untranslated text'])
+        self.assertEqual(extract_translations.unmarked_view_text('<span>CVE</span>'), [])
+
+    def test_view_audit_detects_unregistered_prose_and_preserves_historical_diagnostics(self):
+        source = "const label = 'A new label'; const old = 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.';"
+        self.assertEqual(extract_translations.unregistered_view_literals(source, set()), ['A new label'])
+        self.assertEqual(extract_translations.unregistered_view_literals(source, {'A new label'}), [])

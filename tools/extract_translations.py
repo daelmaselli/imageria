@@ -55,6 +55,28 @@ def unmarked_shell_text(html):
     return audit.unmarked
 
 
+
+def unmarked_view_text(source):
+    """Find plain English text embedded between tags in renderer templates."""
+    candidates = re.findall(r'>([^<>{}\n]+)<', source)
+    return [text.strip() for text in candidates
+            if re.fullmatch(r'[A-Za-z0-9\s.,;:!?·—()/\-]+', text)
+            and re.search(r'[A-Za-z]', text) and text.strip() != 'CVE']
+
+
+
+def unregistered_view_literals(source, entries):
+    """Flag prose literals absent from the catalog; stored diagnostics stay verbatim."""
+    historical = {'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.'}
+    literals = re.findall(r"'([^'\n]*)'", source)
+    return sorted({text for text in literals
+                   if text not in entries and text not in historical
+                   and re.match(r'^[A-Za-z]', text)
+                   and re.search(r'[A-Za-z]{2}\s+[A-Za-z]{2}', text)
+                   and re.fullmatch(r'[A-Za-z0-9\s.,;:!?·—()/\-]+', text)
+                   and not text.startswith('font:')})
+
+
 def validate(entries):
     known = set(entries)
     html = (ROOT / 'web' / 'dashboard.html').read_text(encoding='utf-8')
@@ -66,6 +88,13 @@ def validate(entries):
     for path in (ROOT / 'web').glob('*.js'):
         source = path.read_text(encoding='utf-8')
         used.update(re.findall(r"dashboard(?:Text|Format|Markup)\('([^'\\]*)'", source))
+        if path.name in {'dashboard_node.js', 'dashboard_projects.js', 'dashboard_actions.js'}:
+            unmarked = unmarked_view_text(source)
+            if unmarked:
+                raise ValueError(f'Unmarked text in {path.name}: ' + ', '.join(unmarked))
+            unregistered = unregistered_view_literals(source, known)
+            if unregistered:
+                raise ValueError(f'Unregistered prose in {path.name}: ' + ', '.join(unregistered))
         if path.name == 'dashboard_node.js':
             used.update(re.findall(r"(?:actions|missing)\.push\('([^']+)'\)", source))
     missing = used - known
