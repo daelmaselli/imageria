@@ -53,6 +53,8 @@ def shell_messages():
                 '{label} and last candidate: {revision}',
                 'Changes detected: {revision} · initial baseline: {baseline}', 'No changes · baseline: {baseline}',
                 ' · Previous candidate result (commit {revision}).', ' · Result for commit {revision}; remote state unknown.',
+                'complete', 'updates', 'partial', 'unknown', 'update', 'ready', 'error', 'running',
+                'failed', 'interrupted', 'unavailable', 'not_applicable', 'directory', 'git_remote',
                 'Local', 'Remote', 'Dashboard sections', 'Loading local inventory…', 'Loading projects…', 'Loading configuration…',
                 'Configuration could not be loaded. Reload to retry.',
                 'This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.',

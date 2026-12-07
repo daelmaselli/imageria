@@ -87,9 +87,9 @@ function renderNode(model, status, csrf) {
     const cveDetails = findings.length ? `<details class="vulnerabilities" data-detail="cves-${esc(s.id)}"><summary>${esc(dashboardFormat('CVE details (first {count})', {count: findings.length}))}</summary><ul>${findingRows}</ul></details>` : '';
     let previousHtml = '';
     if (Object.keys(previous).length) {
-      previousHtml = `<p>${esc(dashboardFormat('Previous scan for the same image: {state}, {count} findings.', {state: previous.scan?.state || 'unknown', count: sum(previous.scan?.counts)}))}</p>`;
+      previousHtml = `<p>${esc(dashboardFormat('Previous scan for the same image: {state}, {count} findings.', {state: dashboardText(previous.scan?.state || 'unknown'), count: sum(previous.scan?.counts)}))}</p>`;
       const old = previous.compose_tag || {};
-      if (['complete','updates','partial'].includes(old.state)) previousHtml += `<p>${esc(dashboardFormat('Previous Compose Renovate check: {state}; previous result, not confirmed by the new check.', {state: old.state}))}</p>${old.updates?.length ? `<ul>${old.updates.map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code></li>`).join('')}</ul>` : ''}`;
+      if (['complete','updates','partial'].includes(old.state)) previousHtml += `<p>${esc(dashboardFormat('Previous Compose Renovate check: {state}; previous result, not confirmed by the new check.', {state: dashboardText(old.state)}))}</p>${old.updates?.length ? `<ul>${old.updates.map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code></li>`).join('')}</ul>` : ''}`;
     }
     const origin = a.local ? (s.origin === 'local' ? 'Local build confirmed by Docker' : 'Configured for a local build') : s.origin === 'remote' ? 'Image pulled · Docker' : rs === 'ok' ? 'Tag compared with registry' : source.kind === 'remote' ? 'Configured with image' : 'Source type unconfirmed';
     let registryHtml;
@@ -104,7 +104,7 @@ function renderNode(model, status, csrf) {
     } else {
       const registryLabel = {running:'In progress',unknown:'Unverified',changed:'Update available',ok:'Current image',not_applicable:'Not applicable'}[rs] || 'Unverified';
       const tagLabel = {complete:'No update suggested',updates:'Update suggested',partial:'Partial analysis',running:'In progress',unknown:'Unverified'}[tagState] || 'Unverified';
-      const updates = (tag.updates || []).map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code> (${esc(u.kind || 'update')})</li>`).join('');
+      const updates = (tag.updates || []).map(u => `<li><code>${esc(u.old)}</code> → <code>${esc(u.new)}</code> (${esc(dashboardText(u.kind || 'update'))})</li>`).join('');
       const digest = registry.remote_manifest ? `<p>${esc(dashboardText('Remote manifest digest:'))} <code>${esc(registry.remote_manifest)}</code><br>${esc(dashboardText('Remote configuration digest:'))} <code>${esc(registry.remote_config)}</code></p>` : '';
       const file = tag.file ? `<p>${esc(dashboardText('File:'))} <code>${esc(tag.file)}</code> · ${esc(dashboardText('configured reference:'))} <code>${esc(tag.configured)}</code></p>` : '';
       const proposals = updates ? `<p>${esc(dashboardText(tag.scope === 'running' ? 'Candidate tags from the running image — Compose file unverified:' : 'Proposed changes — not applied:'))}</p><ul>${updates}</ul>` : '';

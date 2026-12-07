@@ -774,6 +774,9 @@ msgstr ""
 msgid "comparison unverified"
 msgstr ""
 
+msgid "complete"
+msgstr ""
+
 msgid "configured reference:"
 msgstr ""
 
@@ -783,10 +786,25 @@ msgstr ""
 msgid "digest-pinned reference"
 msgstr ""
 
+msgid "directory"
+msgstr ""
+
+msgid "error"
+msgstr ""
+
+msgid "failed"
+msgstr ""
+
 msgid "fix"
 msgstr ""
 
+msgid "git_remote"
+msgstr ""
+
 msgid "in progress"
+msgstr ""
+
+msgid "interrupted"
 msgstr ""
 
 msgid "new digest available"
@@ -798,13 +816,25 @@ msgstr ""
 msgid "not specified"
 msgstr ""
 
+msgid "not_applicable"
+msgstr ""
+
 msgid "out of support according to Trivy"
+msgstr ""
+
+msgid "partial"
+msgstr ""
+
+msgid "ready"
 msgstr ""
 
 msgid "recorded digest"
 msgstr ""
 
 msgid "repeat the check."
+msgstr ""
+
+msgid "running"
 msgstr ""
 
 msgid "source fingerprint"
@@ -816,7 +846,19 @@ msgstr ""
 msgid "supported according to Trivy"
 msgstr ""
 
+msgid "unavailable"
+msgstr ""
+
+msgid "unknown"
+msgstr ""
+
 msgid "unverified"
+msgstr ""
+
+msgid "update"
+msgstr ""
+
+msgid "updates"
 msgstr ""
 
 msgid "{count} critical"
