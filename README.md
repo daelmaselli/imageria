@@ -2,7 +2,7 @@
 
 > Refactoring in progress: see [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) for the agreed core, API and dashboard separation, current status and completion criteria.
 
-> Il modello gettext `locale/imageria.pot` si rigenera con `python3 tools/extract_translations.py` e copre solo i messaggi finora registrati. I cataloghi delle traduzioni sono ancora incompleti: le poche etichette predisposte usano l’inglese se il catalogo selezionato con `IMAGERIA_LANGUAGE` non è disponibile.
+> Il modello gettext `locale/imageria.pot` raccoglie i messaggi registrati della dashboard. L’inglese è il ripiego; non sono ancora distribuiti cataloghi di altre lingue e la copertura dei percorsi dinamici richiede una verifica finale.
 
 > Planned product capabilities after the separation, including a CLI, a possible client without JavaScript, notifications and a unified multi-node dashboard, are recorded in [ROADMAP.md](ROADMAP.md).
 
@@ -48,6 +48,21 @@ Il confronto è riferito all'ultima scansione registrata e non prova che una CVE
 ## Struttura del progetto
 
 I moduli del core sono in `core/`, quelli dell’API in `api/` e quelli della dashboard in `dashboard/`. Le risorse del browser sono in `web/`, il contratto OpenAPI in `schema/` e i test in `tests/`. Il punto di avvio `app.py` e i file Docker restano nella directory principale. La configurazione e i dati attivi restano in `data/`.
+
+## Traduzioni
+
+La dashboard usa l’inglese per impostazione predefinita. Il modello gettext si rigenera con `python3 tools/extract_translations.py`; il controllo automatico individua varie omissioni, ma non garantisce da solo la copertura di ogni percorso dinamico. I diagnostici già salvati restano nella lingua originale. Non sono ancora forniti cataloghi tradotti.
+
+Per preparare, ad esempio, un catalogo italiano servono gli strumenti gettext:
+
+```sh
+mkdir -p locale/it/LC_MESSAGES
+msginit --no-translator --locale=it --input=locale/imageria.pot --output-file=locale/it/LC_MESSAGES/imageria.po
+# Tradurre il file .po, mantenendo tutti i segnaposto tra parentesi graffe.
+msgfmt --check -o locale/it/LC_MESSAGES/imageria.mo locale/it/LC_MESSAGES/imageria.po
+```
+
+Il catalogo compilato deve essere presente nell’immagine o montato nella directory `locale/` dell’applicazione; `IMAGERIA_LANGUAGE=it` lo seleziona all’avvio. Se il catalogo o un messaggio mancano, viene usato l’inglese. Per i messaggi con valori variabili, una traduzione che cambia i segnaposto viene ignorata per non nascondere dettagli essenziali.
 
 ## Avvio
 
