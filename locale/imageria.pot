@@ -237,6 +237,9 @@ msgstr ""
 msgid "Current image"
 msgstr ""
 
+msgid "Dashboard sections"
+msgstr ""
+
 msgid "Destination"
 msgstr ""
 

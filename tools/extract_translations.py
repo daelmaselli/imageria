@@ -20,7 +20,7 @@ def messages():
 def validate(entries):
     known = set(entries)
     html = (ROOT / 'web' / 'dashboard.html').read_text(encoding='utf-8')
-    used = set(re.findall(r'data-i18n(?:-placeholder)?="([^"]+)"', html))
+    used = set(re.findall(r'data-i18n(?:-placeholder|-aria-label)?="([^"]+)"', html))
     for path in (ROOT / 'web').glob('*.js'):
         source = path.read_text(encoding='utf-8')
         used.update(re.findall(r"dashboard(?:Text|Format|Markup)\('([^'\\]*)'", source))

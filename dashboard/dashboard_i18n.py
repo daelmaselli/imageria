@@ -53,7 +53,7 @@ def shell_messages():
                 '{label} and last candidate: {revision}',
                 'Changes detected: {revision} · initial baseline: {baseline}', 'No changes · baseline: {baseline}',
                 ' · Previous candidate result (commit {revision}).', ' · Result for commit {revision}; remote state unknown.',
-                'Local', 'Remote', 'Loading local inventory…', 'Loading projects…', 'Loading configuration…',
+                'Local', 'Remote', 'Dashboard sections', 'Loading local inventory…', 'Loading projects…', 'Loading configuration…',
                 'Configuration could not be loaded. Reload to retry.',
                 'This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations.',
                 'The YAML file is shared with the server. Source directories are under',

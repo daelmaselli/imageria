@@ -30,6 +30,10 @@ async function loadShellTranslations() {
     lastSnapshot = null;
     lastProjects = null;
     refreshNodeInventory();
+    for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
+      const translated = messages[element.dataset.i18nAriaLabel];
+      if (typeof translated === 'string') element.setAttribute('aria-label', translated);
+    }
     for (const element of document.querySelectorAll('[data-i18n-placeholder]')) {
       const translated = messages[element.dataset.i18nPlaceholder];
       if (typeof translated === 'string') element.placeholder = translated;
