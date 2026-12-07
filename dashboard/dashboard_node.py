@@ -56,6 +56,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("The Trivy scan is unavailable: check the stack again.")
     elif scan.get("state") == "complete" and scan.get("eosl") is None:
         missing.append("Trivy did not determine operating system support: see the details.")
+    if scan.get("state") == "complete" and not isinstance(scan.get("counts"), dict):
+        missing.append("The Trivy vulnerability results are unavailable: check the stack again.")
     if local and renovation.get("state") in (None, "unknown", "error"):
         missing.append("Other base versions were not checked. Make the Dockerfile accessible and retry to look for them.")
     elif local and renovation.get("state") == "partial":
@@ -84,9 +86,9 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     elif core_complete:
         heading = "No update detected"
         if local:
-            actions.append("Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details.")
+            actions.append("Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details." if isinstance(scan.get("counts"), dict) else "Recorded bases are current. The checks did not identify a required build.")
         else:
-            actions.append("The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details.")
+            actions.append("The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details." if isinstance(scan.get("counts"), dict) else "The running tag matches the registry. The checks did not identify a required pull.")
     elif missing:
         heading = "Check incomplete"
         actions.append("There is not enough information to recommend a reliable action.")
@@ -139,11 +141,13 @@ def render_node(active, run, items, csrf_token):
         registry_state = registry.get("state", "unknown")
         registry_label = {"running": "In progress", "unknown": "Unverified", "changed": "Update available", "ok": "Current image", "not_applicable": "Not applicable"}.get(registry_state, "Unverified")
         scan_state = scan.get("state")
+        counts_available = isinstance(scan.get("counts"), dict)
         counts = scan.get("counts") or {}
         total = sum(counts.values())
         if scan_state == "running": scan_label = "In progress"
         elif scan_state != "complete": scan_label = "Unverified"
         elif scan.get("eosl"): scan_label = "System out of support"
+        elif not counts_available: scan_label = "Unverified"
         elif counts.get("CRITICAL", 0) or counts.get("HIGH", 0): scan_label = "Severe CVEs"
         elif total: scan_label = "CVEs detected"
         else: scan_label = "No CVEs detected"
@@ -185,19 +189,20 @@ def render_node(active, run, items, csrf_token):
             row_next = "Check incomplete: open for details"
         else:
             row_next = "No update detected" + (" · other checks incomplete" if extra_incomplete else "")
-        if scan_state == "complete":
+        if scan_state == "complete" and counts_available:
             critical = counts.get("CRITICAL", 0)
             other = sum(counts.get(level, 0) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN"))
             cve_summary = f'<span class="cve-label">CVE</span> <span class="cve-pill {"error" if critical else "ok"}">{critical} critical</span> <span class="cve-pill {"warning" if other else "ok"}">{other} other</span>'
         else:
             cve_summary = f'<span class="cve-pill pending">CVE: {"in progress" if scan_state == "running" else "unverified"}</span>'
-        scan_detail = (f"{total} findings · Critical {counts.get('CRITICAL', 0)} · High {counts.get('HIGH', 0)} · Medium {counts.get('MEDIUM', 0)} · Low {counts.get('LOW', 0)} · Unknown {counts.get('UNKNOWN', 0)}" if scan_state == "complete" else scan.get("detail", "Scan in progress."))
+        scan_detail = (f"{total} findings · Critical {counts.get('CRITICAL', 0)} · High {counts.get('HIGH', 0)} · Medium {counts.get('MEDIUM', 0)} · Low {counts.get('LOW', 0)} · Unknown {counts.get('UNKNOWN', 0)}" if scan_state == "complete" and counts_available else "Scan results unavailable." if scan_state == "complete" else scan.get("detail", "Scan in progress."))
         findings = scan.get("findings") or []
         findings_html = "".join(f'<li>{escape(f.get("id", ""))} · {escape(f.get("severity", ""))} · {escape(f.get("package", ""))} {escape(f.get("installed", ""))} · fix: {escape(f.get("fixed") or "not specified")}</li>' for f in findings)
         previous_html = ''
         if previous:
             old_scan = previous.get("scan") or {}
-            previous_html = f'<p>Previous scan for the same image: {escape(old_scan.get("state", "unknown"))}, {sum((old_scan.get("counts") or {}).values())} findings.</p>'
+            old_state = escape(old_scan.get("state", "unknown"))
+            previous_html = (f'<p>Previous scan for the same image: {old_state}, {sum(old_scan["counts"].values())} findings.</p>' if isinstance(old_scan.get("counts"), dict) else f'<p>Previous scan for the same image: {old_state}, findings unavailable.</p>')
             old_tag = previous.get("compose_tag") or {}
             if old_tag.get("state") in ("complete", "updates", "partial"):
                 old_updates = ''.join(f'<li><code>{escape(u.get("old", ""))}</code> → <code>{escape(u.get("new", ""))}</code></li>' for u in old_tag.get("updates") or [])

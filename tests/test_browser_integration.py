@@ -88,6 +88,11 @@ class BrowserIntegrationTest(unittest.TestCase):
                                 'base_digest': {'state': 'probable', 'candidates': [{'tags': ['alpine:3'], 'layers': 2}]},
                                 'renovate': {'state': 'ok', 'updates': []}, 'compose_tag': {'state': 'not_applicable'}}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-7', json.dumps(probable)))
+                    missing_counts = dict(item, id='container-8', service='missing', name='stack-missing',
+                                          registry={'state': 'ok', 'version': 2},
+                                          scan={'state': 'complete', 'eosl': False},
+                                          compose_tag={'state': 'complete'})
+                    con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-8', json.dumps(missing_counts)))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', 1)")
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]

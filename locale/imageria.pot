@@ -516,6 +516,9 @@ msgstr ""
 msgid "Previous result: check the stack again"
 msgstr ""
 
+msgid "Previous scan for the same image: {state}, findings unavailable."
+msgstr ""
+
 msgid "Previous scan for the same image: {state}, {count} findings."
 msgstr ""
 
@@ -547,6 +550,9 @@ msgid "Publish to GHCR"
 msgstr ""
 
 msgid "Pull available: open for details"
+msgstr ""
+
+msgid "Recorded bases are current. The checks did not identify a required build."
 msgstr ""
 
 msgid "Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details."
@@ -624,6 +630,9 @@ msgstr ""
 msgid "Scan results are unavailable."
 msgstr ""
 
+msgid "Scan results unavailable."
+msgstr ""
+
 msgid "Scan with Trivy"
 msgstr ""
 
@@ -693,6 +702,9 @@ msgstr ""
 msgid "The Trivy scan is unavailable: check the stack again."
 msgstr ""
 
+msgid "The Trivy vulnerability results are unavailable: check the stack again."
+msgstr ""
+
 msgid "The YAML file is shared with the server. Source directories are under"
 msgstr ""
 
@@ -745,6 +757,9 @@ msgid "The request origin was rejected."
 msgstr ""
 
 msgid "The requested resource was not found."
+msgstr ""
+
+msgid "The running tag matches the registry. The checks did not identify a required pull."
 msgstr ""
 
 msgid "The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details."

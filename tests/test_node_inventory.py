@@ -47,6 +47,20 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn("action=\"/node-check\"", page)
             self.assertNotIn("action=\"/publish\"", page)
 
+    def test_missing_cve_counts_are_not_reported_as_zero(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2},
+                        scan={"state": "complete", "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn("CVE: unverified", page)
+            self.assertIn("Scan results unavailable.", page)
+            self.assertIn("The Trivy vulnerability results are unavailable", page)
+            self.assertNotIn("No CVEs detected", page)
+            self.assertNotIn("0 critical", page)
+
     def test_rows_grouped_by_stack_show_all_checks_and_cve_counts(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
