@@ -1,6 +1,7 @@
 """Generate the gettext template from the registered dashboard messages."""
 import ast
 import json
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 
@@ -17,10 +18,51 @@ def messages():
     return sorted(entries)
 
 
+
+class ShellTextAudit(HTMLParser):
+    """Find visible shell text that is not marked for translation."""
+    void = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+            'link', 'meta', 'param', 'source', 'track', 'wbr'}
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.unmarked = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in self.void:
+            self.stack.append((tag, dict(attrs)))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, text):
+        text = text.strip()
+        if not text or not re.search(r'[A-Za-z]', text) or text == 'Imageria':
+            return
+        if any(tag in {'script', 'style', 'noscript', 'code'} or 'data-i18n' in attrs
+               for tag, attrs in self.stack):
+            return
+        self.unmarked.append(text)
+
+
+def unmarked_shell_text(html):
+    audit = ShellTextAudit()
+    audit.feed(html)
+    return audit.unmarked
+
+
 def validate(entries):
     known = set(entries)
     html = (ROOT / 'web' / 'dashboard.html').read_text(encoding='utf-8')
     used = set(re.findall(r'data-i18n(?:-placeholder|-aria-label)?="([^"]+)"', html))
+    used.update(re.findall(r"dashboard(?:Text|Format|Markup)\('([^'\\]*)'", html))
+    unmarked = unmarked_shell_text(html)
+    if unmarked:
+        raise ValueError('Unmarked dashboard shell text: ' + ', '.join(unmarked))
     for path in (ROOT / 'web').glob('*.js'):
         source = path.read_text(encoding='utf-8')
         used.update(re.findall(r"dashboard(?:Text|Format|Markup)\('([^'\\]*)'", source))

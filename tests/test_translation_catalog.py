@@ -16,3 +16,8 @@ class TranslationCatalogTest(unittest.TestCase):
         entries = extract_translations.messages()
         with self.assertRaisesRegex(ValueError, 'Projects'):
             extract_translations.validate([entry for entry in entries if entry != 'Projects'])
+
+    def test_shell_audit_detects_unmarked_text_but_ignores_brand_and_code(self):
+        html = '<h1>Imageria</h1><p>Untranslated label</p><code>data/projects</code>'
+        self.assertEqual(extract_translations.unmarked_shell_text(html), ['Untranslated label'])
+        self.assertEqual(extract_translations.unmarked_shell_text('<p data-i18n="Ready">Ready</p>'), [])
