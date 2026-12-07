@@ -3,10 +3,46 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid " Last successful candidate: {kind} {revision}."
+msgstr ""
+
+msgid " Result refers to an earlier source."
+msgstr ""
+
+msgid " Results from the last successful candidate are retained."
+msgstr ""
+
+msgid " Run the check again to see causes and available previews."
+msgstr ""
+
+msgid " The previous candidate does not include the detected source."
+msgstr ""
+
+msgid " · Operating system out of support: the scan may be incomplete."
+msgstr ""
+
+msgid " · Operating system support undetermined."
+msgstr ""
+
 msgid " · Previous candidate result (commit {revision})."
 msgstr ""
 
 msgid " · Result for commit {revision}; remote state unknown."
+msgstr ""
+
+msgid "1 · Check source"
+msgstr ""
+
+msgid "2 · Check dependencies with Renovate"
+msgstr ""
+
+msgid "3 · Build candidate"
+msgstr ""
+
+msgid "4 · Trivy scan"
+msgstr ""
+
+msgid "5 · Push to registry"
 msgstr ""
 
 msgid "A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest."
@@ -21,10 +57,19 @@ msgstr ""
 msgid "Action available"
 msgstr ""
 
+msgid "Add image to the YAML file."
+msgstr ""
+
+msgid "Analyze the Dockerfile with Renovate without modifying it."
+msgstr ""
+
 msgid "Analyzes without modifying files."
 msgstr ""
 
 msgid "Another operation is already in progress."
+msgstr ""
+
+msgid "Applying the change is not yet available."
 msgstr ""
 
 msgid "Attention"
@@ -78,7 +123,16 @@ msgstr ""
 msgid "Check with Renovate"
 msgstr ""
 
+msgid "Checks local files without modifying them."
+msgstr ""
+
 msgid "Checks the image; does not publish."
+msgstr ""
+
+msgid "Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy."
+msgstr ""
+
+msgid "Comparison unavailable: no successful reference scan."
 msgstr ""
 
 msgid "Complete"
@@ -94,6 +148,9 @@ msgid "Configuration changed"
 msgstr ""
 
 msgid "Configuration could not be loaded. Reload to retry."
+msgstr ""
+
+msgid "Configure build in the YAML file."
 msgstr ""
 
 msgid "Confirm publication"
@@ -138,6 +195,9 @@ msgstr ""
 msgid "GHCR visibility is not verified: the package may be public or private. Check its settings on GitHub before continuing. Publishing can update the remote tag."
 msgstr ""
 
+msgid "GHCR visibility is unverified; it may be public or private."
+msgstr ""
+
 msgid "GitHub user"
 msgstr ""
 
@@ -145,6 +205,9 @@ msgid "I checked the package visibility and want to continue."
 msgstr ""
 
 msgid "Image ID"
+msgstr ""
+
+msgid "Image not checked yet."
 msgstr ""
 
 msgid "In progress"
@@ -177,10 +240,22 @@ msgstr ""
 msgid "No action identified"
 msgstr ""
 
+msgid "No build performed."
+msgstr ""
+
 msgid "No changes · baseline: {baseline}"
 msgstr ""
 
 msgid "No image is available for this scan."
+msgstr ""
+
+msgid "No preview is available for this proposal: inspect the Dockerfile manually."
+msgstr ""
+
+msgid "No projects configured. Add one to the YAML file below."
+msgstr ""
+
+msgid "No publication attempt recorded."
 msgstr ""
 
 msgid "No update detected"
@@ -196,6 +271,9 @@ msgid "No verified proposal has been identified: check the stack to search for a
 msgstr ""
 
 msgid "Not applicable"
+msgstr ""
+
+msgid "Not checked yet"
 msgstr ""
 
 msgid "Not configured"
@@ -288,16 +366,25 @@ msgstr ""
 msgid "Scan complete"
 msgstr ""
 
+msgid "Scan results are unavailable."
+msgstr ""
+
 msgid "Scan with Trivy"
 msgstr ""
 
 msgid "Scanned image"
 msgstr ""
 
+msgid "Show proposed change — not applied"
+msgstr ""
+
 msgid "Source"
 msgstr ""
 
 msgid "Source changes are not yet compared with the running build."
+msgstr ""
+
+msgid "Source check in progress"
 msgstr ""
 
 msgid "Source fingerprint"
@@ -322,6 +409,9 @@ msgid "The YAML file is shared with the server. Source directories are under"
 msgstr ""
 
 msgid "The actual base is unverified: see provenance or layer details."
+msgstr ""
+
+msgid "The build downloads or copies the source, builds the image and runs Trivy; it does not publish."
 msgstr ""
 
 msgid "The candidate has not yet been checked with Trivy: repeat the stack check."
@@ -369,6 +459,9 @@ msgstr ""
 msgid "This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations."
 msgstr ""
 
+msgid "To scan, build a candidate first or configure a public image."
+msgstr ""
+
 msgid "To search for other tags, check access to the Compose file and retry; see details if Renovate reports a partial analysis."
 msgstr ""
 
@@ -382,6 +475,9 @@ msgid "Trivy reports {system} as out of support in the running image. This conce
 msgstr ""
 
 msgid "Trivy results"
+msgstr ""
+
+msgid "Trivy scan in progress."
 msgstr ""
 
 msgid "Unverified"
@@ -399,16 +495,34 @@ msgstr ""
 msgid "Update suggested"
 msgstr ""
 
+msgid "Vulnerability details (first {count})"
+msgstr ""
+
 msgid "Wait for completion before deciding on an action."
 msgstr ""
 
 msgid "Your container image workshop"
 msgstr ""
 
+msgid "commit"
+msgstr ""
+
+msgid "fix"
+msgstr ""
+
+msgid "not detected"
+msgstr ""
+
+msgid "not specified"
+msgstr ""
+
 msgid "out of support according to Trivy"
 msgstr ""
 
 msgid "repeat the check."
+msgstr ""
+
+msgid "source fingerprint"
 msgstr ""
 
 msgid "support not determined by Trivy"
@@ -433,4 +547,7 @@ msgid "{system} in the image is out of support"
 msgstr ""
 
 msgid "{system} out of support · tag suggested"
+msgstr ""
+
+msgid "{total} findings · Critical {critical} · High {high} · Medium {medium} · Low {low} · Unknown {unknown}"
 msgstr ""

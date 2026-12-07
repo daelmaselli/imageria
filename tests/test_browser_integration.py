@@ -156,14 +156,15 @@ class BrowserIntegrationTest(unittest.TestCase):
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
                         .then(([projects, status]) => {
                           const original = window.dashboardMessages;
-                          window.dashboardMessages = {'Error': 'Errore', 'Check source': 'Controlla sorgente'};
+                          window.dashboardMessages = {'Error': 'Errore', 'Check source': 'Controlla sorgente', 'Checks local files without modifying them.': '<img src=x onerror=alert(1)>'};
                           const card = document.createElement('div'); card.innerHTML = renderProjects(projects, status, 'token');
                           window.dashboardMessages = original;
-                          done(card.textContent);
+                          done({text: card.textContent, images: card.querySelectorAll('img').length});
                         }).catch(error => done('ERROR: ' + error));
                     """, 'args': []})
-                    self.assertIn('Errore', localized)
-                    self.assertIn('Controlla sorgente', localized)
+                    self.assertIn('Errore', localized['text'])
+                    self.assertIn('Controlla sorgente', localized['text'])
+                    self.assertEqual(localized['images'], 0)
                     node = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))

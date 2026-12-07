@@ -14,8 +14,8 @@ function renderProjects(model, status, csrf) {
     const current = state && !state.error ? state.fingerprint : null;
     const stale = Boolean(current && built && current !== built);
     let sourceStatus, sourceDetail, sourceStyle;
-    if (active(name, 'source')) [sourceStatus, sourceDetail, sourceStyle] = ['In progress', 'Source check in progress', 'running'];
-    else if (!state) [sourceStatus, sourceDetail, sourceStyle] = ['Pending', 'Not checked yet', 'pending'];
+    if (active(name, 'source')) [sourceStatus, sourceDetail, sourceStyle] = ['In progress', dashboardText('Source check in progress'), 'running'];
+    else if (!state) [sourceStatus, sourceDetail, sourceStyle] = ['Pending', dashboardText('Not checked yet'), 'pending'];
     else if (state.error) [sourceStatus, sourceDetail, sourceStyle] = ['Error', dashboardFormat('{diagnostic} Remote state unknown.', {diagnostic: state.error}), 'error'];
     else if (!built && cfg.build_configured) [sourceStatus, sourceDetail, sourceStyle] = ['Build needed', dashboardFormat('{label}: {revision} · no candidate available.', {label: dashboardText(remote ? 'Remote commit' : 'Source fingerprint'), revision: short(state.fingerprint)}), 'warning'];
     else if (stale) [sourceStatus, sourceDetail, sourceStyle] = ['Changes available', dashboardFormat('{label}: {revision} · last candidate: {candidate}. A new build is needed.', {label: dashboardText(remote ? 'Remote commit' : 'Source fingerprint'), revision: short(current), candidate: short(built)}), 'warning'];
@@ -24,22 +24,22 @@ function renderProjects(model, status, csrf) {
     else [sourceStatus, sourceDetail, sourceStyle] = ['OK', dashboardFormat('No changes · baseline: {baseline}', {baseline: short(state.fingerprint)}), 'ok'];
     const image = build?.image && scan?.image === build.image ? build.image : cfg.image;
     let imageStatus, imageDetail, imageStyle;
-    if (!image) [imageStatus, imageDetail, imageStyle] = ['Not configured', 'Add image to the YAML file.', 'pending'];
-    else if (active(name, 'image')) [imageStatus, imageDetail, imageStyle] = ['In progress', 'Trivy scan in progress.', 'running'];
-    else if (!scan || scan.image !== image) [imageStatus, imageDetail, imageStyle] = ['Pending', 'Image not checked yet.', 'pending'];
+    if (!image) [imageStatus, imageDetail, imageStyle] = ['Not configured', dashboardText('Add image to the YAML file.'), 'pending'];
+    else if (active(name, 'image')) [imageStatus, imageDetail, imageStyle] = ['In progress', dashboardText('Trivy scan in progress.'), 'running'];
+    else if (!scan || scan.image !== image) [imageStatus, imageDetail, imageStyle] = ['Pending', dashboardText('Image not checked yet.'), 'pending'];
     else if (scan.error) [imageStatus, imageDetail, imageStyle] = ['Error', scan.error, 'error'];
-    else if (!scan.counts) [imageStatus, imageDetail, imageStyle] = ['Attention', 'Scan results are unavailable.', 'warning'];
+    else if (!scan.counts) [imageStatus, imageDetail, imageStyle] = ['Attention', dashboardText('Scan results are unavailable.'), 'warning'];
     else {
       const c = scan.counts, total = Object.values(c).reduce((a, b) => a + b, 0);
       imageStatus = 'Scan complete'; imageStyle = 'ok';
-      imageDetail = `${total} findings · Critical ${c.CRITICAL || 0} · High ${c.HIGH || 0} · Medium ${c.MEDIUM || 0} · Low ${c.LOW || 0} · Unknown ${c.UNKNOWN || 0}`;
-      if (life?.image === image && life.end_of_support) { imageStatus = 'Out of support'; imageStyle = 'warning'; imageDetail += ' · Operating system out of support: the scan may be incomplete.'; }
-      else if (!life || life.image !== image || life.end_of_support == null) { imageStatus = 'Attention'; imageStyle = 'warning'; imageDetail += ' · Operating system support undetermined.'; }
+      imageDetail = dashboardFormat('{total} findings · Critical {critical} · High {high} · Medium {medium} · Low {low} · Unknown {unknown}', {total, critical: c.CRITICAL || 0, high: c.HIGH || 0, medium: c.MEDIUM || 0, low: c.LOW || 0, unknown: c.UNKNOWN || 0});
+      if (life?.image === image && life.end_of_support) { imageStatus = 'Out of support'; imageStyle = 'warning'; imageDetail += dashboardText(' · Operating system out of support: the scan may be incomplete.'); }
+      else if (!life || life.image !== image || life.end_of_support == null) { imageStatus = 'Attention'; imageStyle = 'warning'; imageDetail += dashboardText(' · Operating system support undetermined.'); }
     }
     if (stale && scan?.image === image) imageDetail += dashboardFormat(' · Previous candidate result (commit {revision}).', {revision: short(built)});
     else if (remote && built && !current && scan?.image === image) imageDetail += dashboardFormat(' · Result for commit {revision}; remote state unknown.', {revision: short(built)});
     const findings = scan?.image === image && !scan.error ? scan.findings : null;
-    const findingsHtml = findings?.length ? `<details><summary>Vulnerability details (first ${Math.min(100, findings.length)})</summary><ul>${findings.slice(0, 100).map(f => `<li><b>${esc(f.id)}</b> · ${esc(f.severity)} · ${esc(f.package)} ${esc(f.installed)} · fix: ${esc(f.fixed || 'not specified')}</li>`).join('')}</ul></details>` : '';
+    const findingsHtml = findings?.length ? `<details><summary>${esc(dashboardFormat('Vulnerability details (first {count})', {count: Math.min(100, findings.length)}))}</summary><ul>${findings.slice(0, 100).map(f => `<li><b>${esc(f.id)}</b> · ${esc(f.severity)} · ${esc(f.package)} ${esc(f.installed)} · ${esc(dashboardText('fix'))}: ${esc(f.fixed || dashboardText('not specified'))}</li>`).join('')}</ul></details>` : '';
     let buildStatus, buildStyle;
     if (active(name, 'build')) [buildStatus, buildStyle] = ['In progress', 'running'];
     else if (latest?.state === 'error') [buildStatus, buildStyle] = ['Error', 'error'];
@@ -50,14 +50,14 @@ function renderProjects(model, status, csrf) {
     else if (!current) [buildStatus, buildStyle] = [remote ? 'Remote state unknown' : 'Source state unknown', 'pending'];
     else if (build.state === 'ready') [buildStatus, buildStyle] = ['OK', 'ok'];
     else [buildStatus, buildStyle] = [build.state === 'running' ? 'Interrupted' : 'Error', 'error'];
-    let buildDetail = (latest && latest.state !== 'ready' ? latest.details : build?.details) || 'No build performed.';
-    if (built) buildDetail += ` Last successful candidate: ${remote ? 'commit' : 'source fingerprint'} ${short(built)}.`;
-    if (useSaved) buildDetail += ' Results from the last successful candidate are retained.';
-    if (stale) buildDetail += ' The previous candidate does not include the detected source.';
+    let buildDetail = (latest && latest.state !== 'ready' ? latest.details : build?.details) || dashboardText('No build performed.');
+    if (built) buildDetail += dashboardFormat(' Last successful candidate: {kind} {revision}.', {kind: dashboardText(remote ? 'commit' : 'source fingerprint'), revision: short(built)});
+    if (useSaved) buildDetail += dashboardText(' Results from the last successful candidate are retained.');
+    if (stale) buildDetail += dashboardText(' The previous candidate does not include the detected source.');
     const trial = useSaved ? saved.trial : p.comparison, repair = useSaved ? saved.repair : p.repair;
     let comparison = '';
     if (trial?.candidate_findings != null) {
-      if (trial.baseline_findings == null) comparison = '<p>Comparison unavailable: no successful reference scan.</p>';
+      if (trial.baseline_findings == null) comparison = `<p>${esc(dashboardText('Comparison unavailable: no successful reference scan.'))}</p>`;
       else {
         const keys = list => new Set(list.map(f => JSON.stringify([f.id || '', f.package || ''])));
         const before = keys(trial.baseline_findings), after = keys(trial.candidate_findings);
@@ -66,30 +66,30 @@ function renderProjects(model, status, csrf) {
       }
       if (trial.reason) comparison += `<p>${esc(trial.reason)}</p>`;
       if (repair && repair.reference_image === trial.candidate_image) {
-        comparison += `<p>Distribution: ${esc(repair.distribution || 'not detected')} · proposal verification: ${esc(repair.state)}</p>`;
+        comparison += `<p>Distribution: ${esc(repair.distribution || dashboardText('not detected'))} · proposal verification: ${esc(repair.state)}</p>`;
         if (repair.packages) comparison += `<p>Packages: ${esc(repair.packages.join(', '))}</p>`;
         if (repair.image) comparison += `<p>Verification candidate: <code>${esc(repair.image)}</code></p>`;
       }
-      if (trial.proposal) comparison += `<details><summary>Show proposed change — not applied</summary><pre>${esc(trial.proposal)}</pre></details><p>Applying the change is not yet available.</p>`;
+      if (trial.proposal) comparison += `<details><summary>${esc(dashboardText('Show proposed change — not applied'))}</summary><pre>${esc(trial.proposal)}</pre></details><p>${esc(dashboardText('Applying the change is not yet available.'))}</p>`;
     }
     const ren = p.renovate;
     let renState = active(name, 'renovate') ? 'In progress' : ren?.state === 'running' ? 'Interrupted' : ({complete:'Complete',partial:'Partial',error:'Error'}[ren?.state] || 'Pending');
-    let renDetail = ren?.details || 'Analyze the Dockerfile with Renovate without modifying it.';
-    if (renDetail === 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.') renDetail += ' Run the check again to see causes and available previews.';
-    if (ren?.revision && current && ren.revision !== current) renDetail += ' Result refers to an earlier source.';
+    let renDetail = ren?.details || dashboardText('Analyze the Dockerfile with Renovate without modifying it.');
+    if (renDetail === 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.') renDetail += dashboardText(' Run the check again to see causes and available previews.');
+    if (ren?.revision && current && ren.revision !== current) renDetail += dashboardText(' Result refers to an earlier source.');
     let updates = '';
-    if (ren?.updates) updates = ren.updates.length ? `<ul>${ren.updates.map(u => `<li>${esc(u.dependency)}: ${esc(u.current)} → ${esc(u.new || u.digest)} (${esc(u.kind)})${u.diff ? `<details><summary>Show proposed change — not applied</summary><pre>${esc(u.diff)}</pre></details>` : '<p>No preview is available for this proposal: inspect the Dockerfile manually.</p>'}</li>`).join('')}</ul>` : `<p>No updates suggested for evaluated dependencies${ren.state === 'partial' ? '; some checks are incomplete' : ''}.</p>`;
-    const renovate = cfg.build_configured ? `<section><div><b>2 · Check dependencies with Renovate</b><strong>${esc(dashboardText(renState))}</strong></div><p style="white-space:pre-line">${esc(renDetail)}</p>${updates}${form('/renovate', name, 'Check with Renovate', 'Analyzes without modifying files.')}</section>` : '';
+    if (ren?.updates) updates = ren.updates.length ? `<ul>${ren.updates.map(u => `<li>${esc(u.dependency)}: ${esc(u.current)} → ${esc(u.new || u.digest)} (${esc(u.kind)})${u.diff ? `<details><summary>${esc(dashboardText('Show proposed change — not applied'))}</summary><pre>${esc(u.diff)}</pre></details>` : `<p>${esc(dashboardText('No preview is available for this proposal: inspect the Dockerfile manually.'))}</p>`}</li>`).join('')}</ul>` : `<p>No updates suggested for evaluated dependencies${ren.state === 'partial' ? '; some checks are incomplete' : ''}.</p>`;
+    const renovate = cfg.build_configured ? `<section><div><b>${esc(dashboardText('2 · Check dependencies with Renovate'))}</b><strong>${esc(dashboardText(renState))}</strong></div><p style="white-space:pre-line">${esc(renDetail)}</p>${updates}${form('/renovate', name, 'Check with Renovate', 'Analyzes without modifying files.')}</section>` : '';
     let publishing = '';
     if (cfg.publication_destination) {
       const target = cfg.publication_destination, pub = p.publication, cid = p.candidate;
       const published = pub?.state === 'complete' && pub.image === target && cid && build && cid.image === build.image && pub.image_id === cid.image_id;
-      const last = pub ? `<p>Last attempt (${esc(pub.state)}) per <code>${esc(pub.image)}</code>: ${esc(pub.details)}</p>` : '<p>No publication attempt recorded.</p>';
+      const last = pub ? `<p>Last attempt (${esc(pub.state)}) per <code>${esc(pub.image)}</code>: ${esc(pub.details)}</p>` : `<p>${esc(dashboardText('No publication attempt recorded.'))}</p>`;
       const action = published ? '<p><strong class="ok">Already published</strong> This candidate was published to this tag; current registry state is unverified.</p>' : form('/publish-preview', name, 'Review before push', 'Does not publish: opens a preview only.');
-      publishing = `<section><div><b>5 · Push to registry</b></div><p>Destination: <code>${esc(target)}</code></p><p>GHCR visibility is unverified; it may be public or private.</p>${last}${action}</section>`;
+      publishing = `<section><div><b>${esc(dashboardText('5 · Push to registry'))}</b></div><p>Destination: <code>${esc(target)}</code></p><p>${esc(dashboardText('GHCR visibility is unverified; it may be public or private.'))}</p>${last}${action}</section>`;
     }
     const scannable = (p.candidate && latest?.state === 'ready' && p.candidate.image === latest.image) || cfg.image;
-    return `<article><div><h3>${esc(name)}</h3><span>${esc(cfg.source_type)}</span></div><section><div><b>1 · Check source</b><strong class="${sourceStyle}">${esc(dashboardText(sourceStatus))}</strong></div><p>${esc(sourceDetail)}</p><p>${remote ? 'Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy.' : 'Checks local files without modifying them.'}</p>${form('/source-check', name, 'Check source')}</section>${renovate}<section><div><b>3 · Build candidate</b><strong class="${buildStyle}">${esc(dashboardText(buildStatus))}</strong></div><p>${esc(buildDetail)}</p><p>The build downloads or copies the source, builds the image and runs Trivy; it does not publish.</p>${cfg.build_configured ? form('/build', name, 'Build the new version') : '<small>Configure build in the YAML file.</small>'}${comparison}</section><section><div><b>4 · Trivy scan</b><strong class="${imageStyle}">${esc(dashboardText(imageStatus))}</strong></div>${image ? `<p><code>${esc(image)}</code></p>` : ''}<p>${esc(imageDetail)}</p>${findingsHtml}${scannable ? form('/trivy-check', name, 'Scan with Trivy', 'Checks the image; does not publish.') : '<p>To scan, build a candidate first or configure a public image.</p>'}</section>${publishing}</article>`;
+    return `<article><div><h3>${esc(name)}</h3><span>${esc(cfg.source_type)}</span></div><section><div><b>${esc(dashboardText('1 · Check source'))}</b><strong class="${sourceStyle}">${esc(dashboardText(sourceStatus))}</strong></div><p>${esc(sourceDetail)}</p><p>${esc(remote ? dashboardText('Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy.') : dashboardText('Checks local files without modifying them.'))}</p>${form('/source-check', name, 'Check source')}</section>${renovate}<section><div><b>${esc(dashboardText('3 · Build candidate'))}</b><strong class="${buildStyle}">${esc(dashboardText(buildStatus))}</strong></div><p>${esc(buildDetail)}</p><p>${esc(dashboardText('The build downloads or copies the source, builds the image and runs Trivy; it does not publish.'))}</p>${cfg.build_configured ? form('/build', name, 'Build the new version') : `<small>${esc(dashboardText('Configure build in the YAML file.'))}</small>`}${comparison}</section><section><div><b>${esc(dashboardText('4 · Trivy scan'))}</b><strong class="${imageStyle}">${esc(dashboardText(imageStatus))}</strong></div>${image ? `<p><code>${esc(image)}</code></p>` : ''}<p>${esc(imageDetail)}</p>${findingsHtml}${scannable ? form('/trivy-check', name, 'Scan with Trivy', 'Checks the image; does not publish.') : `<p>${esc(dashboardText('To scan, build a candidate first or configure a public image.'))}</p>`}</section>${publishing}</article>`;
   };
-  return model.projects.length ? model.projects.map(card).join('') : '<div class="empty">No projects configured. Add one to the YAML file below.</div>';
+  return model.projects.length ? model.projects.map(card).join('') : `<div class="empty">${esc(dashboardText('No projects configured. Add one to the YAML file below.'))}</div>`;
 }
