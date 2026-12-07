@@ -7,7 +7,10 @@ import time
 
 
 def scan_image(image, source, cache_dir, platform=None):
-        command = ["trivy", "image", "--image-src", source, "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(cache_dir)]
+        if source == "rootfs":
+            command = ["trivy", "rootfs", "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(cache_dir)]
+        else:
+            command = ["trivy", "image", "--image-src", source, "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", str(cache_dir)]
         if platform:
             if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?", platform):
                 raise ValueError("Invalid platform.")

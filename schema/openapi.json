@@ -2087,6 +2087,14 @@
             "type": "string",
             "nullable": true
           },
+          "method": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "container_rootfs"
+            ],
+            "description": "container_rootfs means Trivy scanned an exported container filesystem because the immutable image was unavailable; mounted volumes and original image provenance are not covered, and files may change during export."
+          },
           "counts": {
             "type": "object",
             "nullable": true,

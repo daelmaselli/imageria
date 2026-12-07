@@ -1,16 +1,22 @@
 """Read-only inventory of existing Compose containers and their images."""
+import copy
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import select
+import shutil
 import subprocess
+import tarfile
+import tempfile
 import time
 
 DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 log = logging.getLogger("imageria")
 REFERENCE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$")
+MAX_CONTAINER_EXPORT_BYTES = 8 * 1024 * 1024 * 1024
 
 
 def docker_json(args):
@@ -42,6 +48,88 @@ def image_relation(runtime_id, runtime_available, configured_image):
     else:
         relation = "unavailable"
     return configured_id if configured_available else "", configured_available, relation
+
+
+def _safe_rootfs_member(member, destination, budget):
+    """Apply tar's data filter while mapping container-absolute symlinks inside the extraction root."""
+    if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
+        return None
+    budget["entries"] += 1
+    budget["bytes"] += max(0, member.size)
+    if budget["entries"] > 500000 or budget["bytes"] > MAX_CONTAINER_EXPORT_BYTES:
+        raise tarfile.FilterError("Container filesystem exceeds the 8 GiB safe extraction limit.")
+    if member.issym() and member.linkname.startswith("/"):
+        root = Path(destination).resolve()
+        target = root.joinpath(*PurePosixPath(member.linkname).parts[1:])
+        member = copy.copy(member)
+        member.linkname = "."
+        member = tarfile.data_filter(member, destination)
+        link_parent = root.joinpath(*PurePosixPath(member.name).parts[:-1])
+        member.linkname = os.path.relpath(target, link_parent)
+    return tarfile.data_filter(member, destination)
+
+
+def scan_container_rootfs(item, scan_image):
+    """Export and scan an existing container rootfs without starting or changing it."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="imageria-rootfs-") as temporary:
+            work = Path(temporary)
+            archive_path, rootfs = work / "container.tar", work / "rootfs"
+            rootfs.mkdir()
+            export_limit = min(MAX_CONTAINER_EXPORT_BYTES, shutil.disk_usage(work).free // 2)
+            if export_limit < 1024 * 1024:
+                return {"state": "error", "detail": "Not enough temporary disk space to export the container filesystem safely."}
+            process = subprocess.Popen(["docker", "export", item["id"]], stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + 900
+            exported = 0
+            try:
+                with archive_path.open("wb") as archive:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not select.select([process.stdout], [], [], min(remaining, 1))[0]:
+                            if remaining <= 0:
+                                raise subprocess.TimeoutExpired("docker export", 900)
+                            if process.poll() is not None:
+                                break
+                            continue
+                        chunk = os.read(process.stdout.fileno(), 1024 * 1024)
+                        if not chunk:
+                            break
+                        exported += len(chunk)
+                        if exported > export_limit:
+                            raise ValueError("Container filesystem exceeds the safe export limit or available temporary disk space.")
+                        archive.write(chunk)
+                if process.wait(timeout=max(1, deadline - time.monotonic())) != 0:
+                    raise ValueError("Docker could not export the container filesystem.")
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+                raise
+            finally:
+                if process.stdout:
+                    process.stdout.close()
+            budget = {"entries": 0, "bytes": 0}
+            with tarfile.open(archive_path, "r:") as archive:
+                for member in archive:
+                    safe_member = _safe_rootfs_member(member, rootfs, budget)
+                    if safe_member is not None:
+                        archive.extract(safe_member, rootfs, filter=lambda entry, destination: entry)
+            findings, family, release, eosl = scan_image(str(rootfs), "rootfs")
+            counts = {level: sum(f.get("severity") == level for f in findings)
+                      for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
+            return {"state": "complete", "method": "container_rootfs", "counts": counts,
+                    "findings": findings[:100], "family": family, "release": release, "eosl": eosl,
+                    "detail": "Scanned the exported container filesystem; mounted volumes are excluded and files may change during export. The original image layers and provenance were unavailable."}
+    except subprocess.TimeoutExpired:
+        return {"state": "error", "detail": "Exporting the container filesystem timed out."}
+    except ValueError as exc:
+        if str(exc).startswith("Container filesystem exceeds"):
+            return {"state": "error", "detail": str(exc)}
+        return {"state": "error", "detail": "The container filesystem could not be exported and scanned safely."}
+    except (OSError, tarfile.TarError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+        return {"state": "error", "detail": "The container filesystem could not be exported and scanned safely."}
 
 
 def inventory():
@@ -294,14 +382,14 @@ def renovate_local(source, renovate):
 
 def scan_local(item, scan_image):
     if item.get("image_available") is False:
-        return {"state": "error", "detail": "Image is no longer available in the local Docker image store; scan skipped."}
+        return scan_container_rootfs(item, scan_image)
     try:
         findings, family, release, eosl = scan_image(item["image_id"], "docker")
         counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
         return {"state": "complete", "counts": counts, "findings": findings[:100], "family": family, "release": release, "eosl": eosl}
     except ValueError as exc:
         if str(exc) == "Image is no longer available in the local Docker image store.":
-            return {"state": "error", "detail": str(exc)}
+            return scan_container_rootfs(item, scan_image)
         return {"state": "error", "detail": "Trivy scan failed; result unknown."}
     except (OSError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
         return {"state": "error", "detail": "Trivy scan failed; result unknown."}

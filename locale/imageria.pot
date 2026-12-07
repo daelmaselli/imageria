@@ -264,6 +264,9 @@ msgstr ""
 msgid "Confirmation expired or already used; review the preview again."
 msgstr ""
 
+msgid "Container filesystem · Trivy"
+msgstr ""
+
 msgid "Container image ID:"
 msgstr ""
 
@@ -316,6 +319,9 @@ msgid "Essential checks incomplete or operating system support undetermined."
 msgstr ""
 
 msgid "FROM versions · Renovate"
+msgstr ""
+
+msgid "Fallback scan of the exported container filesystem. Mounted volumes and original image layers are not included; files may change during export and image provenance is unavailable."
 msgstr ""
 
 msgid "File:"
@@ -787,6 +793,9 @@ msgid "The configuration changed. Reload the page before saving."
 msgstr ""
 
 msgid "The configuration is unavailable or invalid."
+msgstr ""
+
+msgid "The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes."
 msgstr ""
 
 msgid "The local tag does not identify the confirmed candidate."
