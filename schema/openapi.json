@@ -1043,8 +1043,7 @@
             "type": "array",
             "nullable": true,
             "items": {
-              "type": "object",
-              "additionalProperties": true
+              "$ref": "#/components/schemas/UpdateEvidence"
             }
           },
           "details": {
@@ -2171,9 +2170,7 @@
             "$ref": "#/components/schemas/NodeSourceEvidence"
           },
           "previous": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
+            "$ref": "#/components/schemas/NodePreviousEvidence"
           },
           "compose_files": {
             "type": "string",
@@ -2292,6 +2289,27 @@
           },
           "layers": {
             "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "NodePreviousEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "description": "Prior observation of the same image, retained while a new check is incomplete.",
+        "properties": {
+          "registry": {
+            "$ref": "#/components/schemas/NodeRegistryEvidence"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/NodeScanEvidence"
+          },
+          "compose_tag": {
+            "$ref": "#/components/schemas/NodeUpdateEvidence"
+          },
+          "checked": {
+            "type": "number",
             "nullable": true
           }
         }
