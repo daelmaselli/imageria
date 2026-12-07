@@ -23,6 +23,7 @@ from api import api
 from dashboard import dashboard_node
 from dashboard import dashboard_publication
 from dashboard import dashboard_controller
+from dashboard import dashboard_transport
 from core import core_operations
 from core import core_configuration
 from core import core_storage
@@ -229,7 +230,7 @@ def escape(value):
 def render(message="", watch_check=False):
     return dashboard_controller.render(sys.modules[__name__], message, watch_check)
 
-class Handler(http_transport.Handler):
+class Handler(dashboard_transport.DashboardFallback, http_transport.Handler):
     context = sys.modules[__name__]
 
 

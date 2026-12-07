@@ -1,4 +1,4 @@
-"""HTTP transport for the API and the legacy dashboard fallback."""
+"""HTTP transport for the versioned API."""
 import base64
 import hmac
 import json
@@ -11,10 +11,9 @@ import yaml
 from api import api
 from core import core_configuration
 from core import core_operations
-from dashboard import dashboard_transport
 
 
-class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Keep errors and ordinary navigation visible; routine polling is noisy.
         request = str(args[0]).split() if args else []
@@ -56,22 +55,6 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.authenticate():
-            return
-        if urlparse(self.path).path in ("/dashboard-actions.js", "/dashboard-projects.js", "/dashboard-node.js", "/dashboard-boot.js"):
-            filename = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js", "/dashboard-node.js": "dashboard_node.js", "/dashboard-boot.js": "dashboard_boot.js"}[urlparse(self.path).path]
-            body = ((Path(__file__).resolve().parent.parent / "web") / filename).read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/javascript; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
-        if urlparse(self.path).path == "/dashboard-translations.json":
-            self.translations()
             return
         if urlparse(self.path).path == "/api/v1/openapi.json":
             body = ((Path(__file__).resolve().parent.parent / "schema") / "openapi.json").read_bytes()
@@ -157,38 +140,25 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
-        if urlparse(self.path).path in ("/status", "/api/v1/status"):
+        if urlparse(self.path).path == "/api/v1/status":
             with self.context.ACTIVE_LOCK:
                 active = [{"target": name, "operation": kind}
                           for name, kind in sorted(self.context.ACTIVE)]
-            body = json.dumps({"checking": self.context.CHECK_LOCK.locked(), "active": active}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            self.json_response({"checking": self.context.CHECK_LOCK.locked(), "active": active})
             return
         path = urlparse(self.path).path
-        if path == "/legacy":
-            self.page()
-            return
         if path == "/api/v1" or path.startswith("/api/v1/"):
             self.json_response({"error": {"code": "not_found"}}, 404)
             return
-        if path != "/":
+        if not self.dashboard_get(path):
             self.send_error(404)
-            return
-        body = ((Path(__file__).resolve().parent.parent / "web") / "dashboard.html").read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+
+    def dashboard_get(self, path):
+        """Optional presentation adapter; API-only deployments leave it empty."""
+        return False
+
+    def dashboard_post(self):
+        self.send_error(404)
 
     def do_POST(self):
         if not self.authenticate():
@@ -282,4 +252,4 @@ class Handler(dashboard_transport.DashboardFallback, BaseHTTPRequestHandler):
         if path == "/api/v1" or path.startswith("/api/v1/"):
             self.json_response({"error": {"code": "not_found"}}, 404)
             return
-        self.legacy_post()
+        self.dashboard_post()
