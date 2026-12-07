@@ -28,6 +28,12 @@ def to_json_schema(value):
 
 
 class ApiContractTest(unittest.TestCase):
+    def test_api_v1_declares_compatibility_policy(self):
+        document = json.loads((Path(__file__).resolve().parent.parent / 'schema' / 'openapi.json').read_text())
+        self.assertEqual(document['info']['version'], '1.0.0')
+        self.assertIn('Breaking changes require a new path version.', document['info']['description'])
+        self.assertIn('/api/v1', document['servers'][0]['url'])
+
     def test_project_and_inventory_responses_match_openapi(self):
         try:
             import jsonschema
@@ -68,6 +74,7 @@ class ApiContractTest(unittest.TestCase):
                          'counts': {'HIGH': 1}, 'eosl': False}
             project = {'name': 'site', 'publish': {'image': 'ghcr.io/a/site:tag'}}
             cases = [
+                ('GET', '/openapi.json', None, '/openapi.json', 200),
                 ('GET', '/status', None, '/status', 200),
                 ('GET', '/stacks', None, '/stacks', 200),
                 ('GET', '/projects', None, '/projects', 200),
@@ -120,14 +127,17 @@ class ApiContractTest(unittest.TestCase):
         schema_doc = to_json_schema(copy.deepcopy(document))
         cases = [
             ('GET', '/operations/missing', None, '/operations/{id}', 404, {}),
+            ('GET', '/not-a-route', None, '/operations/{id}', 404, {}),
             ('POST', '/node-checks', {'stack': 5}, '/node-checks', 400, {}),
             ('POST', '/project-checks', {'unexpected': True}, '/project-checks', 400, {}),
             ('POST', '/project-operations', {'project': 5, 'operation': 'source'}, '/project-operations', 400, {}),
+            ('POST', '/project-operations', {'project': 'site', 'operation': 'unknown'}, '/project-operations', 400, {}),
             ('POST', '/project-checks', {}, '/project-checks', 403, {'Origin': 'https://other.example', 'Host': 'local.example'}),
             ('POST', '/node-checks', {}, '/node-checks', 409, {}),
         ]
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'), \
-             mock.patch.object(core_operations, 'start_node_check', side_effect=core_operations.OperationError('operation_in_progress')):
+             mock.patch.object(core_operations, 'start_node_check', side_effect=core_operations.OperationError('operation_in_progress')), \
+             mock.patch.object(app, 'start_project_operation', side_effect=core_operations.OperationError('invalid_operation')):
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', DeprecationWarning)
                 resolver = jsonschema.RefResolver.from_schema(schema_doc)

@@ -57,16 +57,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authenticate():
             return
         if urlparse(self.path).path == "/api/v1/openapi.json":
-            body = ((Path(__file__).resolve().parent.parent / "schema") / "openapi.json").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
             try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+                document = json.loads(((Path(__file__).resolve().parent.parent / "schema") / "openapi.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.json_response({"error": {"code": "api_contract_unavailable"}}, 503)
+                return
+            self.json_response(document)
             return
         if urlparse(self.path).path == "/api/v1/configuration":
             try:
@@ -74,16 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = 200
             except OSError:
                 result, status = {"error": {"code": "configuration_unavailable"}}, 503
-            body = json.dumps(result).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            self.json_response(result, status)
             return
         if urlparse(self.path).path == "/api/v1/operations":
             try:
@@ -109,16 +96,7 @@ class Handler(BaseHTTPRequestHandler):
                 result, status = {"error": {"code": "configuration_unavailable"}}, 503
             except sqlite3.Error:
                 result, status = {"error": {"code": "storage_unavailable"}}, 503
-            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            self.json_response(result, status)
             return
         if urlparse(self.path).path == "/api/v1/stacks":
             with self.context.ACTIVE_LOCK:
@@ -129,16 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             except (sqlite3.Error, ValueError, TypeError, KeyError):
                 self.json_response({"error": {"code": "inventory_unavailable"}}, 503)
                 return
-            body = json.dumps(result, ensure_ascii=False).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            self.json_response(result)
             return
         if urlparse(self.path).path == "/api/v1/status":
             with self.context.ACTIVE_LOCK:

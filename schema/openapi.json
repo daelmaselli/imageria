@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Imageria API",
-    "version": "0.1.0",
-    "description": "Experimental API. Results and operation tracking may change before stabilization."
+    "version": "1.0.0",
+    "description": "Stable v1 contract. Additive response fields may be introduced; existing fields, meanings, status codes, and error codes remain compatible within /api/v1. Breaking changes require a new path version. Clients must accept unknown fields and documented nullable values."
   },
   "servers": [
     {
@@ -16,6 +16,36 @@
     }
   ],
   "paths": {
+    "/openapi.json": {
+      "get": {
+        "summary": "Get the API v1 contract",
+        "responses": {
+          "200": {
+            "description": "OpenAPI document for this API deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "503": {
+            "description": "The API contract document is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/status": {
       "get": {
         "summary": "Get the shared operation lock",
