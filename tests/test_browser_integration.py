@@ -158,14 +158,15 @@ class BrowserIntegrationTest(unittest.TestCase):
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
                         .then(([inventory, status]) => {
                           const original = window.dashboardMessages;
-                          window.dashboardMessages = {'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.': 'Azione tradotta', '{count} critical': '{count} critiche', 'Provenance available · update': 'Base aggiornata'};
+                          window.dashboardMessages = {'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.': 'Azione tradotta', '{count} critical': '{count} critiche', 'Provenance available · update': 'Base aggiornata', 'Unidentified': '<img src=x onerror=alert(1)>'};
                           const node = document.createElement('div'); node.innerHTML = renderNode(inventory, status, 'token');
-                          window.dashboardMessages = original; done(node.textContent);
+                          window.dashboardMessages = original; done({text: node.textContent, images: node.querySelectorAll('img').length});
                         }).catch(error => done('ERROR: ' + error));
                     """, 'args': []})
-                    self.assertIn('Azione tradotta', localized_node)
-                    self.assertIn('1 critiche', localized_node)
-                    self.assertIn('Base aggiornata', localized_node)
+                    self.assertIn('Azione tradotta', localized_node['text'])
+                    self.assertIn('1 critiche', localized_node['text'])
+                    self.assertIn('Base aggiornata', localized_node['text'])
+                    self.assertEqual(localized_node['images'], 0)
                     project_parity = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/legacy', '/api/v1/projects', '/api/v1/status'].map(url => fetch(url)))

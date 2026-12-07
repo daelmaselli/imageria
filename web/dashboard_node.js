@@ -111,7 +111,7 @@ function renderNode(model, status, csrf) {
       const warnings = list(tag.warnings || []);
       registryHtml = `<section><h4>${esc(dashboardText('Registry tag · Skopeo'))}</h4><p><b>${esc(dashboardText(registryLabel))}</b> · ${esc(registry.detail || dashboardText('Check in progress.'))}</p>${digest}<h4>${esc(dashboardText('New tag versions · Renovate'))}</h4><p><b>${esc(dashboardText(tagLabel))}.</b> ${esc(tag.detail || (tagState === 'running' ? dashboardText('Analysis in progress.') : dashboardText('Renovate analyzes only image references; no files are modified.')))}</p>${file}${proposals}${warnings ? `<p>${esc(dashboardText('Incomplete checks:'))}</p>` + warnings : ''}${source.detail ? `<p>${esc(source.detail)}</p>` : ''}</section>`;
     }
-    const system = scan.family ? `${esc(scan.family)} ${esc(scan.release)}` : dashboardText('Unidentified');
+    const system = scan.family ? `${esc(scan.family)} ${esc(scan.release)}` : esc(dashboardText('Unidentified'));
     const support = scan.eosl === true ? 'Out of support' : scan.eosl === false ? 'Supported according to Trivy' : 'Unverified';
     const candidateHtml = candidate.state === 'complete' ? `<p>${dashboardMarkup('Verified candidate digest: {digest} · platform: {platform}. A scan does not verify service compatibility or behavior.', {digest: candidate.digest, platform: candidate.platform}, ['digest'])}</p>` : '';
     const platform = `${esc(s.platform.os || '?')}/${esc(s.platform.architecture || '?')}${s.platform.variant ? '/' + esc(s.platform.variant) : ''}`;
