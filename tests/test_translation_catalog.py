@@ -1,4 +1,6 @@
 """Keep the gettext template aligned with explicitly registered messages."""
+import gettext
+import io
 import unittest
 
 from tools import extract_translations
@@ -30,3 +32,19 @@ class TranslationCatalogTest(unittest.TestCase):
         source = "const label = 'A new label'; const old = 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.';"
         self.assertEqual(extract_translations.unregistered_view_literals(source, set()), ['A new label'])
         self.assertEqual(extract_translations.unregistered_view_literals(source, {'A new label'}), [])
+
+    def test_generated_template_can_compile_into_gettext_catalog(self):
+        try:
+            from babel.messages.mofile import write_mo
+            from babel.messages.pofile import read_po
+        except ImportError:
+            self.skipTest('Babel is unavailable')
+        pot = extract_translations.ROOT / 'locale' / 'imageria.pot'
+        with pot.open('rb') as source:
+            catalog = read_po(source)
+        self.assertEqual(len(catalog), len(extract_translations.messages()))
+        catalog['Projects'].string = 'Progetti'
+        compiled = io.BytesIO()
+        write_mo(compiled, catalog)
+        compiled.seek(0)
+        self.assertEqual(gettext.GNUTranslations(compiled).gettext('Projects'), 'Progetti')
