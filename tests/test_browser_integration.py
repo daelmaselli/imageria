@@ -17,6 +17,7 @@ from unittest import mock
 from urllib.request import Request, urlopen
 
 import app
+from core import core_operations
 
 
 @unittest.skipUnless(os.environ.get('IMAGERIA_BROWSER_TEST') == '1', 'real browser test is opt-in')
@@ -133,12 +134,12 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
-                    with mock.patch('dashboard.dashboard_i18n.tr', side_effect=lambda message: 'Progetti' if message == 'Projects' else message):
+                    with mock.patch('dashboard.dashboard_i18n.shell_messages', return_value={'_language': 'it', 'Projects': 'Progetti'}):
                         translated = request('POST', prefix + '/execute/async', {'script': """
                           const done = arguments[arguments.length - 1];
-                          loadShellTranslations().then(() => done(document.querySelector('[data-i18n="Projects"]').textContent));
+                          loadShellTranslations().then(() => done({text: document.querySelector('[data-i18n="Projects"]').textContent, lang: document.documentElement.lang}));
                         """, 'args': []})
-                    self.assertEqual(translated, 'Progetti')
+                    self.assertEqual(translated, {'text': 'Progetti', 'lang': 'it'})
                     request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1]; loadShellTranslations().then(() => done(true));
                     """, 'args': []})
@@ -340,6 +341,74 @@ class BrowserIntegrationTest(unittest.TestCase):
                                 self.fail('stack check did not reach API')
                             time.sleep(.1)
                         self.assertEqual(node_check.call_args.args[-1], 'stack')
+                    def load_form(selector):
+                        request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
+                        ready = request('POST', prefix + '/execute/async', {'script': """
+                          const selector = arguments[0], done = arguments[arguments.length - 1];
+                          Object.defineProperty(document, 'hidden', {value: false, configurable: true});
+                          const limit = Date.now() + 5000;
+                          async function waitForForm() {
+                            await refreshNodeInventory();
+                            if (document.querySelector(selector)) done(true);
+                            else if (Date.now() > limit) done(false);
+                            else setTimeout(waitForForm, 100);
+                          } waitForForm();
+                        """, 'args': [selector]})
+                        self.assertTrue(ready, selector)
+
+                    for path, kind in (('/build', 'build'), ('/trivy-check', 'image'), ('/renovate', 'renovate')):
+                        with self.subTest(operation=kind):
+                            selector = f'form[action="{path}"]'
+                            load_form(selector)
+                            with mock.patch.object(app, 'start_project_operation', return_value='op') as operation:
+                                request('POST', prefix + '/execute/sync', {'script': 'document.querySelector(arguments[0]).requestSubmit()', 'args': [selector]})
+                                deadline = time.monotonic() + 5
+                                while not operation.called:
+                                    if time.monotonic() > deadline:
+                                        self.fail(f'{kind} did not reach API')
+                                    time.sleep(.1)
+                                operation.assert_called_once_with('site', kind)
+                    load_form('form[action="/build"]')
+                    with mock.patch.object(app, 'start_project_operation', side_effect=core_operations.OperationError('operation_in_progress')):
+                        rejected = request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          const form = document.querySelector('form[action="/build"]');
+                          window.alert = message => setTimeout(() => done({message, disabled: form.querySelector('button').disabled}), 0);
+                          form.requestSubmit();
+                        """, 'args': []})
+                    self.assertIn('already in progress', rejected['message'])
+                    self.assertFalse(rejected['disabled'])
+                    load_form('#node-grid > .bar form[action="/node-check"]')
+                    with mock.patch('core.core_operations.start_node_check', return_value='op') as node_check:
+                        request('POST', prefix + '/execute/sync', {'script': 'document.querySelector(arguments[0]).requestSubmit()', 'args': ['#node-grid > .bar form[action="/node-check"]']})
+                        deadline = time.monotonic() + 5
+                        while not node_check.called:
+                            if time.monotonic() > deadline:
+                                self.fail('global node check did not reach API')
+                            time.sleep(.1)
+                        self.assertIsNone(node_check.call_args.args[-1])
+                    load_form('form[action="/check"]')
+                    with mock.patch('core.core_operations.start_all_project_checks', return_value='op') as check_all:
+                        request('POST', prefix + '/execute/sync', {'script': 'document.querySelector(arguments[0]).requestSubmit()', 'args': ['form[action="/check"]']})
+                        deadline = time.monotonic() + 5
+                        while not check_all.called:
+                            if time.monotonic() > deadline:
+                                self.fail('global project check did not reach API')
+                            time.sleep(.1)
+                        check_all.assert_called_once()
+                    load_form('form[action="/credentials"]')
+                    with mock.patch.object(app, 'save_credential') as save:
+                        request('POST', prefix + '/execute/sync', {'script': """
+                          const form = document.querySelector('form[action="/credentials"]');
+                          form.elements.credential.value = 'test'; form.elements.username.value = 'user';
+                          form.elements.token.value = 'test-token'; form.requestSubmit();
+                        """, 'args': []})
+                        deadline = time.monotonic() + 5
+                        while not save.called:
+                            if time.monotonic() > deadline:
+                                self.fail('credential form did not reach API')
+                            time.sleep(.1)
+                        save.assert_called_once_with('test', 'user', 'test-token')
                     request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
                     deadline = time.monotonic() + 5
                     while not request('POST', prefix + '/execute/sync', {'script': "return !document.querySelector('textarea').disabled", 'args': []}):
