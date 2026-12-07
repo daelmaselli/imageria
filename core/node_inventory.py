@@ -18,6 +18,32 @@ def docker_json(args):
     return json.loads(result.stdout)
 
 
+def inspect_image_reference(reference):
+    """Inspect an image reference already present locally; never pull it."""
+    if not isinstance(reference, str) or not REFERENCE.fullmatch(reference):
+        return {}
+    try:
+        inspected = docker_json(["image", "inspect", reference])
+        return inspected[0] if inspected and isinstance(inspected[0], dict) else {}
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, IndexError, TypeError, json.JSONDecodeError):
+        return {}
+
+
+def image_relation(runtime_id, runtime_available, configured_image):
+    configured_id = configured_image.get("Id", "")
+    configured_available = bool(configured_image) and DIGEST.fullmatch(configured_id) is not None
+    runtime_available = runtime_available and DIGEST.fullmatch(runtime_id) is not None
+    if runtime_available and configured_available:
+        relation = "same" if runtime_id == configured_id else "different"
+    elif configured_available:
+        relation = "runtime_missing"
+    elif runtime_available:
+        relation = "configured_missing"
+    else:
+        relation = "unavailable"
+    return configured_id if configured_available else "", configured_available, relation
+
+
 def inventory():
     result = subprocess.run(["docker", "ps", "--all", "--filter", "label=com.docker.compose.project", "--quiet", "--no-trunc"], capture_output=True, text=True, timeout=60, check=True)
     ids = result.stdout.splitlines()
@@ -25,11 +51,13 @@ def inventory():
         return []
     containers = docker_json(["inspect", *ids])
     images = {}
+    configured_images = {}
     result = []
     for container in containers:
         labels = (container.get("Config") or {}).get("Labels") or {}
         project, service = labels.get("com.docker.compose.project"), labels.get("com.docker.compose.service")
         image_id = container.get("Image", "")
+        reference = (container.get("Config") or {}).get("Image", "")
         if not project or not service or not DIGEST.fullmatch(image_id):
             continue
         if image_id not in images:
@@ -40,6 +68,11 @@ def inventory():
                 # Keep the container visible when pruning removed its image.
                 images[image_id] = {}
         image = images[image_id]
+        if reference not in configured_images:
+            configured_images[reference] = inspect_image_reference(reference)
+        configured_image = configured_images[reference]
+        image_available = bool(image) and image.get("Id") == image_id
+        configured_image_id, configured_image_available, relation = image_relation(image_id, image_available, configured_image)
         state = container.get("State") or {}
         state_name = state.get("Status")
         if state_name not in ("created", "restarting", "running", "removing", "paused", "exited", "dead"):
@@ -47,12 +80,15 @@ def inventory():
         running = state.get("Running") is True and state_name == "running"
         result.append({"id": container["Id"], "project": project, "service": service,
                        "name": container.get("Name", "").lstrip("/"),
-                       "reference": (container.get("Config") or {}).get("Image", ""),
+                       "reference": reference,
                        "image_id": image_id, "os": image.get("Os", ""),
                        "arch": image.get("Architecture", ""), "variant": image.get("Variant", ""),
                        "running": running if state_name != "unknown" else None,
                        "container_state": state_name,
-                       "image_available": bool(image),
+                       "image_available": image_available,
+                       "configured_image_id": configured_image_id,
+                       "configured_image_available": configured_image_available,
+                       "image_relation": relation,
                        "repo_digests": image.get("RepoDigests") or [],
                        "descriptor": (image.get("Descriptor") or {}).get("digest", ""),
                        "compose_dir": labels.get("com.docker.compose.project.working_dir", ""),
@@ -193,9 +229,13 @@ def compose_sources(item):
         service = json.loads(result.stdout).get("services", {}).get(item["service"])
         if not isinstance(service, dict):
             raise ValueError("The service is absent from the resolved Compose configuration.")
+        configured_reference = service.get("image", "")
+        if not isinstance(configured_reference, str) or not REFERENCE.fullmatch(configured_reference):
+            configured_reference = ""
+        reference_state = "complete" if configured_reference else "unknown"
         build = service.get("build")
         if not build:
-            return {"kind": "remote"}
+            return {"kind": "remote", "reference": configured_reference, "reference_state": reference_state}
         if not isinstance(build, dict):
             raise ValueError("unrecognized build configuration")
         context = Path(build.get("context", ""))
@@ -220,7 +260,8 @@ def compose_sources(item):
             raise ValueError("Imageria cannot read the Dockerfile; check file and parent directory permissions.")
         if dockerfile.stat().st_size > 1048576:
             raise ValueError("The Dockerfile exceeds the 1 MiB analysis limit.")
-        return {"kind": "local", "dockerfile": str(dockerfile)}
+        return {"kind": "local", "dockerfile": str(dockerfile),
+                "reference": configured_reference, "reference_state": reference_state}
     except subprocess.CalledProcessError:
         return {"kind": "unknown", "detail": "Docker Compose cannot resolve the configuration; check syntax, included files and required variables."}
     except subprocess.TimeoutExpired:
@@ -298,7 +339,7 @@ def perform(db, scan_image, stack=None, renovate=None):
             for item in items:
                 previous = old.get(item["id"])
                 if previous and previous.get("image_id") == item["image_id"] and previous.get("reference") == item["reference"]:
-                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "compose_tag", "checked")}
+                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "configured_scan", "compose_tag", "checked")}
                     item["previous"] = previous.get("previous") or snapshot
                 item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
@@ -325,6 +366,21 @@ def perform(db, scan_image, stack=None, renovate=None):
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             source = dict(sources[source_key])
+            configured_reference = source.get("reference")
+            if source.get("reference_state") == "complete" and isinstance(configured_reference, str) and REFERENCE.fullmatch(configured_reference):
+                if configured_reference != item.get("reference"):
+                    configured_image = inspect_image_reference(configured_reference)
+                    configured_id, configured_available, relation = image_relation(
+                        item["image_id"], item.get("image_available") is True, configured_image)
+                    item.update(configured_image_id=configured_id,
+                                configured_image_available=configured_available,
+                                image_relation=relation)
+                item["configured_reference"] = configured_reference
+                item["configured_reference_state"] = "complete"
+            else:
+                item.update(configured_reference="", configured_reference_state="unknown",
+                            configured_image_id="", configured_image_available=None,
+                            image_relation="unknown")
             origin = origins[item["id"]]
             if origin == "local" and source.get("kind") != "local":
                 source = {"kind": "local", "detail": source.get("detail") or "Docker identifies a local build; the Compose Dockerfile is unavailable."}
@@ -362,6 +418,12 @@ def perform(db, scan_image, stack=None, renovate=None):
             if item["image_id"] not in scans:
                 scans[item["image_id"]] = scan_local(item, scan_image)
             item["scan"] = scans[item["image_id"]]
+            if item.get("image_relation") in ("different", "runtime_missing") and item.get("configured_image_available") is True and item.get("configured_image_id"):
+                configured_id = item["configured_image_id"]
+                if configured_id not in scans:
+                    configured_item = {**item, "image_id": configured_id, "image_available": True}
+                    scans[configured_id] = scan_local(configured_item, scan_image)
+                item["configured_scan"] = scans[configured_id]
             # When the OS is EOL, find an alternative even if the Compose file
             # is unavailable; this is advice about the observed reference only.
             if origin == "remote" and item["scan"].get("state") == "complete" and item["scan"].get("eosl") is True:

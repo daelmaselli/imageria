@@ -1606,6 +1606,18 @@
           "image": {
             "type": "string"
           },
+          "configured_reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Image reference resolved from the current Compose configuration, when available."
+          },
+          "configured_reference_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "unknown"
+            ]
+          },
           "image_id": {
             "type": "string"
           },
@@ -1628,7 +1640,29 @@
           },
           "image_available": {
             "type": "boolean",
+            "nullable": true,
+            "description": "Whether the immutable image used by this container is present in the local image store."
+          },
+          "configured_image_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Immutable ID resolved from the container's configured image reference at check time. It may differ from image_id."
+          },
+          "configured_image_available": {
+            "type": "boolean",
             "nullable": true
+          },
+          "image_relation": {
+            "type": "string",
+            "enum": [
+              "same",
+              "different",
+              "runtime_missing",
+              "configured_missing",
+              "unavailable",
+              "unknown"
+            ],
+            "description": "Relationship between the immutable image used by the container and the configured reference resolved locally."
           },
           "platform": {
             "type": "object",
@@ -2258,6 +2292,9 @@
           "scan": {
             "$ref": "#/components/schemas/NodeScanEvidence"
           },
+          "configured_scan": {
+            "$ref": "#/components/schemas/NodeScanEvidence"
+          },
           "renovate": {
             "$ref": "#/components/schemas/NodeUpdateEvidence"
           },
@@ -2407,6 +2444,9 @@
             "$ref": "#/components/schemas/NodeRegistryEvidence"
           },
           "scan": {
+            "$ref": "#/components/schemas/NodeScanEvidence"
+          },
+          "configured_scan": {
             "$ref": "#/components/schemas/NodeScanEvidence"
           },
           "compose_tag": {

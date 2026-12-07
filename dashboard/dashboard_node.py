@@ -17,7 +17,7 @@ def confirmed_from_updates(renovation):
             and re.search(r"^\+\s*FROM\s+", u["diff"], re.IGNORECASE | re.MULTILINE)]
 
 
-def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files=""):
+def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown"):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
     if not local and not origin_unknown and registry_state == "changed":
@@ -53,7 +53,10 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     if registry_state == "unknown" and not local:
         missing.append("The registry cannot be compared: check the stack again and verify network and registry access if needed.")
     if scan.get("state") not in ("complete", "running"):
-        missing.append("The Trivy scan is unavailable: check the stack again.")
+        if image_relation in ("different", "runtime_missing"):
+            missing.append("The running container image differs from the configured reference; its scan cannot be inferred from the separately checked configured image.")
+        else:
+            missing.append("The Trivy scan is unavailable: check the stack again.")
     elif scan.get("state") == "complete" and scan.get("eosl") is None:
         missing.append("Trivy did not determine operating system support: see the details.")
     if scan.get("state") == "complete" and not isinstance(scan.get("counts"), dict):
@@ -111,9 +114,14 @@ def inventory_view(response):
             platform = service["platform"]
             item = {"id": service["id"], "project": stack["name"], "service": service["name"],
                     "name": service["container_name"], "reference": service["image"], "image_id": service["image_id"],
+                    "configured_reference": service.get("configured_reference"),
+                    "configured_reference_state": service.get("configured_reference_state", "unknown"),
                     "running": service.get("container_running"),
                     "container_state": service.get("container_state", "unknown"),
                     "image_available": service.get("image_available"),
+                    "configured_image_id": service.get("configured_image_id"),
+                    "configured_image_available": service.get("configured_image_available"),
+                    "image_relation": service.get("image_relation", "unknown"),
                     "os": platform["os"], "arch": platform["architecture"], "variant": platform["variant"],
                     "actual_origin": service["origin"], "checked": service["checked_at"]}
             item.update(service.get("details") or {})
@@ -217,7 +225,12 @@ def render_node(active, run, items, csrf_token):
         version = f'{escape(item.get("os") or "?")}/{escape(item.get("arch") or "?")}' + (f'/{escape(item["variant"])}' if item.get("variant") else '')
         container_label = "Running" if item.get("running") is True else "Not running" if item.get("running") is False else "State unavailable"
         runtime_note = " Image checks do not start containers." if item.get("running") is False else ""
-        image_note = '<small>Image unavailable locally</small>' if item.get("image_available") is False else ''
+        image_note = {
+            "different": '<small>Configured tag points to a different image</small>',
+            "runtime_missing": '<small>Running image unavailable; configured image checked separately</small>',
+            "configured_missing": '<small>Configured tag unavailable locally</small>',
+            "unavailable": '<small>No matching image available locally</small>',
+        }.get(item.get("image_relation"), '<small>Compose image reference unavailable</small>' if item.get("configured_reference_state") == "unknown" else '<small>Running image unavailable locally</small>' if item.get("image_available") is False else '')
         origin = (("Local build confirmed by Docker" if item.get("actual_origin") == "local" else "Configured for a local build") if local else
                   "Image pulled · Docker" if item.get("actual_origin") == "remote" else
                   "Tag compared with registry" if registry_state == "ok" else
@@ -248,7 +261,14 @@ def render_node(active, run, items, csrf_token):
             registry_html = f'<section><h4>Registry tag · Skopeo</h4><p><b>{escape(registry_label)}</b> · {escape(registry.get("detail", "Check in progress."))}</p>{digests}<h4>New tag versions · Renovate</h4><p><b>{escape(tag_label)}.</b> {escape(tag_detail)}</p>{tag_file}{tag_proposals}{tag_warnings_html}{f"<p>{escape(source.get('detail'))}</p>" if source.get("detail") else ""}</section>'
         candidate = item.get("candidate_check") or {}
         candidate_details = (f'<p>Verified candidate digest: <code>{escape(candidate.get("digest", ""))}</code> · platform: {escape(candidate.get("platform", ""))}. A scan does not verify service compatibility or behavior.</p>' if candidate.get("state") == "complete" else '')
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(item["reference"])}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Image reference:</b> <code>{escape(item["reference"])}</code><br><b>ID:</b> <code>{escape(item["image_id"])}</code><br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "")}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>Image · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>System:</b> {distro} · {eosl}</p>{cves}</section></div>{candidate_details}{previous_html}</details></div></details>'''
+        configured_scan = item.get("configured_scan") or {}
+        configured_counts = configured_scan.get("counts") if isinstance(configured_scan.get("counts"), dict) else None
+        configured_scan_summary = (' · '.join(f'{level.title()} {count}' for level, count in configured_counts.items()) if configured_counts is not None else configured_scan.get("detail", "Scan results unavailable."))
+        configured_scan_html = (f'<section><h4>Configured image · Trivy</h4><p>Configured reference <code>{escape(item.get("configured_reference") or "unavailable")}</code> resolves to <code>{escape(item.get("configured_image_id") or "unavailable")}</code>. This scan does not describe the image ID used by the container.</p><p><b>{escape(configured_scan.get("state", "unknown"))}</b> · {escape(configured_scan_summary)}</p></section>' if configured_scan else '')
+        configured_id_html = (f'<br><b>Configured image ID:</b> <code>{escape(item["configured_image_id"])}</code>' if item.get("configured_image_id") and item.get("image_relation") != "same" else '')
+        configured_reference = item.get("configured_reference") or "Unavailable"
+        displayed_reference = item.get("configured_reference") or item["reference"]
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"))}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>Image · Trivy</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p><p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}

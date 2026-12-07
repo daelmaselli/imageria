@@ -201,6 +201,12 @@ msgstr ""
 msgid "Completed checks did not identify updates or vulnerabilities."
 msgstr ""
 
+msgid "Compose image reference unavailable"
+msgstr ""
+
+msgid "Compose image reference:"
+msgstr ""
+
 msgid "Compose is inaccessible: the proposal concerns the running reference and does not identify a file change.{paths} Make the Compose file accessible and repeat the check to identify the line to change."
 msgstr ""
 
@@ -231,6 +237,21 @@ msgstr ""
 msgid "Configured for a local build"
 msgstr ""
 
+msgid "Configured image ID:"
+msgstr ""
+
+msgid "Configured image · Trivy"
+msgstr ""
+
+msgid "Configured reference {reference} resolves to {image_id}. This scan does not describe the image ID used by the container."
+msgstr ""
+
+msgid "Configured tag points to a different image"
+msgstr ""
+
+msgid "Configured tag unavailable locally"
+msgstr ""
+
 msgid "Configured with image"
 msgstr ""
 
@@ -241,6 +262,9 @@ msgid "Confirm that package visibility was checked before publishing."
 msgstr ""
 
 msgid "Confirmation expired or already used; review the preview again."
+msgstr ""
+
+msgid "Container image ID:"
 msgstr ""
 
 msgid "Container state:"
@@ -441,6 +465,9 @@ msgstr ""
 msgid "No image is available for this scan."
 msgstr ""
 
+msgid "No matching image available locally"
+msgstr ""
+
 msgid "No preview is available for this proposal: inspect the Dockerfile manually."
 msgstr ""
 
@@ -627,6 +654,15 @@ msgstr ""
 msgid "Running"
 msgstr ""
 
+msgid "Running image reference:"
+msgstr ""
+
+msgid "Running image unavailable locally"
+msgstr ""
+
+msgid "Running image unavailable; configured image checked separately"
+msgstr ""
+
 msgid "Running image · Trivy"
 msgstr ""
 
@@ -781,6 +817,9 @@ msgid "The request origin was rejected."
 msgstr ""
 
 msgid "The requested resource was not found."
+msgstr ""
+
+msgid "The running container image differs from the configured reference; its scan cannot be inferred from the separately checked configured image."
 msgstr ""
 
 msgid "The running tag matches the registry. The checks did not identify a required pull."

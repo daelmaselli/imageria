@@ -45,6 +45,7 @@ def list_stacks(db, active=False, include_details=False):
         registry = _node_mapping(item.get("registry"), 'registry')
         original_scan = _normalized_scan(item.get("scan"), 'scan')
         scan = original_scan
+        configured_scan = _normalized_scan(item.get("configured_scan"), 'configured scan')
         source = _node_mapping(item.get("source"), 'source') or {"kind": "unknown"}
         compose_tag = _node_mapping(item.get("compose_tag"), 'compose tag') or {"state": "unknown"}
         base = _node_mapping(item.get("base_digest"), 'base')
@@ -57,6 +58,8 @@ def list_stacks(db, active=False, include_details=False):
                 registry = {"state": "unknown"}
             if scan.get("state") == "running":
                 scan = {"state": "error"}
+            if configured_scan.get("state") == "running":
+                configured_scan = {"state": "error"}
             if compose_tag.get("state") == "running":
                 compose_tag = {"state": "unknown"}
             if source.get("kind") == "checking":
@@ -76,15 +79,32 @@ def list_stacks(db, active=False, include_details=False):
         image_available = item.get("image_available")
         if type(image_available) is not bool:
             image_available = None
+        configured_image_available = item.get("configured_image_available")
+        if type(configured_image_available) is not bool:
+            configured_image_available = None
+        image_relation = item.get("image_relation", "unknown")
+        if image_relation not in ("same", "different", "runtime_missing", "configured_missing", "unavailable", "unknown"):
+            image_relation = "unknown"
+        configured_reference = item.get("configured_reference")
+        if not isinstance(configured_reference, str) or not configured_reference:
+            configured_reference = None
+        configured_reference_state = item.get("configured_reference_state", "unknown")
+        if configured_reference_state not in ("complete", "unknown"):
+            configured_reference_state = "unknown"
         service = {
             "status": assessment["status"],
             "assessment": {key: assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete")},
             "id": item["id"], "name": item["service"],
             "container_name": item["name"], "image": item["reference"],
+            "configured_reference": configured_reference,
+            "configured_reference_state": configured_reference_state,
             "image_id": item["image_id"],
             "container_running": container_running,
             "container_state": container_state,
             "image_available": image_available,
+            "configured_image_id": item.get("configured_image_id") or None,
+            "configured_image_available": configured_image_available,
+            "image_relation": image_relation,
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
             "registry_state": registry.get("state", "unknown"),
             "scan_state": scan.get("state", "unknown"),
@@ -105,11 +125,13 @@ def list_stacks(db, active=False, include_details=False):
         if include_details:
             # Only fields displayed in the dashboard are included. Compose file
             # paths are necessary to identify a proposed source change.
-            detail_keys = ("registry", "scan", "renovate", "base_digest", "compose_tag",
+            detail_keys = ("registry", "scan", "configured_scan", "renovate", "base_digest", "compose_tag",
                            "candidate_check", "previous", "compose_files")
             service["details"] = {key: item[key] for key in detail_keys if key in item}
             if item.get('scan') is not None:
                 service['details']['scan'] = original_scan
+            if item.get('configured_scan') is not None:
+                service['details']['configured_scan'] = configured_scan
             candidate = item.get('candidate_check')
             if candidate is not None:
                 service['details']['candidate_check'] = _normalized_scan(candidate, 'candidate check')
@@ -118,6 +140,8 @@ def list_stacks(db, active=False, include_details=False):
                 previous = _node_mapping(previous, 'previous')
                 if previous.get('scan') is not None:
                     previous = {**previous, 'scan': _normalized_scan(previous['scan'], 'previous scan')}
+                if previous.get('configured_scan') is not None:
+                    previous = {**previous, 'configured_scan': _normalized_scan(previous['configured_scan'], 'previous configured scan')}
                 _node_mapping(previous.get('registry'), 'previous registry')
                 previous_tag = _node_mapping(previous.get('compose_tag'), 'previous compose tag')
                 _node_list(previous_tag.get('updates'), 'previous compose updates')
