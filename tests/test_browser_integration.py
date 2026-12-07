@@ -424,6 +424,21 @@ class BrowserIntegrationTest(unittest.TestCase):
                         if time.monotonic() > deadline:
                             self.fail('configuration did not load')
                         time.sleep(.1)
+                    original_config = (root / 'config.yaml').read_text()
+                    invalid = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      window.dashboardMessages = {...window.dashboardMessages,
+                        '{project}: invalid image reference.': 'Immagine non valida per {project}.'};
+                      window.alert = message => setTimeout(() => done(message), 0);
+                      const form = document.querySelector('form[action="/config"]');
+                      form.elements.config.value = 'projects:\\n  - name: site\\n    source: {type: directory, path: site}\\n    image: "bad space"\\n';
+                      form.requestSubmit();
+                    """, 'args': []})
+                    self.assertIn('Immagine non valida per site.', invalid)
+                    self.assertEqual((root / 'config.yaml').read_text(), original_config)
+                    request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1]; loadShellTranslations().then(() => done(true));
+                    """, 'args': []})
                     config_path = root / 'config.yaml'
                     config_path.write_text(config_path.read_text() + '# external edit\n')
                     conflict = request('POST', prefix + '/execute/async', {'script': """

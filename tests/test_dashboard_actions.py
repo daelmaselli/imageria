@@ -38,7 +38,9 @@ class DashboardActionsTest(unittest.TestCase):
         window.dashboardMessages={'Before publication':'Anteprima', '{label}: {revision}':'{revision} — {label}'};
         showPublicationPreview({ticket:'token',project:'<site>',destination:'ghcr.io/a/b:tag',candidate:{image:'candidate',image_id:'sha256:abc',revision:'rev',counts:{CRITICAL:1},eosl:false}});
         window.dashboardMessages['{name}: {detail}'] = 'Removed {name}';
-        JSON.stringify({requests,preview:document.preview,formatted:dashboardFormat('{label}: {revision}', {label:'Source',revision:'abc'}), safe:dashboardFormat('{name}: {detail}', {name:'image',detail:'important'}), inherited:dashboardText('constructor')});'''
+        window.dashboardMessages['{project}: invalid image reference.'] = 'Immagine non valida per {project}.';
+        window.dashboardMessages['{project}: build.{field} must be a relative path without ..'] = 'Percorso {field} non valido per {project}.';
+        JSON.stringify({requests,preview:document.preview,formatted:dashboardFormat('{label}: {revision}', {label:'Source',revision:'abc'}), safe:dashboardFormat('{name}: {detail}', {name:'image',detail:'important'}), inherited:dashboardText('constructor'), translatedError:dashboardErrorMessage('site: invalid image reference.'), rawError:dashboardErrorMessage('diagnostica storica'), buildError:dashboardErrorMessage('site: build.context must be a relative path without ..')});'''
         source = (stubs + (Path(__file__).resolve().parent.parent / 'web' / 'dashboard_actions.js').read_text() + exercises).encode()
         ctx = js.JSGlobalContextCreate(None)
         script = js.JSStringCreateWithUTF8CString(source)
@@ -54,6 +56,9 @@ class DashboardActionsTest(unittest.TestCase):
             self.assertEqual(output['formatted'], 'abc — Source')
             self.assertEqual(output['safe'], 'image: important')
             self.assertEqual(output['inherited'], 'constructor')
+            self.assertEqual(output['translatedError'], 'Immagine non valida per site.')
+            self.assertEqual(output['rawError'], 'diagnostica storica')
+            self.assertEqual(output['buildError'], 'Percorso context non valido per site.')
             self.assertEqual(output["requests"], [
                 ['/api/v1/project-operations', {'project': 'site', 'operation': 'source'}],
                 ['/api/v1/node-checks', {'stack': 'stack'}],

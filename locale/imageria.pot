@@ -54,6 +54,9 @@ msgstr ""
 msgid "A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified."
 msgstr ""
 
+msgid "A current candidate with a successful scan is required; rebuild first."
+msgstr ""
+
 msgid "A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs."
 msgstr ""
 
@@ -64,6 +67,9 @@ msgid "Add image to the YAML file."
 msgstr ""
 
 msgid "Already published"
+msgstr ""
+
+msgid "An operation is already in progress; confirm again."
 msgstr ""
 
 msgid "Analysis in progress."
@@ -213,6 +219,12 @@ msgstr ""
 msgid "Configuration could not be loaded. Reload to retry."
 msgstr ""
 
+msgid "Configuration must contain a projects list."
+msgstr ""
+
+msgid "Configuration or candidate changed; review the preview again."
+msgstr ""
+
 msgid "Configure build in the YAML file."
 msgstr ""
 
@@ -223,6 +235,12 @@ msgid "Configured with image"
 msgstr ""
 
 msgid "Confirm publication"
+msgstr ""
+
+msgid "Confirm that package visibility was checked before publishing."
+msgstr ""
+
+msgid "Confirmation expired or already used; review the preview again."
 msgstr ""
 
 msgid "Could not refresh all results. Displayed information may be out of date; retrying automatically."
@@ -255,6 +273,9 @@ msgstr ""
 msgid "Does not publish: opens a preview only."
 msgstr ""
 
+msgid "Each project must have a valid alphanumeric name."
+msgstr ""
+
 msgid "Error"
 msgstr ""
 
@@ -274,6 +295,9 @@ msgid "File:"
 msgstr ""
 
 msgid "For a local build, consider a supported base in the Dockerfile and verify a new build before applying it."
+msgstr ""
+
+msgid "GHCR credential not found; save it first."
 msgstr ""
 
 msgid "GHCR credentials"
@@ -327,7 +351,28 @@ msgstr ""
 msgid "Interrupted"
 msgstr ""
 
+msgid "Invalid YAML syntax."
+msgstr ""
+
+msgid "Invalid candidate image ID."
+msgstr ""
+
+msgid "Invalid credential name or GitHub username."
+msgstr ""
+
+msgid "Invalid credential."
+msgstr ""
+
+msgid "Invalid operation."
+msgstr ""
+
 msgid "Invalid publication preview."
+msgstr ""
+
+msgid "Invalid token."
+msgstr ""
+
+msgid "Inventory is unavailable."
 msgstr ""
 
 msgid "Inventory unavailable or no Compose containers detected."
@@ -477,6 +522,9 @@ msgstr ""
 msgid "Project"
 msgstr ""
 
+msgid "Project names must be unique."
+msgstr ""
+
 msgid "Projects"
 msgstr ""
 
@@ -490,6 +538,9 @@ msgid "Provenance available · update"
 msgstr ""
 
 msgid "Provenance includes unevaluated data: partial check."
+msgstr ""
+
+msgid "Publication destination is not configured."
 msgstr ""
 
 msgid "Publish to GHCR"
@@ -624,6 +675,9 @@ msgstr ""
 msgid "Status:"
 msgstr ""
 
+msgid "Storage is unavailable."
+msgstr ""
+
 msgid "Supported according to Trivy"
 msgstr ""
 
@@ -648,6 +702,9 @@ msgstr ""
 msgid "The build downloads or copies the source, builds the image and runs Trivy; it does not publish."
 msgstr ""
 
+msgid "The candidate changed; confirm again."
+msgstr ""
+
 msgid "The candidate has not yet been checked with Trivy: repeat the stack check."
 msgstr ""
 
@@ -658,6 +715,9 @@ msgid "The configuration changed. Reload the page before saving."
 msgstr ""
 
 msgid "The configuration is unavailable or invalid."
+msgstr ""
+
+msgid "The local tag does not identify the confirmed candidate."
 msgstr ""
 
 msgid "The operating system"
@@ -681,10 +741,19 @@ msgstr ""
 msgid "The request could not be completed: "
 msgstr ""
 
+msgid "The request origin was rejected."
+msgstr ""
+
+msgid "The requested resource was not found."
+msgstr ""
+
 msgid "The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details."
 msgstr ""
 
 msgid "The server could not complete the request."
+msgstr ""
+
+msgid "The source changed; rebuild and scan again."
 msgstr ""
 
 msgid "The stack is not in the inventory. Run a full inventory first."
@@ -694,6 +763,12 @@ msgid "The token is stored in a private file on the server. Use HTTPS or an SSH 
 msgstr ""
 
 msgid "There is not enough information to recommend a reliable action."
+msgstr ""
+
+msgid "This candidate was already published to this tag."
+msgstr ""
+
+msgid "This candidate was already published to this tag; remote status is not verified."
 msgstr ""
 
 msgid "This candidate was published to this tag; current registry state is unverified."
@@ -768,6 +843,12 @@ msgstr ""
 msgid "Your container image workshop"
 msgstr ""
 
+msgid "build must be a mapping."
+msgstr ""
+
+msgid "build.{field} must be a relative path without .."
+msgstr ""
+
 msgid "commit"
 msgstr ""
 
@@ -807,6 +888,21 @@ msgstr ""
 msgid "interrupted"
 msgstr ""
 
+msgid "interval_minutes must be between 1 and 10080."
+msgstr ""
+
+msgid "invalid HTTPS Git URL; do not include credentials."
+msgstr ""
+
+msgid "invalid branch."
+msgstr ""
+
+msgid "invalid image reference."
+msgstr ""
+
+msgid "invalid source path."
+msgstr ""
+
 msgid "new digest available"
 msgstr ""
 
@@ -825,6 +921,12 @@ msgstr ""
 msgid "partial"
 msgstr ""
 
+msgid "publish.credential must be a valid name."
+msgstr ""
+
+msgid "publish.image must be a GHCR reference with an explicit tag."
+msgstr ""
+
 msgid "ready"
 msgstr ""
 
@@ -838,6 +940,9 @@ msgid "running"
 msgstr ""
 
 msgid "source fingerprint"
+msgstr ""
+
+msgid "source.type must be directory or git_remote."
 msgstr ""
 
 msgid "support not determined by Trivy"
@@ -889,6 +994,36 @@ msgid "{label}: {revision} · last candidate: {candidate}. A new build is needed
 msgstr ""
 
 msgid "{label}: {revision} · no candidate available."
+msgstr ""
+
+msgid "{project}: build must be a mapping."
+msgstr ""
+
+msgid "{project}: build.{field} must be a relative path without .."
+msgstr ""
+
+msgid "{project}: interval_minutes must be between 1 and 10080."
+msgstr ""
+
+msgid "{project}: invalid HTTPS Git URL; do not include credentials."
+msgstr ""
+
+msgid "{project}: invalid branch."
+msgstr ""
+
+msgid "{project}: invalid image reference."
+msgstr ""
+
+msgid "{project}: invalid source path."
+msgstr ""
+
+msgid "{project}: publish.credential must be a valid name."
+msgstr ""
+
+msgid "{project}: publish.image must be a GHCR reference with an explicit tag."
+msgstr ""
+
+msgid "{project}: source.type must be directory or git_remote."
 msgstr ""
 
 msgid "{system} in the image is out of support"

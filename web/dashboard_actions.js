@@ -32,6 +32,29 @@ function dashboardMarkup(message, values, codeKeys = []) {
   return result + escape(template.slice(offset));
 }
 
+// Preserve arbitrary server diagnostics, but translate known validation text.
+function dashboardErrorMessage(message) {
+  const match = /^([A-Za-z0-9][A-Za-z0-9_-]{0,63}): (.+)$/.exec(message);
+  if (match) {
+    const project = match[1], detail = match[2];
+    const templates = {
+      'source.type must be directory or git_remote.': '{project}: source.type must be directory or git_remote.',
+      'interval_minutes must be between 1 and 10080.': '{project}: interval_minutes must be between 1 and 10080.',
+      'invalid image reference.': '{project}: invalid image reference.',
+      'build must be a mapping.': '{project}: build must be a mapping.',
+      'publish.image must be a GHCR reference with an explicit tag.': '{project}: publish.image must be a GHCR reference with an explicit tag.',
+      'publish.credential must be a valid name.': '{project}: publish.credential must be a valid name.',
+      'invalid source path.': '{project}: invalid source path.',
+      'invalid HTTPS Git URL; do not include credentials.': '{project}: invalid HTTPS Git URL; do not include credentials.',
+      'invalid branch.': '{project}: invalid branch.'
+    };
+    if (Object.hasOwn(templates, detail)) return dashboardFormat(templates[detail], {project});
+    const build = /^build\.(context|dockerfile) must be a relative path without \.\.$/.exec(detail);
+    if (build) return dashboardFormat('{project}: build.{field} must be a relative path without ..', {project, field: build[1]});
+  }
+  return dashboardText(message);
+}
+
 function showPublicationPreview(preview) {
   const candidate = preview.candidate;
   if (!candidate || !candidate.counts || !preview.ticket || !preview.project || !preview.destination) {
@@ -125,9 +148,14 @@ document.addEventListener('submit', async (event) => {
       stack_not_found: dashboardText('The stack is not in the inventory. Run a full inventory first.'),
       image_not_available: dashboardText('No image is available for this scan.'),
       configuration_unavailable: dashboardText('The configuration is unavailable or invalid.'),
+      invalid_operation: dashboardText('Invalid operation.'),
+      storage_unavailable: dashboardText('Storage is unavailable.'),
+      inventory_unavailable: dashboardText('Inventory is unavailable.'),
+      origin_rejected: dashboardText('The request origin was rejected.'),
+      not_found: dashboardText('The requested resource was not found.'),
       request_failed: dashboardText('The server could not complete the request.')
     };
-    window.alert(errors[error.message] || dashboardText('The request could not be completed: ') + error.message);
+    window.alert(errors[error.message] || dashboardText('The request could not be completed: ') + dashboardErrorMessage(error.message));
     buttons.forEach(button => { button.disabled = false; });
   }
 });

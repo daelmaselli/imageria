@@ -95,6 +95,8 @@ def validate(entries):
             unregistered = unregistered_view_literals(source, known)
             if unregistered:
                 raise ValueError(f'Unregistered prose in {path.name}: ' + ', '.join(unregistered))
+        if path.name == 'dashboard_actions.js':
+            used.update('{project}: ' + value for value in re.findall(r"'\{project\}: ([^']+)'", source))
         if path.name == 'dashboard_node.js':
             used.update(re.findall(r"(?:actions|missing)\.push\('([^']+)'\)", source))
     missing = used - known
