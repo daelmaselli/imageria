@@ -357,6 +357,9 @@ msgstr ""
 msgid "Essential checks complete: no required update detected and system supported."
 msgstr ""
 
+msgid "Essential checks complete: no required update detected and system supported. Suggested newer tags are advisory."
+msgstr ""
+
 msgid "Essential checks incomplete"
 msgstr ""
 
@@ -579,6 +582,9 @@ msgstr ""
 msgid "Operating system"
 msgstr ""
 
+msgid "Operating system out of support; change to a supported tag or base."
+msgstr ""
+
 msgid "Operating system support could not be determined."
 msgstr ""
 
@@ -657,6 +663,9 @@ msgstr ""
 msgid "Pull available: open for details"
 msgstr ""
 
+msgid "Pull or rebuild needed with the current tag."
+msgstr ""
+
 msgid "Recorded bases are current. The checks did not identify a required build."
 msgstr ""
 
@@ -664,6 +673,9 @@ msgid "Recorded bases are current. The checks did not identify a required build;
 msgstr ""
 
 msgid "Red"
+msgstr ""
+
+msgid "Refresh needed"
 msgstr ""
 
 msgid "Registry tag · Skopeo"
@@ -709,9 +721,6 @@ msgid "Review before push"
 msgstr ""
 
 msgid "Review suggested updates"
-msgstr ""
-
-msgid "Risk or condition to review, without a confirmed update."
 msgstr ""
 
 msgid "Running"
@@ -994,9 +1003,6 @@ msgid "Update available"
 msgstr ""
 
 msgid "Update needed"
-msgstr ""
-
-msgid "Update needed: pull available, base changed or operating system out of support."
 msgstr ""
 
 msgid "Update suggested"

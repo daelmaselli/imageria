@@ -5,9 +5,7 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     registry_state = registry.get("state", "unknown")
     scan_state = scan.get("state")
     tag_state = compose_tag.get("state", "unknown")
-    tag_updates = compose_tag.get("updates") or []
     from_pull = item.get("from_pull_check") or {"state": "unknown"}
-    renovation = item.get("renovate") or {"state": "unknown"}
     local = item.get("actual_origin") == "local" or (source.get("kind") == "local" and item.get("actual_origin") != "remote")
     pull_confirmed = registry_state == "changed" and not stale_registry
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
@@ -31,16 +29,16 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     extra_incomplete = True if local else tag_state not in ("complete", "updates")
     if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
         extra_incomplete = True
-    if needs_update:
-        status = "update_available"
-    elif scan_state == "complete" and scan.get("eosl") is True and (local or third_party):
+    if scan_state == "complete" and scan.get("eosl") is True:
         status = "end_of_support"
+    elif needs_update:
+        # A pull or rebuild using the current tag is a maintenance action,
+        # but it does not require changing the configured tag.
+        status = "update_available"
     elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
         status = "running"
     elif not core_complete:
         status = "incomplete"
-    elif tag_updates or (local and renovation.get("updates")):
-        status = "warning"
     else:
         status = "ok"
     return {"status": status, "local": local, "third_party": third_party,

@@ -25,7 +25,7 @@ class NodeStatusTest(unittest.TestCase):
         status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {'CRITICAL': 99}}, {}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
 
-    def test_remote_registry_failure_is_gray_and_new_tag_suggestion_is_yellow(self):
+    def test_remote_registry_failure_is_gray_and_new_tag_suggestion_is_green(self):
         item = {'actual_origin': 'remote'}
         scan = {'state': 'complete', 'eosl': False}
         status = assess(item, {'state': 'unknown'}, scan, {'kind': 'remote'}, {}, {'state': 'complete'})
@@ -33,7 +33,7 @@ class NodeStatusTest(unittest.TestCase):
 
         status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {},
                         {'state': 'updates', 'updates': [{'old': 'app:1', 'new': 'app:2'}]})
-        self.assertEqual(status['status'], 'warning')
+        self.assertEqual(status['status'], 'ok')
 
         status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
@@ -75,4 +75,4 @@ class NodeStatusTest(unittest.TestCase):
         status = assess(item, {'state': 'not_applicable'},
                         {'state': 'complete', 'eosl': False},
                         {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
-        self.assertEqual(status['status'], 'warning')
+        self.assertEqual(status['status'], 'ok')

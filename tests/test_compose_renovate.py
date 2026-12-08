@@ -200,13 +200,14 @@ class ComposeRenovateTest(unittest.TestCase):
         self.assertFalse(cr.valid_image('user:secret@registry.example/image:1'))
         self.assertTrue(cr.valid_image('registry.example/image:1@sha256:' + 'a' * 64))
 
-    def test_tag_proposal_is_warning_and_complete_clean_can_be_green(self):
+    def test_tag_proposal_is_advisory_and_complete_clean_can_be_green(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             item = {'id': 'id', 'project': 'p', 'service': 'web', 'name': 'web', 'reference': 'alpine:3.17', 'image_id': 'sha256:' + 'a' * 64, 'source': {'kind': 'remote'}, 'registry': {'state': 'ok', 'version': 2}, 'scan': {'state': 'complete', 'counts': {}, 'eosl': False}, 'compose_tag': {'state': 'updates', 'file': 'compose.yaml', 'configured': 'alpine:3.17', 'updates': [{'old': 'alpine:3.17', 'new': 'alpine:3.25', 'kind': 'minor'}]}}
             with app.db() as con:
                 con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot warning', page)
+            self.assertIn('status-dot ok', page)
+            self.assertIn('tag-suggestion', page)
             self.assertIn('Review suggested updates', page)
             self.assertIn('Proposed changes — not applied', page)
             self.assertIn('alpine:3.25', page)

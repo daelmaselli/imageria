@@ -14,11 +14,11 @@ flowchart TD
     D --> F{Origine confermata?}
     F -- registry --> G[Skopeo: digest registry contro immagine runtime]
     G --> H[Renovate: possibili tag alternativi in Compose]
-    H --> I[Colore: pull confermata rosso; proposta gialla se i controlli essenziali sono completi]
+    H --> I[Colore: proposta alternativa da sola verde]
     F -- build locale --> J[Renovate: Dockerfile e dipendenze dichiarate]
     J --> K[Skopeo: tag FROM e COPY --from contro copie locali]
     K --> L[Docker/Skopeo: provenienza e materiali, separati dal controllo --pull]
-    L --> M[Colore: base cambiata o --pull richiesto rosso]
+    L --> M[Colore: rebuild o --pull sullo stesso tag giallo]
     F -- incerta --> N[Controlli di origine incompleti: grigio]
     E --> O{Sistema operativo supportato?}
     O -- no --> P[Rosso: serve una base o un'immagine supportata]
@@ -43,13 +43,13 @@ Docker consente a `COPY --from` di indicare uno stage, un contesto nominato o un
 
 ## Significato dei colori
 
-Il punto descrive l'azione o la completezza dei controlli, non il numero di CVE.
+Il punto descrive l'azione o la completezza dei controlli, non il numero di CVE. Un tag alternativo suggerito è un'informazione da valutare, non una modifica obbligatoria: viene evidenziato nella riga senza cambiare da solo il colore.
 
 | Colore | Condizione nel nodo locale |
 | --- | --- |
-| Rosso | È confermata una nuova immagine sullo stesso tag di un servizio remoto; un `FROM`/`COPY --from` di build locale differisce dalla copia locale o la provenienza verificata indica una base cambiata; oppure Trivy segnala la distribuzione in esecuzione fuori supporto. Se la nuova immagine è già scaricata ma il container usa ancora quella precedente, Imageria chiede di ricreare il servizio. |
-| Giallo | I controlli essenziali sono completi e Renovate propone un aggiornamento da rivedere, anche quando altre dipendenze rendono parziale la sua analisi. |
-| Verde | I controlli essenziali sono completi: il digest del tag remoto coincide con l'immagine in esecuzione, oppure le sorgenti immagine della build coincidono con il registry; Trivy identifica il sistema operativo come supportato. Un controllo Renovate incompleto sui tag alternativi è indicato separatamente e non oscura questi risultati. Non significa zero CVE. |
+| Rosso | Trivy segnala la distribuzione in esecuzione fuori supporto: serve passare a un'immagine o a una base supportata. Un tag alternativo proposto da Renovate non basta da solo per il rosso. |
+| Giallo | Serve una pull o ricreazione sullo stesso tag, oppure una rebuild locale con o senza `--pull`. Se la nuova immagine è già scaricata ma il container usa ancora quella precedente, Imageria chiede di ricrearlo. |
+| Verde | I controlli essenziali sono completi: il digest del tag remoto coincide con l'immagine in esecuzione, oppure le sorgenti immagine della build non richiedono una pull; Trivy identifica il sistema operativo come supportato. Una proposta Renovate di tag più recente resta un suggerimento, evidenziato nella riga. Non significa zero CVE. |
 | Grigio | Origine o identità runtime/configurata non sono coerenti, il registry o le sorgenti della build non sono confrontabili, oppure Trivy non determina scansione o supporto del sistema operativo. Un fallimento non viene trattato come assenza di aggiornamenti. |
 | Blu | Il controllo è in corso. |
 

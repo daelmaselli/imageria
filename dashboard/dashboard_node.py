@@ -118,14 +118,16 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.")
     if origin_unknown:
         missing.append("Source type is unconfirmed: changes to build files have not been checked.")
-    if actions:
-        heading = "Action available"
-    elif registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
+    suggested = bool(tag_updates or (local and confirmed_from_updates(renovation)))
+    required_action = (not local and not origin_unknown and registry_state == "changed") or base.get("state") == "changed" or (local and pull_state == "pull_required") or (scan.get("state") == "complete" and scan.get("eosl") is True)
+    if registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
         heading = "Check in progress"
         actions.append("Wait for completion before deciding on an action.")
-    elif core_complete and (tag_updates or (local and renovation.get("updates"))):
+    elif core_complete and suggested and not required_action:
         heading = "Review suggested updates"
         actions.append("The current image source checks are complete, but Renovate suggests a different tag. Review compatibility; the proposal has not been applied.")
+    elif actions:
+        heading = "Action available"
     elif core_complete:
         heading = "No update detected"
         if local:
@@ -214,7 +216,7 @@ def render_node(active, run, items, csrf_token):
         local, third_party, origin_unknown, pull_confirmed, core_complete, extra_incomplete = (
             assessment[key] for key in ("local", "third_party", "origin_unknown", "pull_confirmed", "core_complete", "extra_incomplete"))
         row_style, overall = {
-            "update_available": ("error", "Update available"),
+            "update_available": ("warning", "Refresh needed"),
             "end_of_support": ("error", "System out of support"),
             "warning": ("warning", "Review suggested updates"),
             "running": ("running", "In progress"),
@@ -226,7 +228,10 @@ def render_node(active, run, items, csrf_token):
             and item.get("configured_image_id") == registry.get("remote_config")
             and item.get("configured_image_id") != item.get("image_id")
         )
-        if third_party and pull_confirmed and image_already_pulled:
+        if scan_state == "complete" and scan.get("eosl") is True:
+            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Operating system"
+            row_next = f"{os_name} in the image is out of support"
+        elif third_party and pull_confirmed and image_already_pulled:
             row_next = "Image pulled: recreate service"
         elif third_party and pull_confirmed:
             row_next = "Pull available: open for details"
@@ -243,9 +248,6 @@ def render_node(active, run, items, csrf_token):
         elif third_party and tag_updates:
             os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Operating system"
             row_next = f"{os_name} out of support · tag suggested" if scan_state == "complete" and scan.get("eosl") else "New tag suggested: open to review"
-        elif (local or third_party) and scan_state == "complete" and scan.get("eosl"):
-            os_name = ' '.join(filter(None, (scan.get("family"), scan.get("release")))) or "Operating system"
-            row_next = f"{os_name} in the image is out of support"
         elif row_style == "running":
             row_next = "Check in progress"
         elif row_style == "pending" and stale_registry:
@@ -331,7 +333,9 @@ def render_node(active, run, items, csrf_token):
         configured_id_html = (f'<br><b>Configured image ID:</b> <code>{escape(item["configured_image_id"])}</code>' if item.get("configured_image_id") and item.get("image_relation") != "same" else '')
         configured_reference = item.get("configured_reference") or "Unavailable"
         displayed_reference = item.get("configured_reference") or item["reference"]
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"), image_already_pulled)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
+        suggestion = row_next in ("Newer base tag suggested: open to review", "New tag suggested: open to review")
+        row_next_html = f'<span class="tag-suggestion">{escape(row_next)}</span>' if suggestion else escape(row_next)
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{row_next_html}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"), image_already_pulled)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}
@@ -340,5 +344,5 @@ def render_node(active, run, items, csrf_token):
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
         groups.append(f'<article class="stack" data-status="{group_style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Check stack</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}"{' open' if group_style != "ok" else ''}><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Service</span><span>Image and origin</span><span>Status</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventory unavailable or no Compose containers detected.</div>'
-    return f'<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Check all stacks</button></form></div><p>Status: <strong>{escape(status)}</strong> · {escape(detail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots indicate updates and end of support; CVE labels show severity but do not change the dot. Missing checks are indicated separately. Trivy counts can include the same CVE in multiple packages.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>Update needed: pull available, base changed or operating system out of support.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Risk or condition to review, without a confirmed update.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Essential checks incomplete or operating system support undetermined.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>Essential checks complete: no required update detected and system supported.</td></tr></tbody></table><p><small>CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service.</small></p></section>'
+    return f'<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Check all stacks</button></form></div><p>Status: <strong>{escape(status)}</strong> · {escape(detail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots indicate updates and end of support; CVE labels show severity but do not change the dot. Missing checks are indicated separately. Trivy counts can include the same CVE in multiple packages.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>Operating system out of support; change to a supported tag or base.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Pull or rebuild needed with the current tag.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Essential checks incomplete or operating system support undetermined.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>Essential checks complete: no required update detected and system supported. Suggested newer tags are advisory.</td></tr></tbody></table><p><small>CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service.</small></p></section>'
 

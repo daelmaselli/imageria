@@ -109,17 +109,17 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (suggested["id"], json.dumps(suggested)))
             page = app.render_node(set())
-            self.assertIn('status-dot warning', page)
+            self.assertIn('status-dot ok', page)
             self.assertIn('Review suggested updates', page)
             # A different registry digest is an available pull, not a proven CVE fix.
             changed = dict(base_item, id="changed", service="api", registry={"state": "changed", "version": 2})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (changed["id"], json.dumps(changed)))
             page = app.render_node(set())
-            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot warning', page)
             self.assertIn('Update available', page)
-            self.assertIn('<span class="status-dot error"></span><h3>stack</h3>', page)
-            self.assertIn('data-status="error"', page)
+            self.assertIn('<span class="status-dot warning"></span><h3>stack</h3>', page)
+            self.assertIn('data-status="warning"', page)
             self.assertIn('data-detail="stack-stack" open><summary', page)
 
     def test_renovate_partial_proposal_and_eol_are_actionable(self):
@@ -159,7 +159,7 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot pending', page)
             self.assertIn('Scansione non disponibile', page)
 
-    def test_local_cves_do_not_change_bollino_and_only_from_updates_are_red(self):
+    def test_local_cves_do_not_change_bollino_and_from_refresh_is_yellow(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {"CRITICAL": 4}, "eosl": False})
@@ -187,7 +187,7 @@ class NodeInventoryTest(unittest.TestCase):
             item['base_digest'] = {"state": "changed"}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
-            self.assertIn('status-dot error', app.render_node(set()))
+            self.assertIn('status-dot warning', app.render_node(set()))
 
     def test_unknown_origin_never_inherits_a_guess_from_registry(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -233,7 +233,7 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot warning', page)
             self.assertIn('Build image source changed: build with --pull', page)
             self.assertIn('Rebuild with --pull', page)
 
@@ -265,7 +265,7 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
-            self.assertIn('status-dot error', page)
+            self.assertIn('status-dot warning', page)
             self.assertIn('Pull available', page)
 
     def test_cve_counts_do_not_change_local_or_stack_bollino(self):
@@ -288,7 +288,7 @@ class NodeInventoryTest(unittest.TestCase):
             item['base_digest'] = {'state': 'changed'}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
-            self.assertIn('status-dot error', app.render_node(set()))
+            self.assertIn('status-dot warning', app.render_node(set()))
             item['base_digest'] = {'state': 'ok'}
             item['scan']['eosl'] = True
             with app.db() as con:
