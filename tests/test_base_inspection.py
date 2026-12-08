@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,6 +93,36 @@ class BaseInspectionTest(unittest.TestCase):
             self.assertEqual(base.compare_material(material)['state'], 'changed')
         with mock.patch.object(node, 'inspect_remote', side_effect=OSError()):
             self.assertEqual(base.compare_material(material)['state'], 'unknown')
+
+    def test_from_tag_compares_remote_platform_config_with_local_base_id(self):
+        item = self.item()
+        with mock.patch.object(node, 'inspect_remote', return_value=(b'manifest', {})), \
+             mock.patch.object(node, 'platform_manifest', return_value=(digest('a'), digest('b'), digest('c'))) as platform_manifest, \
+             mock.patch.object(node, 'docker_json', return_value=[{'Id': digest('c'), 'Os': 'linux', 'Architecture': 'amd64'}]):
+            result = base.compare_from_reference('alpine:edge', item)
+        self.assertEqual(result['state'], 'current')
+        self.assertEqual(result['remote_config'], digest('c'))
+        self.assertEqual(platform_manifest.call_args.args[3], {'os': 'linux', 'arch': 'amd64', 'variant': ''})
+
+        with mock.patch.object(node, 'inspect_remote', return_value=(b'manifest', {})), \
+             mock.patch.object(node, 'platform_manifest', return_value=(digest('a'), digest('b'), digest('d'))), \
+             mock.patch.object(node, 'docker_json', return_value=[{'Id': digest('c'), 'Os': 'linux', 'Architecture': 'amd64'}]):
+            result = base.compare_from_reference('alpine:edge', item)
+        self.assertEqual(result['state'], 'pull_required')
+
+    def test_from_tag_with_no_cached_image_will_be_fetched_by_build(self):
+        with mock.patch.object(node, 'inspect_remote', return_value=(b'manifest', {})), \
+             mock.patch.object(node, 'platform_manifest', return_value=(digest('a'), digest('b'), digest('c'))), \
+             mock.patch.object(node, 'docker_json', side_effect=subprocess.CalledProcessError(1, ['docker', 'image', 'inspect'], stderr=b'Error: No such image: alpine:edge')):
+            result = base.check_from_references([{'reference': 'alpine:edge'}], self.item())
+        self.assertEqual(result['state'], 'current')
+        self.assertTrue(result['checks'][0]['local_missing'])
+
+    def test_from_check_preserves_incomplete_reference_even_if_another_is_current(self):
+        with mock.patch.object(base, 'compare_from_reference', return_value={'reference': 'alpine:edge', 'state': 'current'}):
+            result = base.check_from_references([{'reference': 'alpine:edge'}], self.item(), ['FROM ${BASE} is unresolved.'])
+        self.assertEqual(result['state'], 'unknown')
+        self.assertEqual(len(result['unchecked']), 1)
 
     def test_only_local_services_trigger_base_check(self):
         item = dict(self.item(), project='p', service='web', name='web', reference='nginx:latest', repo_digests=[])

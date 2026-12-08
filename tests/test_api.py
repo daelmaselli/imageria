@@ -490,7 +490,7 @@ class InventoryApiTest(unittest.TestCase):
     def test_detailed_inventory_preserves_dashboard_and_limits_paths_by_default(self):
         from dashboard import dashboard_node
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
-            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "compose_files": "/private/compose.yml", "source": {"kind": "remote", "dockerfile": "/private/unused"}, "registry": {"state": "ok", "version": 2}, "scan": {"state": "complete", "eosl": True, "family": "alpine", "release": "3.1", "counts": {}}, "compose_tag": {"state": "unknown", "scope": "running"}}
+            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "compose_files": "/private/compose.yml", "source": {"kind": "remote", "dockerfile": "/private/unused"}, "registry": {"state": "ok", "version": 2}, "scan": {"state": "complete", "eosl": True, "family": "alpine", "release": "3.1", "counts": {}}, "compose_tag": {"state": "unknown", "scope": "running"}, "configured_reference_state": "unknown"}
             run = ("complete", "done", 123)
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))

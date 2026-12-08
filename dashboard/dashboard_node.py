@@ -10,6 +10,19 @@ def escape(value):
     return html.escape(str(value), quote=True)
 
 
+def render_from_pull_check(check):
+    state = {"current": "matches local base", "pull_required": "registry image changed",
+             "unknown": "comparison unavailable"}.get(check.get("state"), "unverified")
+    detail = f'<li><code>{escape(check.get("reference", ""))}</code> · {escape(state)}'
+    if check.get("local_config"):
+        detail += f' · local <code>{escape(check["local_config"])}</code>'
+    if check.get("remote_config"):
+        detail += f' · registry <code>{escape(check["remote_config"])}</code>'
+    if check.get("detail"):
+        detail += f' · {escape(check["detail"])}'
+    return detail + '</li>'
+
+
 def confirmed_from_updates(renovation):
     """Only a recognized FROM diff establishes the proposed action."""
     return [u for u in renovation.get("updates") or []
@@ -17,13 +30,16 @@ def confirmed_from_updates(renovation):
             and re.search(r"^\+\s*FROM\s+", u["diff"], re.IGNORECASE | re.MULTILINE)]
 
 
-def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown"):
+def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown", from_pull_check=None):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
+    from_pull_check = from_pull_check or {"state": "unknown"}
     if not local and not origin_unknown and registry_state == "changed":
         actions.append("A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.")
     if local and base.get("state") == "changed":
         actions.append("A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.")
+    if local and from_pull_check.get("state") == "pull_required":
+        actions.append("A Dockerfile FROM tag differs from the local base image. Rebuild with --pull to use the current registry image, then scan again.")
     if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
         actions.append("Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.")
     if scan.get("state") == "complete" and scan.get("eosl") is True:
@@ -79,6 +95,8 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Source changes are not yet compared with the running build.")
     if local and base.get("state") not in ("ok", "changed"):
         missing.append("The actual base is unverified: see provenance or layer details.")
+    if local and from_pull_check.get("state") == "unknown":
+        missing.append("The Dockerfile FROM tags could not all be compared with the current registry images; see the build pull check.")
     if local and any(m.get("pinned") for m in base.get("materials") or []):
         missing.append("A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.")
     if origin_unknown:
@@ -91,7 +109,7 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     elif core_complete:
         heading = "No update detected"
         if local:
-            actions.append("Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details." if isinstance(scan.get("counts"), dict) else "Recorded bases are current. The checks did not identify a required build.")
+            actions.append("The FROM tags match the current registry images or are not cached locally; no need for --pull was detected. Trivy findings remain available in the summary and details." if isinstance(scan.get("counts"), dict) else "The FROM tags match the current registry images or are not cached locally; no need for --pull was detected.")
         else:
             actions.append("The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details." if isinstance(scan.get("counts"), dict) else "The running tag matches the registry. The checks did not identify a required pull.")
     elif missing:
@@ -184,6 +202,8 @@ def render_node(active, run, items, csrf_token):
         }[assessment["status"]]
         if third_party and pull_confirmed:
             row_next = "Pull available: open for details"
+        elif local and (item.get("from_pull_check") or {}).get("state") == "pull_required":
+            row_next = "FROM tag changed: build with --pull"
         elif local and base.get("state") == "changed":
             row_next = "Base updated: consider a local build"
         elif local and display_from_updates:
@@ -250,8 +270,12 @@ def render_node(active, run, items, csrf_token):
             base_list = f'<ul>{base_items or candidate_items}</ul>' if base_items or candidate_items else ''
             declared_bases = ''.join(f'<li><code>{escape(reference)}</code></li>' for reference in base.get("declared_bases") or [])
             declared_html = f'<p>Dockerfile declared FROM (not proof of the running image):</p><ul>{declared_bases}</ul>' if declared_bases else ''
+            from_pull = item.get("from_pull_check") or {"state": "unknown", "checks": [], "detail": "Check not yet performed."}
+            from_pull_label = {"current": "No newer base to pull", "pull_required": "Build with --pull", "unknown": "Unverified"}.get(from_pull.get("state"), "Unverified")
+            from_pull_checks = ''.join(render_from_pull_check(check) for check in from_pull.get("checks") or [])
+            from_pull_html = f'<h4>FROM tag freshness · Skopeo</h4><p><b>{escape(from_pull_label)}.</b> {escape(from_pull.get("detail", "Comparison unavailable."))}</p>{f"<ul>{from_pull_checks}</ul>" if from_pull_checks else ""}'
             if base.get("incomplete"): base_list += '<p>Provenance includes unevaluated data: partial check.</p>'
-            registry_html = f'<section><h4>FROM versions · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Dockerfile analysis without modifications."))}</p>{updates_html}<h4>Build bases · Docker / Skopeo</h4>{declared_html}<p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Build provenance unavailable."))}</p>{base_list}<p>Compose specifies a local build: no destination registry required.</p></section>'
+            registry_html = f'<section><h4>FROM versions · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Dockerfile analysis without modifications."))}</p>{updates_html}{from_pull_html}<h4>Build provenance · Docker / Skopeo</h4>{declared_html}<p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Build provenance unavailable."))}</p>{base_list}<p>Compose specifies a local build: no destination registry required.</p></section>'
 
         else:
             tag_label = {"complete": "No update suggested", "updates": "Update suggested", "partial": "Partial analysis", "running": "In progress", "unknown": "Unverified"}.get(tag_state, "Unverified")
@@ -275,7 +299,7 @@ def render_node(active, run, items, csrf_token):
         configured_id_html = (f'<br><b>Configured image ID:</b> <code>{escape(item["configured_image_id"])}</code>' if item.get("configured_image_id") and item.get("image_relation") != "same" else '')
         configured_reference = item.get("configured_reference") or "Unavailable"
         displayed_reference = item.get("configured_reference") or item["reference"]
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"))}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"))}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}

@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import select
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -356,13 +357,59 @@ def compose_sources(item):
         if dockerfile.stat().st_size > 1048576:
             raise ValueError("The Dockerfile exceeds the 1 MiB analysis limit.")
         content = dockerfile.read_text(encoding="utf-8", errors="replace")
-        declared_bases = []
+        declared_bases, from_references, from_unchecked = [], [], []
+        stage_aliases = set()
+        saw_from = False
         logical = re.sub(r"\\\s*\n", " ", content)
         for line in logical.splitlines():
-            match = re.match(r"^\s*FROM\s+(?:(?:--[\w-]+(?:=\S+)?\s+)*)?([^\s#]+)", line, re.IGNORECASE)
-            if match and match.group(1) not in declared_bases:
-                declared_bases.append(match.group(1))
+            try:
+                tokens = shlex.split(line, comments=True)
+            except ValueError:
+                if re.match(r"^\s*FROM\s+", line, re.IGNORECASE):
+                    from_unchecked.append('A FROM instruction could not be parsed.')
+                continue
+            if not tokens or tokens[0].upper() != "FROM":
+                continue
+            saw_from = True
+            position, from_platform = 1, None
+            while position < len(tokens) and tokens[position].startswith('--'):
+                option = tokens[position]
+                if option.startswith('--platform='):
+                    from_platform = option.split('=', 1)[1]
+                elif option == '--platform' and position + 1 < len(tokens):
+                    position += 1
+                    from_platform = tokens[position]
+                else:
+                    from_unchecked.append('A FROM option is not recognized.')
+                position += 1
+            if position >= len(tokens):
+                from_unchecked.append('A FROM instruction has no image reference.')
+                continue
+            reference = tokens[position]
+            if reference not in declared_bases:
+                declared_bases.append(reference)
+            is_stage_reference = reference.lower() in stage_aliases
+            if position + 1 < len(tokens) and tokens[position + 1].upper() == 'AS' and position + 2 < len(tokens):
+                stage_aliases.add(tokens[position + 2].lower())
+            if reference.lower() == 'scratch' or is_stage_reference:
+                continue
+            if '$' in reference:
+                from_unchecked.append(f'FROM {reference} uses a build argument that is not resolved.')
+                continue
+            platform = None
+            if from_platform:
+                parts = from_platform.split('/')
+                if '$' in from_platform or len(parts) not in (2, 3) or not all(re.fullmatch(r'[A-Za-z0-9._-]+', part) for part in parts):
+                    from_unchecked.append(f'FROM {reference} has an unresolved platform.')
+                    continue
+                platform = {'os': parts[0], 'architecture': parts[1]}
+                if len(parts) == 3:
+                    platform['variant'] = parts[2]
+            from_references.append({'reference': reference, 'platform': platform})
+        if not saw_from:
+            from_unchecked.append('No FROM instruction was found in the Dockerfile.')
         return {"kind": "local", "dockerfile": str(dockerfile), "declared_bases": declared_bases,
+                "from_references": from_references, "from_unchecked": from_unchecked,
                 "reference": configured_reference, "reference_state": reference_state}
     except subprocess.CalledProcessError:
         return {"kind": "unknown", "detail": "Docker Compose cannot resolve the configuration; check syntax, included files and required variables."}
@@ -449,6 +496,7 @@ def perform(db, scan_image, stack=None, renovate=None):
         from core import base_inspection
         from core import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
+        from_pull_cache = {}
         runtime_tag_checks, candidate_checks = {}, {}
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
@@ -505,8 +553,14 @@ def perform(db, scan_image, stack=None, renovate=None):
                 if origin in ("local", "unknown"):
                     item["base_digest"] = base_inspection.inspect_local_base(item)
                     item["base_digest"]["declared_bases"] = source.get("declared_bases", [])
+                    item["from_pull_check"] = base_inspection.check_from_references(
+                        source.get("from_references", []), item,
+                        source.get("from_unchecked", []) if source.get("dockerfile") else
+                        ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache)
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
+                    item["from_pull_check"] = {"state": "unknown", "checks": [], "unchecked": [],
+                                                "detail": "Docker does not confirm that the running image came from the configured build."}
             else:
                 if origin == "remote" and (not item.get("repo_digests") or not item.get("descriptor")):
                     pull_identity = base_inspection.docker_pull_identity(item)

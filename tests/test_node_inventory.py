@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import app
+from core import base_inspection
 from core import node_inventory as node
 
 
@@ -18,16 +19,16 @@ class NodeInventoryTest(unittest.TestCase):
         item = self.item()
         docker_container = {"Id": "container", "Name": "/stack-web-1", "Image": item["image_id"], "Config": {"Image": "nginx:stable", "Labels": {"com.docker.compose.project": "stack", "com.docker.compose.service": "web"}, "Env": ["SECRET=private"]}}
         image = {"Os": "linux", "Architecture": "amd64", "RepoDigests": item["repo_digests"]}
-        with mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout="container\n")) as ps, mock.patch.object(node, "docker_json", side_effect=[[docker_container], [image]]):
+        with mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout="container\n")) as ps, mock.patch.object(node, "docker_json", side_effect=[[docker_container], [image], []]):
             results = node.inventory()
         self.assertEqual({key: results[0][key] for key in item}, item)
         self.assertNotIn("private", json.dumps(results))
-        self.assertEqual(ps.call_args.args[0][:3], ["docker", "ps", "--filter"])
+        self.assertEqual(ps.call_args.args[0][:3], ["docker", "ps", "--all"])
 
     def test_missing_image_does_not_discard_running_container(self):
         item = self.item()
         container = {"Id": "container", "Name": "/stack-web-1", "Image": item["image_id"], "Config": {"Image": item["reference"], "Labels": {"com.docker.compose.project": "stack", "com.docker.compose.service": "web"}}}
-        with mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout="container\n")), mock.patch.object(node, "docker_json", side_effect=[[container], subprocess.CalledProcessError(1, "docker")]):
+        with mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout="container\n")), mock.patch.object(node, "docker_json", side_effect=[[container], subprocess.CalledProcessError(1, "docker"), subprocess.CalledProcessError(1, "docker")]):
             results = node.inventory()
         self.assertEqual(len(results), 1)
         self.assertFalse(results[0]["repo_digests"])
@@ -66,6 +67,7 @@ class NodeInventoryTest(unittest.TestCase):
             item = self.item()
             item["source"] = {"kind": "local"}
             item["base_digest"] = {"state": "ok"}
+            item["from_pull_check"] = {"state": "current"}
             item["renovate"] = {"state": "ok"}
             item["registry"] = {"state": "not_applicable"}
             item["scan"] = {"state": "complete", "counts": {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4, "UNKNOWN": 5}, "findings": [], "eosl": False}
@@ -153,7 +155,7 @@ class NodeInventoryTest(unittest.TestCase):
     def test_local_cves_do_not_change_bollino_and_only_from_updates_are_red(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {"CRITICAL": 4}, "eosl": False})
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {"CRITICAL": 4}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
@@ -205,22 +207,39 @@ class NodeInventoryTest(unittest.TestCase):
     def test_local_base_current_no_cves_green_with_missing_source_disclosed(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "unknown"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "unknown"}, base_digest={"state": "ok"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('status-dot ok', page)
             self.assertIn('other checks incomplete', page)
             self.assertIn('Source changes are not yet compared', page)
-            self.assertIn('checks did not identify a required build', page)
+            self.assertIn('no need for --pull was detected', page)
 
-    def test_missing_core_and_probable_base_are_never_green(self):
+    def test_changed_dockerfile_from_tag_recommends_pull_build(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "probable"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            item.update(source={"kind": "local"}, actual_origin="local",
+                        registry={"state": "not_applicable"},
+                        from_pull_check={"state": "pull_required", "detail": "Base tag moved."},
+                        base_digest={"state": "unknown"},
+                        scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
-            self.assertIn('status-dot pending', app.render_node(set()))
+            page = app.render_node(set())
+            self.assertIn('status-dot error', page)
+            self.assertIn('FROM tag changed: build with --pull', page)
+            self.assertIn('Rebuild with --pull', page)
+
+    def test_complete_from_pull_check_can_be_green_while_provenance_stays_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
+            item = self.item()
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "probable"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {}, "eosl": False})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('status-dot ok', page)
+            self.assertIn('The actual base is unverified', page)
             item.update(base_digest={"state": "ok"}, scan={"state": "error"})
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -247,7 +266,7 @@ class NodeInventoryTest(unittest.TestCase):
     def test_cve_counts_do_not_change_local_or_stack_bollino(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, scan={"state": "complete", "counts": {"CRITICAL": 99, "HIGH": 5}, "eosl": False})
+            item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "ok"}, base_digest={"state": "ok"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {"CRITICAL": 99, "HIGH": 5}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
@@ -485,6 +504,21 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertEqual(result["warnings"], ["versione non valutata"])
             self.assertEqual(dockerfile.read_text(), "FROM alpine:3.20\n")
 
+    def test_compose_source_extracts_external_from_tags_and_marks_unresolved_args(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose = root / "compose.yaml"
+            compose.write_text("services: {}")
+            dockerfile = root / "Dockerfile"
+            dockerfile.write_text("ARG BASE=alpine:edge\nFROM --platform=linux/arm64 alpine:edge AS base\nFROM base AS runtime\nFROM ${BASE}\n")
+            item = dict(self.item(), compose_dir=str(root), compose_files=str(compose))
+            report = {"services": {"web": {"build": {"context": str(root), "dockerfile": "Dockerfile"}}}}
+            with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}), mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(report))):
+                source = node.compose_sources(item)
+        self.assertEqual(source["declared_bases"], ["alpine:edge", "base", "${BASE}"])
+        self.assertEqual(source["from_references"], [{"reference": "alpine:edge", "platform": {"os": "linux", "architecture": "arm64"}}])
+        self.assertIn("uses a build argument", source["from_unchecked"][0])
+
     def test_compose_sources_explains_paths_outside_authorized_root(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
             root = Path(tmp)
@@ -511,9 +545,9 @@ class NodeInventoryTest(unittest.TestCase):
     def test_local_build_skips_destination_registry_and_base_stays_unknown(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            source = {"kind": "local", "dockerfile": str(Path(tmp) / "Dockerfile")}
+            source = {"kind": "local", "dockerfile": str(Path(tmp) / "Dockerfile"), "from_references": [{"reference": "alpine:3.20"}]}
             Path(source["dockerfile"]).write_text("FROM alpine:3.20\n")
-            with mock.patch.object(node, "inventory", return_value=[item]), mock.patch.object(node, "compose_sources", return_value=source), mock.patch.object(node, "compare_registry") as registry:
+            with mock.patch.object(node, "inventory", return_value=[item]), mock.patch.object(node, "compose_sources", return_value=source), mock.patch.object(node, "compare_registry") as registry, mock.patch.object(base_inspection, "check_from_references", return_value={"state": "unknown", "checks": [], "detail": "Registry comparison unavailable."}):
                 node.perform(app.db, mock.Mock(return_value=([], "alpine", "3.20", False)), renovate=mock.Mock(return_value=([], [])))
                 registry.assert_not_called()
             with app.db() as con:
@@ -524,7 +558,8 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("status-dot pending", page)
             self.assertIn("no destination registry required", page)
-            self.assertIn("docker does not confirm", page.lower())
+            self.assertIn("FROM tag freshness", page)
+            self.assertIn("Registry comparison unavailable", page)
 
     def test_obsolete_registry_result_is_not_displayed_as_current(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

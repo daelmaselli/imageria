@@ -49,6 +49,10 @@ def list_stacks(db, active=False, include_details=False):
         source = _node_mapping(item.get("source"), 'source') or {"kind": "unknown"}
         compose_tag = _node_mapping(item.get("compose_tag"), 'compose tag') or {"state": "unknown"}
         base = _node_mapping(item.get("base_digest"), 'base')
+        from_pull = _node_mapping(item.get("from_pull_check"), 'FROM pull check')
+        _node_list(from_pull.get('checks'), 'FROM pull checks')
+        if from_pull.get('state') not in ('current', 'pull_required', 'unknown'):
+            from_pull = {**from_pull, 'state': 'unknown'}
         renovation = _node_mapping(item.get("renovate"), 'renovate')
         _node_list(base.get('materials'), 'base materials')
         _node_list(renovation.get('updates'), 'renovate updates')
@@ -67,7 +71,8 @@ def list_stacks(db, active=False, include_details=False):
         stale_registry = registry.get("version") != 2 and registry.get("state") in ("ok", "changed")
         if stale_registry:
             registry = {"state": "unknown"}
-        assessment = core_node_status.assess(item, registry, scan, source,
+        assessment_item = {**item, 'from_pull_check': from_pull}
+        assessment = core_node_status.assess(assessment_item, registry, scan, source,
                                              item.get("base_digest") or {"state": "unknown"},
                                              compose_tag, stale_registry)
         container_state = item.get("container_state", "unknown")
@@ -116,6 +121,7 @@ def list_stacks(db, active=False, include_details=False):
             "base": {"state": (item.get("base_digest") or {}).get("state", "unknown"),
                      "materials": [{key: material.get(key) for key in ("reference", "state", "recorded_digest", "pinned")}
                                    for material in ((item.get("base_digest") or {}).get("materials") or [])]},
+            "from_pull_state": from_pull.get("state", "unknown"),
             "tag_proposals": [{key: update.get(key) for key in ("old", "new", "kind")}
                               for update in (compose_tag.get("updates") or [])],
             "base_proposals": [{key: update.get(key) for key in ("dependency", "current", "new", "digest", "diff")}
@@ -125,9 +131,11 @@ def list_stacks(db, active=False, include_details=False):
         if include_details:
             # Only fields displayed in the dashboard are included. Compose file
             # paths are necessary to identify a proposed source change.
-            detail_keys = ("registry", "scan", "configured_scan", "renovate", "base_digest", "compose_tag",
+            detail_keys = ("registry", "scan", "configured_scan", "renovate", "base_digest", "from_pull_check", "compose_tag",
                            "candidate_check", "previous", "compose_files")
             service["details"] = {key: item[key] for key in detail_keys if key in item}
+            if from_pull:
+                service["details"]["from_pull_check"] = from_pull
             if item.get('scan') is not None:
                 service['details']['scan'] = original_scan
             if item.get('configured_scan') is not None:

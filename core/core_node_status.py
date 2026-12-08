@@ -6,14 +6,18 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     scan_state = scan.get("state")
     tag_state = compose_tag.get("state", "unknown")
     tag_updates = compose_tag.get("updates") or []
+    from_pull = item.get("from_pull_check") or {"state": "unknown"}
     local = item.get("actual_origin") == "local" or (source.get("kind") == "local" and item.get("actual_origin") != "remote")
     pull_confirmed = registry_state == "changed" and not stale_registry
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
     origin_unknown = not local and not third_party
-    needs_update = (base.get("state") == "changed") if local else (pull_confirmed or bool(tag_updates)) if third_party else False
+    needs_update = (base.get("state") == "changed" or from_pull.get("state") == "pull_required") if local else (pull_confirmed or bool(tag_updates)) if third_party else False
     lifecycle_checked = (scan_state == "complete" and type(scan.get("eosl")) is bool
                          and scan.get("method") != "container_rootfs")
-    core_complete = lifecycle_checked and (base.get("state") == "ok" if local else third_party or registry_state == "ok")
+    # For local builds, a complete FROM tag comparison answers the actionable
+    # question: would --pull select a newer base? Provenance remains separate
+    # evidence and is shown as an additional limitation when unavailable.
+    core_complete = lifecycle_checked and (from_pull.get("state") == "current" if local else third_party or registry_state == "ok")
     extra_incomplete = True if local else tag_state not in ("complete", "updates")
     if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
         extra_incomplete = True

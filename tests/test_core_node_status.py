@@ -32,3 +32,17 @@ class NodeStatusTest(unittest.TestCase):
                 result = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': value},
                                 {'kind': 'remote'}, {'state': 'unknown'}, {'state': 'complete'})
                 self.assertEqual(result['status'], 'incomplete')
+
+    def test_local_from_tag_check_controls_pull_recommendation_separately_from_provenance(self):
+        item = {'actual_origin': 'local', 'from_pull_check': {'state': 'current'}}
+        status = assess(item, {'state': 'not_applicable'},
+                        {'state': 'complete', 'eosl': False, 'counts': {}},
+                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
+        self.assertEqual(status['status'], 'ok')
+        self.assertTrue(status['extra_incomplete'])
+
+        item['from_pull_check'] = {'state': 'pull_required'}
+        status = assess(item, {'state': 'not_applicable'},
+                        {'state': 'complete', 'eosl': False, 'counts': {}},
+                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
+        self.assertEqual(status['status'], 'update_available')

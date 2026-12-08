@@ -1772,6 +1772,11 @@
               }
             }
           },
+          "from_pull_state": {
+            "type": "string",
+            "enum": ["current", "pull_required", "unknown"],
+            "description": "Whether any literal Dockerfile FROM tag differs from the locally cached image for the selected platform. This does not prove which base the running image used."
+          },
           "tag_proposals": {
             "type": "array",
             "items": {
@@ -2289,6 +2294,46 @@
           }
         }
       },
+      "NodeFromPullEvidence": {
+        "type": "object",
+        "nullable": true,
+        "additionalProperties": true,
+        "description": "Read-only comparison of literal Dockerfile FROM references with local and registry image configuration digests. A pull_required result recommends a build with --pull; it does not prove which base the running image used.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["current", "pull_required", "unknown"]
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "checks": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "reference": {"type": "string", "nullable": true},
+                "state": {"type": "string", "nullable": true},
+                "local_config": {"type": "string", "nullable": true},
+                "remote_config": {"type": "string", "nullable": true},
+                "remote_manifest": {"type": "string", "nullable": true},
+                "platform_manifest": {"type": "string", "nullable": true},
+                "local_missing": {"type": "boolean", "nullable": true},
+                "detail": {"type": "string", "nullable": true}
+              }
+            }
+          },
+          "unchecked": {
+            "type": "array",
+            "nullable": true,
+            "items": {"type": "string"}
+          }
+        }
+      },
       "NodeDetails": {
         "type": "object",
         "nullable": true,
@@ -2308,6 +2353,9 @@
           },
           "base_digest": {
             "$ref": "#/components/schemas/NodeBaseEvidence"
+          },
+          "from_pull_check": {
+            "$ref": "#/components/schemas/NodeFromPullEvidence"
           },
           "compose_tag": {
             "$ref": "#/components/schemas/NodeUpdateEvidence"

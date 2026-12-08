@@ -235,6 +235,109 @@ def probable_layers(item):
     return sorted((match for match in matches if match['layers'] == longest), key=lambda x: x['image_id'])[:10]
 
 
+def compare_from_reference(reference, item, platform=None):
+    """Compare a Dockerfile FROM tag with its locally cached and remote image.
+
+    This answers whether a build without --pull could use stale local base data.
+    It does not claim that the running image was built from this tag.
+    """
+    ref = node.remote_ref(reference)
+    repo = node.normalized_repo(reference)
+    selected_platform = dict(platform or {'os': item.get('os', ''),
+                                           'architecture': item.get('arch', ''),
+                                           'variant': item.get('variant', '')})
+    if not selected_platform.get('os') or not selected_platform.get('architecture'):
+        return {'reference': reference, 'state': 'unknown',
+                'detail': 'The target platform is unavailable.'}
+    try:
+        raw, manifest = node.inspect_remote(ref)
+        platform_item = {'os': selected_platform['os'],
+                         'arch': selected_platform['architecture'],
+                         'variant': selected_platform.get('variant', '')}
+        top, selected, config = node.platform_manifest(repo, raw, manifest, platform_item)
+        try:
+            inspected = node.docker_json(['image', 'inspect', reference])
+            local = inspected[0] if inspected and isinstance(inspected[0], dict) else {}
+        except subprocess.CalledProcessError as exc:
+            message = (exc.stderr or b'').decode('utf-8', 'replace').lower() if isinstance(exc.stderr, bytes) else str(exc.stderr or '').lower()
+            if 'no such image' in message or 'no such object' in message:
+                local = {}
+            else:
+                raise
+        local_id = local.get('Id', '') if isinstance(local, dict) else ''
+        if local_id and not node.DIGEST.fullmatch(local_id):
+            raise ValueError('local image identity unavailable')
+        if local_id and (local.get('Os') != selected_platform.get('os')
+                         or local.get('Architecture') != selected_platform.get('architecture')
+                         or (selected_platform.get('variant') and local.get('Variant', '') != selected_platform['variant'])):
+            raise ValueError('local base platform differs')
+        if local_id and local_id != config:
+            state = 'pull_required'
+            detail = 'The registry tag resolves to a different image than the local base; build with --pull to use the current tag.'
+        elif local_id:
+            state = 'current'
+            detail = 'The registry tag matches the locally cached base for this platform.'
+        else:
+            state = 'current'
+            detail = 'No local copy is available; Docker will fetch the registry image during the build.'
+        return {'reference': reference, 'state': state, 'local_config': local_id,
+                'remote_config': config, 'remote_manifest': top,
+                'platform_manifest': selected, 'platform': selected_platform,
+                'local_missing': not bool(local_id), 'detail': detail}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        return {'reference': reference, 'state': 'unknown',
+                'detail': node.registry_failure(exc)}
+
+
+def check_from_references(references, item, unchecked=None, cache=None):
+    """Check every literal external FROM reference without changing Docker state."""
+    unchecked = list(unchecked or [])
+    checks, seen = [], set()
+    for entry in references or []:
+        if isinstance(entry, str):
+            reference, platform = entry, None
+        elif isinstance(entry, dict):
+            reference, platform = entry.get('reference'), entry.get('platform')
+        else:
+            unchecked.append('Unrecognized FROM instruction.')
+            continue
+        if not isinstance(reference, str) or not node.REFERENCE.fullmatch(reference):
+            unchecked.append('FROM reference cannot be resolved safely.')
+            continue
+        effective_platform = platform or {'os': item.get('os', ''),
+                                         'architecture': item.get('arch', ''),
+                                         'variant': item.get('variant', '')}
+        key = (reference, json.dumps(effective_platform, sort_keys=True))
+        if key in seen:
+            continue
+        seen.add(key)
+        if reference.lower() == 'scratch':
+            continue
+        if cache is not None and key in cache:
+            check = cache[key]
+        else:
+            check = compare_from_reference(reference, item, platform)
+            if cache is not None:
+                cache[key] = check
+        checks.append(check)
+    states = [check['state'] for check in checks]
+    if 'pull_required' in states:
+        state = 'pull_required'
+    elif unchecked or any(value == 'unknown' for value in states):
+        state = 'unknown'
+    else:
+        state = 'current'
+    if not checks and not unchecked:
+        detail = 'The Dockerfile has no external FROM image; no base pull is required.'
+    elif state == 'pull_required':
+        detail = 'At least one FROM tag differs from the local base; build with --pull to use the current registry image.'
+    elif state == 'current':
+        detail = 'Every checked FROM tag matches the local base, or has no local copy; no newer cached base was found.'
+    else:
+        detail = 'One or more FROM references could not be compared; the check is incomplete.'
+    return {'state': state, 'checks': checks, 'unchecked': unchecked, 'detail': detail}
+
+
 def inspect_local_base(item):
     try:
         materials, incomplete = provenance(item)

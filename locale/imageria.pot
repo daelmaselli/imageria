@@ -48,6 +48,9 @@ msgstr ""
 msgid "5 · Push to registry"
 msgstr ""
 
+msgid "A Dockerfile FROM tag differs from the local base image. Rebuild with --pull to use the current registry image, then scan again."
+msgstr ""
+
 msgid "A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest."
 msgstr ""
 
@@ -108,7 +111,13 @@ msgstr ""
 msgid "Build provenance unavailable."
 msgstr ""
 
+msgid "Build provenance · Docker / Skopeo"
+msgstr ""
+
 msgid "Build the new version"
+msgstr ""
+
+msgid "Build with --pull"
 msgstr ""
 
 msgid "CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service."
@@ -187,6 +196,9 @@ msgid "Checks the image; does not publish."
 msgstr ""
 
 msgid "Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy."
+msgstr ""
+
+msgid "Comparison unavailable."
 msgstr ""
 
 msgid "Comparison unavailable: no successful reference scan."
@@ -319,6 +331,12 @@ msgid "Essential checks incomplete"
 msgstr ""
 
 msgid "Essential checks incomplete or operating system support undetermined."
+msgstr ""
+
+msgid "FROM tag changed: build with --pull"
+msgstr ""
+
+msgid "FROM tag freshness · Skopeo"
 msgstr ""
 
 msgid "FROM versions · Renovate"
@@ -475,6 +493,9 @@ msgid "No image is available for this scan."
 msgstr ""
 
 msgid "No matching image available locally"
+msgstr ""
+
+msgid "No newer base to pull"
 msgstr ""
 
 msgid "No preview is available for this proposal: inspect the Dockerfile manually."
@@ -768,6 +789,15 @@ msgstr ""
 msgid "Tag compared with registry"
 msgstr ""
 
+msgid "The Dockerfile FROM tags could not all be compared with the current registry images; see the build pull check."
+msgstr ""
+
+msgid "The FROM tags match the current registry images or are not cached locally; no need for --pull was detected."
+msgstr ""
+
+msgid "The FROM tags match the current registry images or are not cached locally; no need for --pull was detected. Trivy findings remain available in the summary and details."
+msgstr ""
+
 msgid "The Trivy scan is unavailable: check the stack again."
 msgstr ""
 
@@ -942,6 +972,9 @@ msgstr ""
 msgid "commit"
 msgstr ""
 
+msgid "comparison unavailable"
+msgstr ""
+
 msgid "comparison unverified"
 msgstr ""
 
@@ -993,6 +1026,9 @@ msgstr ""
 msgid "invalid source path."
 msgstr ""
 
+msgid "matches local base"
+msgstr ""
+
 msgid "new digest available"
 msgstr ""
 
@@ -1021,6 +1057,9 @@ msgid "ready"
 msgstr ""
 
 msgid "recorded digest"
+msgstr ""
+
+msgid "registry image changed"
 msgstr ""
 
 msgid "repeat the check."
