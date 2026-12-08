@@ -179,32 +179,44 @@ def renovate_images(images):
 def check_stack(items, runner=renovate_images):
     try:
         selected, snapshots = load_stack(items)
-        images = sorted({entry['image'] for entry in selected.values() if entry.get('state') == 'ready'})
-        results = runner(images) if images else {}
-        changed = any(hashlib.sha256(Path(path).read_bytes()).hexdigest() != sha for path, sha in snapshots.items())
-        for service, entry in selected.items():
-            if entry['state'] != 'ready':
-                continue
-            result = copy.deepcopy(results.get(entry['image']) or {'state': 'unknown', 'detail': 'Risultato Renovate mancante.'})
-            result['file'] = entry['file']
-            result['configured'] = entry['image']
-            result['running_matches'] = entry['running_matches']
-            if changed:
-                result = {'state': 'unknown', 'detail': 'Compose files changed during the check; retry.'}
-            elif not entry['running_matches']:
-                result['state'] = 'partial'
-                result.setdefault('warnings', []).append('The configured reference does not match the detected container.')
-            entry.clear()
-            entry.update(result)
-        return selected
     except ValueError as exc:
         detail = str(exc)
     except subprocess.CalledProcessError:
-        detail = 'Docker Compose cannot resolve the configuration; check syntax, included files and required variables.'
+        detail = 'Docker Compose could not resolve the recorded files; check syntax, included files and required variables.'
     except subprocess.TimeoutExpired:
-        detail = 'Resolving Compose or running Renovate timed out.'
+        detail = 'Resolving the recorded Compose files timed out.'
     except (OSError, TypeError, json.JSONDecodeError, yaml.YAMLError, subprocess.SubprocessError):
-        detail = 'Reading Compose files or running Renovate failed; check access details and retry.'
+        detail = 'Reading the recorded Compose files or invoking Docker Compose failed; check the mount, permissions and Docker access.'
+    else:
+        images = sorted({entry['image'] for entry in selected.values() if entry.get('state') == 'ready'})
+        try:
+            results = runner(images) if images else {}
+        except ValueError as exc:
+            detail = str(exc)
+        except subprocess.TimeoutExpired:
+            detail = 'Compose files were read, but the Renovate image lookup timed out.'
+        except (OSError, subprocess.SubprocessError, TypeError, json.JSONDecodeError):
+            detail = 'Compose files were read, but the Renovate image lookup failed; check Docker access, image availability and network access.'
+        else:
+            try:
+                changed = any(hashlib.sha256(Path(path).read_bytes()).hexdigest() != sha for path, sha in snapshots.items())
+            except OSError:
+                changed = True
+            for service, entry in selected.items():
+                if entry['state'] != 'ready':
+                    continue
+                result = copy.deepcopy(results.get(entry['image']) or {'state': 'unknown', 'detail': 'Renovate returned no result for this image.'})
+                result['file'] = entry['file']
+                result['configured'] = entry['image']
+                result['running_matches'] = entry['running_matches']
+                if changed:
+                    result = {'state': 'unknown', 'detail': 'Compose files changed or became unreadable during the check; retry.'}
+                elif not entry['running_matches']:
+                    result['state'] = 'partial'
+                    result.setdefault('warnings', []).append('The configured reference does not match the detected container.')
+                entry.clear()
+                entry.update(result)
+            return selected
     return {item['id']: {'state': 'unknown', 'detail': detail} for item in items}
 
 

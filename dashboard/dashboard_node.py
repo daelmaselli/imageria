@@ -31,12 +31,15 @@ def confirmed_from_updates(renovation):
             and re.search(r"^\+\s*FROM\s+", u["diff"], re.IGNORECASE | re.MULTILINE)]
 
 
-def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown", from_pull_check=None):
+def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown", from_pull_check=None, image_already_pulled=False):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
     from_pull_check = from_pull_check or {"state": "unknown"}
     if not local and not origin_unknown and registry_state == "changed":
-        actions.append("A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.")
+        if image_already_pulled:
+            actions.append("The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services.")
+        else:
+            actions.append("A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.")
     if local and base.get("state") == "changed":
         actions.append("A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.")
     if local and from_pull_check.get("state") == "pull_required":
@@ -71,11 +74,10 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         actions.append("No verified proposal has been identified: check the stack to search for an alternative tag.")
     if registry_state == "unknown" and not local:
         missing.append("The registry cannot be compared: check the stack again and verify network and registry access if needed.")
+    if image_relation in ("different", "runtime_missing"):
+        missing.append("The configured image reference resolves to a different image than the running container. The registry check describes the running image; review the configured image scan or recreate the service before treating them as aligned.")
     if scan.get("state") not in ("complete", "running"):
-        if image_relation in ("different", "runtime_missing"):
-            missing.append("The running container image differs from the configured reference; its scan cannot be inferred from the separately checked configured image.")
-        else:
-            missing.append("The Trivy scan is unavailable: check the stack again.")
+        missing.append("The Trivy scan is unavailable: check the stack again.")
     elif scan.get("state") == "complete" and scan.get("eosl") is None:
         missing.append("Trivy did not determine operating system support: see the details.")
     if scan.get("state") == "complete" and not isinstance(scan.get("counts"), dict):
@@ -89,9 +91,9 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     if not local and compose_tag.get("state") not in ("complete", "updates", "running"):
         if compose_tag.get("scope") == "running":
             paths = ', '.join(p for p in compose_files.split(',') if p)
-            missing.append("Compose is inaccessible: the proposal concerns the running reference and does not identify a file change." + (" Docker reports: " + paths + "." if paths else "") + " Make the Compose file accessible and repeat the check to identify the line to change.")
+            missing.append("The Compose-based tag check did not complete; this proposal covers the running reference and may not identify a file change." + (" Docker reports: " + paths + "." if paths else "") + " See the check details and retry.")
         else:
-            missing.append("To search for other tags, check access to the Compose file and retry; see details if Renovate reports a partial analysis.")
+            missing.append("Compose tag suggestions could not be verified. See the check details; if the files are mounted, check Compose resolution, Docker access and registry/network access, then retry.")
     if local:
         missing.append("Source changes are not yet compared with the running build.")
     if local and base.get("state") not in ("ok", "changed"):
@@ -202,7 +204,14 @@ def render_node(active, run, items, csrf_token):
             "incomplete": ("pending", "Essential checks incomplete"),
             "ok": ("ok", "Up to date"),
         }[assessment["status"]]
-        if third_party and pull_confirmed:
+        image_already_pulled = bool(
+            item.get("configured_image_id")
+            and item.get("configured_image_id") == registry.get("remote_config")
+            and item.get("configured_image_id") != item.get("image_id")
+        )
+        if third_party and pull_confirmed and image_already_pulled:
+            row_next = "Image pulled: recreate service"
+        elif third_party and pull_confirmed:
             row_next = "Pull available: open for details"
         elif local and (item.get("from_pull_check") or {}).get("state") == "pull_required":
             row_next = "Build image source changed: build with --pull"
@@ -301,7 +310,7 @@ def render_node(active, run, items, csrf_token):
         configured_id_html = (f'<br><b>Configured image ID:</b> <code>{escape(item["configured_image_id"])}</code>' if item.get("configured_image_id") and item.get("image_relation") != "same" else '')
         configured_reference = item.get("configured_reference") or "Unavailable"
         displayed_reference = item.get("configured_reference") or item["reference"]
-        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"))}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
+        row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{escape(row_next)}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"), image_already_pulled)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []
     priority = {"error": 4, "warning": 3, "running": 2, "pending": 1, "ok": 0}

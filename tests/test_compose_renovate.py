@@ -96,6 +96,19 @@ class ComposeRenovateTest(unittest.TestCase):
             with mock.patch.dict(cr.os.environ, {'IMAGERIA_STACKS_ROOT': str(root)}), mock.patch.object(cr.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(config))):
                 self.assertEqual(cr.check_stack(items, runner=edit)['id']['state'], 'unknown')
 
+    def test_renovate_runtime_error_is_not_mislabeled_as_missing_compose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            items, _ = self.make_stack(root, ['services:\n  web:\n    image: alpine:3.17\n'])
+            config = {'services': {'web': {'image': 'alpine:3.17'}}}
+            runner = mock.Mock(side_effect=OSError('docker run failed'))
+            with mock.patch.dict(cr.os.environ, {'IMAGERIA_STACKS_ROOT': str(root)}), mock.patch.object(cr.subprocess, 'run', return_value=mock.Mock(stdout=json.dumps(config))):
+                result = cr.check_stack(items, runner=runner)['id']
+            self.assertEqual(result['state'], 'unknown')
+            self.assertIn('Compose files were read', result['detail'])
+            self.assertIn('Renovate image lookup failed', result['detail'])
+            self.assertNotIn('private', result['detail'])
+
     def test_replicas_do_not_inherit_the_wrong_running_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

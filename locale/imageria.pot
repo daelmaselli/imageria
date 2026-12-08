@@ -225,13 +225,13 @@ msgstr ""
 msgid "Compose image reference:"
 msgstr ""
 
-msgid "Compose is inaccessible: the proposal concerns the running reference and does not identify a file change.{paths} Make the Compose file accessible and repeat the check to identify the line to change."
-msgstr ""
-
 msgid "Compose specifies a local build: no destination registry required."
 msgstr ""
 
 msgid "Compose stacks on the local node"
+msgstr ""
+
+msgid "Compose tag suggestions could not be verified. See the check details; if the files are mounted, check Compose resolution, Docker access and registry/network access, then retry."
 msgstr ""
 
 msgid "Configuration"
@@ -397,6 +397,9 @@ msgid "Image not checked yet."
 msgstr ""
 
 msgid "Image pulled · Docker"
+msgstr ""
+
+msgid "Image pulled: recreate service"
 msgstr ""
 
 msgid "Image reference:"
@@ -792,6 +795,9 @@ msgstr ""
 msgid "Tag compared with registry"
 msgstr ""
 
+msgid "The Compose-based tag check did not complete; this proposal covers the running reference and may not identify a file change.{paths} See the check details and retry."
+msgstr ""
+
 msgid "The Dockerfile image sources could not all be compared with the current registry images; see the build pull check."
 msgstr ""
 
@@ -829,6 +835,12 @@ msgid "The configuration changed. Reload the page before saving."
 msgstr ""
 
 msgid "The configuration is unavailable or invalid."
+msgstr ""
+
+msgid "The configured image reference resolves to a different image than the running container. The registry check describes the running image; review the configured image scan or recreate the service before treating them as aligned."
+msgstr ""
+
+msgid "The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services."
 msgstr ""
 
 msgid "The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes."
@@ -901,9 +913,6 @@ msgid "This check does not pull, run Renovate, build or push. Use the individual
 msgstr ""
 
 msgid "To scan, build a candidate first or configure a public image."
-msgstr ""
-
-msgid "To search for other tags, check access to the Compose file and retry; see details if Renovate reports a partial analysis."
 msgstr ""
 
 msgid "Token"

@@ -199,26 +199,26 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('status-dot pending', page)
             self.assertIn('Source type is unconfirmed', page)
 
-    def test_missing_new_tag_check_keeps_remote_image_gray(self):
+    def test_missing_new_tag_suggestion_check_does_not_hide_current_runtime_status(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot pending', page)
-            self.assertIn('Check incomplete', page)
+            self.assertIn('status-dot ok', page)
+            self.assertIn('No update detected · other checks incomplete', page)
             self.assertIn('Check not yet performed', page)
 
-    def test_local_base_current_no_cves_green_with_missing_source_disclosed(self):
+    def test_local_base_current_no_cves_green_with_partial_renovate_disclosed(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "local"}, actual_origin="local", registry={"state": "not_applicable"}, renovate={"state": "unknown"}, base_digest={"state": "ok"}, from_pull_check={"state": "current"}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot pending', page)
-            self.assertIn('Check incomplete', page)
+            self.assertIn('status-dot ok', page)
+            self.assertIn('No update detected · other checks incomplete', page)
             self.assertIn('Source changes are not yet compared', page)
             self.assertIn('No --pull needed', page)
 
@@ -476,6 +476,22 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute('INSERT INTO node_containers VALUES (?, ?)', (item['id'], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('Previous result: check the stack again', page)
+            self.assertNotIn('Pull available: open for details', page)
+
+    def test_pulled_registry_image_is_reported_as_needing_container_recreation(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
+            item = self.item()
+            current = 'sha256:' + 'c' * 64
+            item.update(actual_origin='remote', source={'kind': 'remote'},
+                        registry={'state': 'changed', 'version': 2, 'remote_config': current},
+                        configured_image_id=current, image_relation='different',
+                        scan={'state': 'complete', 'counts': {}, 'eosl': False},
+                        compose_tag={'state': 'complete'})
+            with app.db() as con:
+                con.execute('INSERT INTO node_containers VALUES (?, ?)', (item['id'], json.dumps(item)))
+            page = app.render_node(set())
+            self.assertIn('Image pulled: recreate service', page)
+            self.assertIn('running container still uses the previous image', page)
             self.assertNotIn('Pull available: open for details', page)
 
     def test_stack_check_keeps_other_stack_unchanged(self):

@@ -38,6 +38,16 @@ class NodeStatusTest(unittest.TestCase):
         status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
 
+        # A Renovate failure is an incomplete tag-suggestion check, not a
+        # failure of the same-tag pull and runtime lifecycle checks.
+        status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {}, {'state': 'unknown'})
+        self.assertEqual(status['status'], 'ok')
+        self.assertTrue(status['extra_incomplete'])
+
+        status = assess({**item, 'image_relation': 'different'}, {'state': 'ok'}, scan,
+                        {'kind': 'remote'}, {}, {'state': 'unknown'})
+        self.assertEqual(status['status'], 'incomplete')
+
     def test_invalid_support_value_is_not_a_completed_check(self):
         item = {'actual_origin': 'remote'}
         for value in ('false', 0, 1, [], {}):
@@ -59,3 +69,10 @@ class NodeStatusTest(unittest.TestCase):
                         {'state': 'complete', 'eosl': False, 'counts': {}},
                         {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
         self.assertEqual(status['status'], 'update_available')
+
+        item.update(from_pull_check={'state': 'current'},
+                    renovate={'state': 'partial', 'updates': [{'dependency': 'php', 'new': '8.6-fpm'}]})
+        status = assess(item, {'state': 'not_applicable'},
+                        {'state': 'complete', 'eosl': False},
+                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
+        self.assertEqual(status['status'], 'warning')
