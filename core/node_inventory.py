@@ -269,7 +269,12 @@ def compare_registry(item):
     try:
         raw, manifest = inspect_remote(remote_ref(ref))
         top, selected, config = platform_manifest(repo, raw, manifest, item)
-        if top in local_digests or item["image_id"] in (top, selected, config):
+        # A matching repository manifest/index digest is not enough by itself:
+        # the running image must resolve to the same platform configuration.
+        # In particular, do not report the runtime as current solely because
+        # Docker retained an index RepoDigest while the configured tag points
+        # at another image.
+        if item["image_id"] in (top, selected, config):
             changed = False
         elif item.get("descriptor") and item["descriptor"] in local_digests:
             # Docker's descriptor identifies a manifest/index, not the config.

@@ -36,20 +36,31 @@
       if (nodeRefreshInFlight || document.hidden || !document.getElementById('node-grid')) return;
       nodeRefreshInFlight = true;
       try {
-        const endpoints = ['/api/v1/stacks?details=true&poll=1', '/api/v1/projects?poll=1', '/api/v1/status?poll=1'];
-        const results = await Promise.all(endpoints.map(async url => {
-          const response = await fetch(url, {cache: 'no-store'});
-          return response.ok ? response.json() : {error: response.status};
+        const endpoints = [
+          {name: 'local inventory', url: '/api/v1/stacks?details=true&poll=1'},
+          {name: 'projects', url: '/api/v1/projects?poll=1'},
+          {name: 'status', url: '/api/v1/status?poll=1'}
+        ];
+        const results = await Promise.all(endpoints.map(async endpoint => {
+          try {
+            const response = await fetch(endpoint.url, {cache: 'no-store'});
+            if (!response.ok) return {name: endpoint.name, error: `HTTP ${response.status}`};
+            try { return {name: endpoint.name, data: await response.json()}; }
+            catch (_) { return {name: endpoint.name, error: 'invalid JSON'}; }
+          } catch (error) { return {name: endpoint.name, error: error?.name || 'request failed'}; }
         }));
-        const [inventory, projects, status] = results;
+        const failures = results.filter(result => result.error).map(result => `${result.name}: ${result.error}`);
+        if (!results[0].error && !Array.isArray(results[0].data?.stacks)) failures.push('local inventory: invalid response');
+        if (!results[2].error && !Array.isArray(results[2].data?.active)) failures.push('status: invalid response');
+        const inventory = results[0].data, projects = results[1].data, status = results[2].data;
         const errorBox = document.getElementById('refresh-error');
         if (!errorBox) return;
-        const failed = results.some(result => result.error);
-        errorBox.hidden = !failed;
-        errorBox.textContent = failed ? dashboardText('Could not refresh all results. Displayed information may be out of date; retrying automatically.') : '';
+        errorBox.hidden = failures.length === 0;
+        errorBox.textContent = failures.length ? `${dashboardText('Could not refresh results')}: ${failures.join(', ')}. ${dashboardText('Displayed information may be out of date; retrying automatically.')}` : '';
+        if (!inventory || !Array.isArray(inventory.stacks) || !status || !Array.isArray(status.active)) return;
         const projectSnapshot = JSON.stringify([projects, status, window.dashboardMessages]);
         const current = document.getElementById('project-grid');
-        if (projects.projects && status.active && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {
+        if (projects?.projects && current && (projectSnapshot !== lastProjects || pendingProjectRefresh)) {
           pendingProjectRefresh = Boolean(current.querySelector('details[open]'));
           if (!pendingProjectRefresh) {
             const csrf = document.querySelector('form[action="/check"] input[name="csrf"]').value;
@@ -58,13 +69,19 @@
           }
         }
         const snapshot = JSON.stringify([inventory, status, window.dashboardMessages]);
-        if (inventory.error || status.error || snapshot === lastSnapshot) return;
+        if (snapshot === lastSnapshot) return;
         const nodeCurrent = document.getElementById('node-grid');
         if (!nodeCurrent) return;
         const nodeNext = document.createElement('div');
         nodeNext.id = 'node-grid';
         const csrf = document.querySelector('form[action="/check"] input[name="csrf"]').value;
-        nodeNext.innerHTML = renderNode(inventory, status, csrf);
+        try { nodeNext.innerHTML = renderNode(inventory, status, csrf); }
+        catch (error) {
+          console.error('Could not render local inventory', error);
+          errorBox.hidden = false;
+          errorBox.textContent = `${dashboardText('Could not display local inventory')}: ${error?.name || 'render error'}. ${dashboardText('Displayed information may be out of date; retrying automatically.')}`;
+          return;
+        }
         lastSnapshot = snapshot;
         if (nodeNext && nodeCurrent && !nodeNext.isEqualNode(nodeCurrent)) {
           const scrollX = window.scrollX, scrollY = window.scrollY;
@@ -80,11 +97,12 @@
           if (focusWasInside) replacement.querySelector(`[data-detail="${CSS.escape(focused)}"] > summary`)?.focus({preventScroll: true});
           window.scrollTo(scrollX, scrollY);
         }
-      } catch (_) {
+      } catch (error) {
+        console.error('Could not refresh dashboard results', error);
         const errorBox = document.getElementById('refresh-error');
         if (errorBox) {
           errorBox.hidden = false;
-          errorBox.textContent = dashboardText('Could not refresh results. Displayed information may be out of date; retrying automatically.');
+          errorBox.textContent = `${dashboardText('Could not refresh results')}: ${error?.name || 'client error'}. ${dashboardText('Displayed information may be out of date; retrying automatically.')}`;
         }
       } finally { nodeRefreshInFlight = false; }
     }

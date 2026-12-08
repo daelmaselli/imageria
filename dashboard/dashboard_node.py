@@ -40,9 +40,15 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
             actions.append("The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services.")
         else:
             actions.append("A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.")
-    if local and base.get("state") == "changed":
-        actions.append("A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.")
-    if local and from_pull_check.get("state") == "pull_required":
+    base_changed = local and base.get("state") == "changed"
+    pull_state = from_pull_check.get("state")
+    if base_changed and pull_state == "pull_required":
+        actions.append("The running image records an older base, and at least one current FROM/COPY source differs from its local image. Rebuild with --pull, recreate the service and scan again.")
+    elif base_changed and pull_state == "current":
+        actions.append("The running image records an older base. Every checked FROM/COPY source is already current locally, so rebuild without --pull, recreate the service and scan again.")
+    elif base_changed:
+        actions.append("The running image records an older base, so a rebuild may be needed. The FROM/COPY freshness check is incomplete; see its details to determine whether --pull is needed.")
+    elif local and pull_state == "pull_required":
         actions.append("A Dockerfile image source differs from the local image. Rebuild with --pull to use the current registry image, then scan again.")
     if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
         actions.append("Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.")
@@ -74,8 +80,12 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         actions.append("No verified proposal has been identified: check the stack to search for an alternative tag.")
     if registry_state == "unknown" and not local:
         missing.append("The registry cannot be compared: check the stack again and verify network and registry access if needed.")
-    if image_relation in ("different", "runtime_missing"):
-        missing.append("The configured image reference resolves to a different image than the running container. The registry check describes the running image; review the configured image scan or recreate the service before treating them as aligned.")
+    if image_relation == "different":
+        if registry_state == "ok":
+            actions.append("The running image matches the registry, but the Compose tag resolves locally to a different image. The registry result validates the running image; compare the configured image scan before deciding whether to recreate the service.")
+        missing.append("The image ID resolved from the Compose tag differs from the image ID used by the container.")
+    elif image_relation == "runtime_missing":
+        missing.append("The image used by the running container is unavailable locally; the configured image was checked separately.")
     if scan.get("state") not in ("complete", "running"):
         missing.append("The Trivy scan is unavailable: check the stack again.")
     elif scan.get("state") == "complete" and scan.get("eosl") is None:
@@ -98,8 +108,12 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
         missing.append("Source changes are not yet compared with the running build.")
     if local and base.get("state") not in ("ok", "changed"):
         missing.append("The actual base is unverified: see provenance or layer details.")
-    if local and from_pull_check.get("state") == "unknown":
-        missing.append("The Dockerfile image sources could not all be compared with the current registry images; see the build pull check.")
+    if local and pull_state == "unknown":
+        detail = from_pull_check.get("detail") or "One or more Dockerfile image sources could not be compared."
+        unchecked = from_pull_check.get("unchecked") or []
+        if unchecked:
+            detail += " Unchecked instructions: " + "; ".join(str(reason) for reason in unchecked[:5])
+        missing.append("Build freshness is unverified: " + detail)
     if local and any(m.get("pinned") for m in base.get("materials") or []):
         missing.append("A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.")
     if origin_unknown:
@@ -109,6 +123,9 @@ def node_next_steps(local, registry_state, scan, base, renovation, compose_tag, 
     elif registry_state == "running" or scan.get("state") == "running" or compose_tag.get("state") == "running":
         heading = "Check in progress"
         actions.append("Wait for completion before deciding on an action.")
+    elif core_complete and (tag_updates or (local and renovation.get("updates"))):
+        heading = "Review suggested updates"
+        actions.append("The current image source checks are complete, but Renovate suggests a different tag. Review compatibility; the proposal has not been applied.")
     elif core_complete:
         heading = "No update detected"
         if local:
@@ -215,8 +232,12 @@ def render_node(active, run, items, csrf_token):
             row_next = "Pull available: open for details"
         elif local and (item.get("from_pull_check") or {}).get("state") == "pull_required":
             row_next = "Build image source changed: build with --pull"
+        elif local and base.get("state") == "changed" and (item.get("from_pull_check") or {}).get("state") == "current":
+            row_next = "Base changed: rebuild without --pull"
+        elif local and base.get("state") == "changed" and (item.get("from_pull_check") or {}).get("state") == "unknown":
+            row_next = "Base changed: --pull check incomplete"
         elif local and base.get("state") == "changed":
-            row_next = "Base updated: consider a local build"
+            row_next = "Base updated: rebuild; --pull unverified"
         elif local and display_from_updates:
             row_next = "Newer base tag suggested: open to review"
         elif third_party and tag_updates:
@@ -230,7 +251,7 @@ def render_node(active, run, items, csrf_token):
         elif row_style == "pending" and stale_registry:
             row_next = "Previous result: check the stack again"
         elif row_style == "pending":
-            row_next = "Check incomplete: open for details"
+            row_next = "Build freshness unverified: open details" if local and (item.get("from_pull_check") or {}).get("state") == "unknown" else "Check incomplete: open for details"
         else:
             row_next = "No update detected" + (" · other checks incomplete" if extra_incomplete else "")
         if scan_state == "complete" and counts_available:
@@ -282,7 +303,7 @@ def render_node(active, run, items, csrf_token):
             declared_bases = ''.join(f'<li><code>{escape(reference)}</code></li>' for reference in base.get("declared_bases") or [])
             declared_html = f'<p>Dockerfile declared FROM (not proof of the running image):</p><ul>{declared_bases}</ul>' if declared_bases else ''
             from_pull = item.get("from_pull_check") or {"state": "unknown", "checks": [], "detail": "Check not yet performed."}
-            from_pull_label = {"current": "No --pull needed", "pull_required": "Build with --pull", "unknown": "Unverified"}.get(from_pull.get("state"), "Unverified")
+            from_pull_label = {"current": "No --pull needed for current FROM/COPY tags", "pull_required": "Build with --pull", "unknown": "Unverified"}.get(from_pull.get("state"), "Unverified")
             from_pull_checks = ''.join(render_from_pull_check(check) for check in from_pull.get("checks") or [])
             from_pull_html = f'<h4>Build image freshness · Skopeo</h4><p><b>{escape(from_pull_label)}.</b> {escape(from_pull.get("detail", "Comparison unavailable."))}</p>{f"<ul>{from_pull_checks}</ul>" if from_pull_checks else ""}'
             if base.get("incomplete"): base_list += '<p>Provenance includes unevaluated data: partial check.</p>'

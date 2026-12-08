@@ -15,8 +15,12 @@ function renderNode(model, status, csrf) {
     const alreadyPulled = s.configured_image_id && s.configured_image_id === registry.remote_config && s.configured_image_id !== s.image_id;
     const confirmed = (renovation.updates || []).some(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
     if (!local && !unknown && rs === 'changed') actions.push(dashboardText(alreadyPulled ? 'The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services.' : 'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.'));
-    if (local && base.state === 'changed') actions.push(dashboardText('A base used by the build has changed: consider a local rebuild and recreate the service, then scan again. CVE fixes are not yet verified.'));
-    if (local && fromPull.state === 'pull_required') actions.push(dashboardText('A Dockerfile image source differs from the local image. Rebuild with --pull to use the current registry image, then scan again.'));
+    const baseChanged = local && base.state === 'changed';
+    const pullState = fromPull.state;
+    if (baseChanged && pullState === 'pull_required') actions.push(dashboardText('The running image records an older base, and at least one current FROM/COPY source differs from its local image. Rebuild with --pull, recreate the service and scan again.'));
+    else if (baseChanged && pullState === 'current') actions.push(dashboardText('The running image records an older base. Every checked FROM/COPY source is already current locally, so rebuild without --pull, recreate the service and scan again.'));
+    else if (baseChanged) actions.push(dashboardText('The running image records an older base, so a rebuild may be needed. The FROM/COPY freshness check is incomplete; see its details to determine whether --pull is needed.'));
+    else if (local && pullState === 'pull_required') actions.push(dashboardText('A Dockerfile image source differs from the local image. Rebuild with --pull to use the current registry image, then scan again.'));
     if (local && confirmed && base.state === 'changed') actions.push(dashboardText('Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.'));
     if (scan.state === 'complete' && scan.eosl === true) {
       const os = [scan.family, scan.release].filter(Boolean).join(' ') || dashboardText('The operating system');
@@ -36,7 +40,10 @@ function renderNode(model, status, csrf) {
       } else actions.push(dashboardText('The candidate has not yet been checked with Trivy: repeat the stack check.'));
     } else if (scan.state === 'complete' && scan.eosl === true && !local) actions.push(dashboardText('No verified proposal has been identified: check the stack to search for an alternative tag.'));
     if (rs === 'unknown' && !local) missing.push(dashboardText('The registry cannot be compared: check the stack again and verify network and registry access if needed.'));
-    if (['different','runtime_missing'].includes(s.image_relation)) missing.push(dashboardText('The configured image reference resolves to a different image than the running container. The registry check describes the running image; review the configured image scan or recreate the service before treating them as aligned.'));
+    if (s.image_relation === 'different') {
+      if (rs === 'ok') actions.push(dashboardText('The running image matches the registry, but the Compose tag resolves locally to a different image. The registry result validates the running image; compare the configured image scan before deciding whether to recreate the service.'));
+      missing.push(dashboardText('The image ID resolved from the Compose tag differs from the image ID used by the container.'));
+    } else if (s.image_relation === 'runtime_missing') missing.push(dashboardText('The image used by the running container is unavailable locally; the configured image was checked separately.'));
     if (!['complete','running'].includes(scan.state)) missing.push(dashboardText('The Trivy scan is unavailable: check the stack again.'));
     else if (scan.state === 'complete' && scan.eosl == null) missing.push(dashboardText('Trivy did not determine operating system support: see the details.'));
     if (scan.state === 'complete' && (scan.counts == null)) missing.push(dashboardText('The Trivy vulnerability results are unavailable: check the stack again.'));
@@ -49,12 +56,17 @@ function renderNode(model, status, csrf) {
     }
     if (local) missing.push(dashboardText('Source changes are not yet compared with the running build.'));
     if (local && !['ok','changed'].includes(base.state)) missing.push(dashboardText('The actual base is unverified: see provenance or layer details.'));
-    if (local && fromPull.state === 'unknown') missing.push(dashboardText('The Dockerfile image sources could not all be compared with the current registry images; see the build pull check.'));
+    if (local && pullState === 'unknown') {
+      let reason = fromPull.detail || 'One or more Dockerfile image sources could not be compared.';
+      if (fromPull.unchecked?.length) reason += ` Unchecked instructions: ${fromPull.unchecked.slice(0, 5).join('; ')}`;
+      missing.push(dashboardFormat('Build freshness is unverified: {reason}', {reason}));
+    }
     if (local && (base.materials || []).some(m => m.pinned)) missing.push(dashboardText('A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.'));
     if (unknown) missing.push(dashboardText('Source type is unconfirmed: changes to build files have not been checked.'));
     let heading;
     if (actions.length) heading = 'Action available';
     else if ([rs, scan.state, tag.state].includes('running')) { heading = 'Check in progress'; actions.push(dashboardText('Wait for completion before deciding on an action.')); }
+    else if (complete && (tag.updates?.length || (local && renovation.updates?.length))) { heading = 'Review suggested updates'; actions.push(dashboardText('The current image source checks are complete, but Renovate suggests a different tag. Review compatibility; the proposal has not been applied.')); }
     else if (complete) { heading = 'No update detected'; actions.push(dashboardText(local ? (scan.counts == null ? 'The Dockerfile image sources match the current registry images or are not cached locally; no need for --pull was detected.' : 'The Dockerfile image sources match the current registry images or are not cached locally; no need for --pull was detected. Trivy findings remain available in the summary and details.') : scan.counts == null ? 'The running tag matches the registry. The checks did not identify a required pull.' : 'The running tag matches the registry. The checks did not identify a required pull; CVE results are available in the details.')); }
     else if (missing.length) { heading = 'Check incomplete'; actions.push(dashboardText('There is not enough information to recommend a reliable action.')); }
     else { heading = 'No action identified'; actions.push(dashboardText('Completed checks did not identify updates or vulnerabilities.')); }
@@ -62,6 +74,7 @@ function renderNode(model, status, csrf) {
   }
   function service(s) {
     const d = s.details || {}, a = s.assessment;
+    const alreadyPulled = s.configured_image_id && s.configured_image_id === (d.registry || {}).remote_config && s.configured_image_id !== s.image_id;
     let registry = d.registry || {}, scan = d.scan || {}, source = d.source || {kind:'unknown'}, renovation = d.renovate || {state:'unknown'}, base = d.base_digest || {state:'unknown'}, tag = d.compose_tag || {state:'unknown',detail:dashboardText('Check not yet performed.')}, fromPull = d.from_pull_check || {state:'unknown',checks:[],detail:dashboardText('Check not yet performed.')};
     const previous = d.previous || {}, candidate = d.candidate_check || {};
     if (!running) {
@@ -79,12 +92,14 @@ function renderNode(model, status, csrf) {
     let next;
     if (a.third_party && a.pull_confirmed) next = dashboardText(alreadyPulled ? 'Image pulled: recreate service' : 'Pull available: open for details');
     else if (a.local && fromPull.state === 'pull_required') next = dashboardText('Build image source changed: build with --pull');
-    else if (a.local && base.state === 'changed') next = dashboardText('Base updated: consider a local build');
+    else if (a.local && base.state === 'changed' && fromPull.state === 'current') next = dashboardText('Base changed: rebuild without --pull');
+    else if (a.local && base.state === 'changed' && fromPull.state === 'unknown') next = dashboardText('Base changed: --pull check incomplete');
+    else if (a.local && base.state === 'changed') next = dashboardText('Base updated: rebuild; --pull unverified');
     else if (a.local && from.length) next = dashboardText('Newer base tag suggested: open to review');
     else if (a.third_party && tag.updates?.length) next = scanState === 'complete' && scan.eosl ? dashboardFormat('{system} out of support · tag suggested', {system: os}) : dashboardText('New tag suggested: open to review');
     else if ((a.local || a.third_party) && scanState === 'complete' && scan.eosl) next = dashboardFormat('{system} in the image is out of support', {system: os});
     else if (style === 'running') next = dashboardText('Check in progress');
-    else if (style === 'pending') next = dashboardText(stale ? 'Previous result: check the stack again' : 'Check incomplete: open for details');
+    else if (style === 'pending') next = dashboardText(stale ? 'Previous result: check the stack again' : a.local && fromPull.state === 'unknown' ? 'Build freshness unverified: open details' : 'Check incomplete: open for details');
     else next = dashboardText(a.extra_incomplete ? 'No update detected · other checks incomplete' : 'No update detected');
     const countsAvailable = scan.counts != null;
     const critical = counts.CRITICAL || 0, other = ['HIGH','MEDIUM','LOW','UNKNOWN'].reduce((n,k) => n + (counts[k] || 0), 0);
@@ -112,7 +127,7 @@ function renderNode(model, status, csrf) {
       const candidates = (base.candidates || []).map(c => `<li>${esc((c.tags || []).join(', '))} · ${esc(dashboardFormat('{count} matching initial layers', {count: Number(c.layers || 0)}))}</li>`).join('');
       const declared = (base.declared_bases || []).map(reference => `<li><code>${esc(reference)}</code></li>`).join('');
       const declaredHtml = declared ? `<p>${esc(dashboardText('Dockerfile declared FROM (not proof of the running image):'))}</p><ul>${declared}</ul>` : '';
-      const pullLabel = {current:'No --pull needed',pull_required:'Build with --pull',unknown:'Unverified'}[fromPull.state] || 'Unverified';
+      const pullLabel = {current:'No --pull needed for current FROM/COPY tags',pull_required:'Build with --pull',unknown:'Unverified'}[fromPull.state] || 'Unverified';
       const pullChecks = (fromPull.checks || []).map(check => `<li>${esc(check.source || 'FROM')} <code>${esc(check.reference || '')}</code> · ${esc(dashboardText(({current:'matches local image',pull_required:'registry image changed',unknown:'comparison unavailable'})[check.state] || 'unverified'))}${check.local_config ? ` · local <code>${esc(check.local_config)}</code>` : ''}${check.remote_config ? ` · registry <code>${esc(check.remote_config)}</code>` : ''}${check.detail ? ` · ${esc(check.detail)}` : ''}</li>`).join('');
       const pullHtml = `<h4>${esc(dashboardText('Build image freshness · Skopeo'))}</h4><p><b>${esc(dashboardText(pullLabel))}.</b> ${esc(fromPull.detail || dashboardText('Comparison unavailable.'))}</p>${pullChecks ? `<ul>${pullChecks}</ul>` : ''}`;
       registryHtml = `<section><h4>${esc(dashboardText('FROM versions · Renovate'))}</h4><p><b>${esc(dashboardText(renLabel))}</b>. ${esc(renovation.detail || dashboardText('Dockerfile analysis without modifications.'))}</p>${proposals ? '<ul>' + proposals + '</ul>' : ''}${warnings ? `<p>${esc(dashboardText('Incomplete checks:'))}</p>` + warnings : ''}${pullHtml}<h4>${esc(dashboardText('Build provenance · Docker / Skopeo'))}</h4>${declaredHtml}<p><b>${esc(dashboardText(baseLabel))}.</b> ${esc(base.detail || dashboardText('Build provenance unavailable.'))}</p>${materials || candidates ? '<ul>' + (materials || candidates) + '</ul>' : ''}${base.incomplete ? `<p>${esc(dashboardText('Provenance includes unevaluated data: partial check.'))}</p>` : ''}<p>${esc(dashboardText('Compose specifies a local build: no destination registry required.'))}</p></section>`;

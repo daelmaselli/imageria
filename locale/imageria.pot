@@ -93,7 +93,16 @@ msgstr ""
 msgid "Attention"
 msgstr ""
 
+msgid "Base changed: --pull check incomplete"
+msgstr ""
+
+msgid "Base changed: rebuild without --pull"
+msgstr ""
+
 msgid "Base updated: consider a local build"
+msgstr ""
+
+msgid "Base updated: rebuild; --pull unverified"
 msgstr ""
 
 msgid "Before publication"
@@ -103,6 +112,12 @@ msgid "Blue"
 msgstr ""
 
 msgid "Build bases · Docker / Skopeo"
+msgstr ""
+
+msgid "Build freshness is unverified: {reason}"
+msgstr ""
+
+msgid "Build freshness unverified: open details"
 msgstr ""
 
 msgid "Build image freshness · Skopeo"
@@ -291,7 +306,13 @@ msgstr ""
 msgid "Container state:"
 msgstr ""
 
+msgid "Could not display local inventory"
+msgstr ""
+
 msgid "Could not refresh all results. Displayed information may be out of date; retrying automatically."
+msgstr ""
+
+msgid "Could not refresh results"
 msgstr ""
 
 msgid "Could not refresh results. Displayed information may be out of date; retrying automatically."
@@ -307,6 +328,9 @@ msgid "Dashboard sections"
 msgstr ""
 
 msgid "Destination"
+msgstr ""
+
+msgid "Displayed information may be out of date; retrying automatically."
 msgstr ""
 
 msgid "Distribution: {distribution} · proposal verification: {state}"
@@ -480,7 +504,7 @@ msgstr ""
 msgid "Newer base tag suggested: open to review"
 msgstr ""
 
-msgid "No --pull needed"
+msgid "No --pull needed for current FROM/COPY tags"
 msgstr ""
 
 msgid "No CVEs detected"
@@ -547,6 +571,9 @@ msgid "Nothing has been published yet."
 msgstr ""
 
 msgid "OK"
+msgstr ""
+
+msgid "One or more Dockerfile image sources could not be compared."
 msgstr ""
 
 msgid "Operating system"
@@ -798,9 +825,6 @@ msgstr ""
 msgid "The Compose-based tag check did not complete; this proposal covers the running reference and may not identify a file change.{paths} See the check details and retry."
 msgstr ""
 
-msgid "The Dockerfile image sources could not all be compared with the current registry images; see the build pull check."
-msgstr ""
-
 msgid "The Dockerfile image sources match the current registry images or are not cached locally; no need for --pull was detected."
 msgstr ""
 
@@ -840,10 +864,19 @@ msgstr ""
 msgid "The configured image reference resolves to a different image than the running container. The registry check describes the running image; review the configured image scan or recreate the service before treating them as aligned."
 msgstr ""
 
+msgid "The current image source checks are complete, but Renovate suggests a different tag. Review compatibility; the proposal has not been applied."
+msgstr ""
+
 msgid "The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services."
 msgstr ""
 
+msgid "The image ID resolved from the Compose tag differs from the image ID used by the container."
+msgstr ""
+
 msgid "The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes."
+msgstr ""
+
+msgid "The image used by the running container is unavailable locally; the configured image was checked separately."
 msgstr ""
 
 msgid "The local tag does not identify the confirmed candidate."
@@ -877,6 +910,18 @@ msgid "The requested resource was not found."
 msgstr ""
 
 msgid "The running container image differs from the configured reference; its scan cannot be inferred from the separately checked configured image."
+msgstr ""
+
+msgid "The running image matches the registry, but the Compose tag resolves locally to a different image. The registry result validates the running image; compare the configured image scan before deciding whether to recreate the service."
+msgstr ""
+
+msgid "The running image records an older base, and at least one current FROM/COPY source differs from its local image. Rebuild with --pull, recreate the service and scan again."
+msgstr ""
+
+msgid "The running image records an older base, so a rebuild may be needed. The FROM/COPY freshness check is incomplete; see its details to determine whether --pull is needed."
+msgstr ""
+
+msgid "The running image records an older base. Every checked FROM/COPY source is already current locally, so rebuild without --pull, recreate the service and scan again."
 msgstr ""
 
 msgid "The running tag matches the registry. The checks did not identify a required pull."
