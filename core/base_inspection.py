@@ -295,9 +295,10 @@ def check_from_references(references, item, unchecked=None, cache=None):
     checks, seen = [], set()
     for entry in references or []:
         if isinstance(entry, str):
-            reference, platform = entry, None
+            reference, platform, source = entry, None, 'FROM'
         elif isinstance(entry, dict):
             reference, platform = entry.get('reference'), entry.get('platform')
+            source = entry.get('source', 'FROM')
         else:
             unchecked.append('Unrecognized FROM instruction.')
             continue
@@ -319,7 +320,7 @@ def check_from_references(references, item, unchecked=None, cache=None):
             check = compare_from_reference(reference, item, platform)
             if cache is not None:
                 cache[key] = check
-        checks.append(check)
+        checks.append({**check, 'source': source if source in ('FROM', 'COPY --from') else 'FROM'})
     states = [check['state'] for check in checks]
     if 'pull_required' in states:
         state = 'pull_required'
@@ -330,9 +331,9 @@ def check_from_references(references, item, unchecked=None, cache=None):
     if not checks and not unchecked:
         detail = 'The Dockerfile has no external FROM image; no base pull is required.'
     elif state == 'pull_required':
-        detail = 'At least one FROM tag differs from the local base; build with --pull to use the current registry image.'
+        detail = 'At least one Dockerfile image source differs from the local image; build with --pull to use the current registry image.'
     elif state == 'current':
-        detail = 'Every checked FROM tag matches the local base, or has no local copy; no newer cached base was found.'
+        detail = 'Every checked build image tag matches the local image, or has no local copy and will be fetched during the build; no --pull is needed.'
     else:
         detail = 'One or more FROM references could not be compared; the check is incomplete.'
     return {'state': state, 'checks': checks, 'unchecked': unchecked, 'detail': detail}

@@ -25,6 +25,19 @@ class NodeStatusTest(unittest.TestCase):
         status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {'CRITICAL': 99}}, {}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
 
+    def test_remote_registry_failure_is_gray_and_new_tag_suggestion_is_yellow(self):
+        item = {'actual_origin': 'remote'}
+        scan = {'state': 'complete', 'eosl': False}
+        status = assess(item, {'state': 'unknown'}, scan, {'kind': 'remote'}, {}, {'state': 'complete'})
+        self.assertEqual(status['status'], 'incomplete')
+
+        status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {},
+                        {'state': 'updates', 'updates': [{'old': 'app:1', 'new': 'app:2'}]})
+        self.assertEqual(status['status'], 'warning')
+
+        status = assess(item, {'state': 'ok'}, scan, {'kind': 'remote'}, {}, {'state': 'complete'})
+        self.assertEqual(status['status'], 'ok')
+
     def test_invalid_support_value_is_not_a_completed_check(self):
         item = {'actual_origin': 'remote'}
         for value in ('false', 0, 1, [], {}):
@@ -34,7 +47,7 @@ class NodeStatusTest(unittest.TestCase):
                 self.assertEqual(result['status'], 'incomplete')
 
     def test_local_from_tag_check_controls_pull_recommendation_separately_from_provenance(self):
-        item = {'actual_origin': 'local', 'from_pull_check': {'state': 'current'}}
+        item = {'actual_origin': 'local', 'from_pull_check': {'state': 'current'}, 'renovate': {'state': 'ok'}}
         status = assess(item, {'state': 'not_applicable'},
                         {'state': 'complete', 'eosl': False, 'counts': {}},
                         {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})

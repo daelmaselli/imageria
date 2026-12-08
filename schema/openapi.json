@@ -1589,6 +1589,7 @@
             "enum": [
               "update_available",
               "end_of_support",
+              "warning",
               "running",
               "incomplete",
               "ok"
@@ -1775,7 +1776,7 @@
           "from_pull_state": {
             "type": "string",
             "enum": ["current", "pull_required", "unknown"],
-            "description": "Whether any literal Dockerfile FROM tag differs from the locally cached image for the selected platform. This does not prove which base the running image used."
+            "description": "Whether any literal external Dockerfile FROM or COPY --from image differs from the locally cached image for the selected platform. This does not prove which image source the running image used."
           },
           "tag_proposals": {
             "type": "array",
@@ -2298,7 +2299,7 @@
         "type": "object",
         "nullable": true,
         "additionalProperties": true,
-        "description": "Read-only comparison of literal Dockerfile FROM references with local and registry image configuration digests. A pull_required result recommends a build with --pull; it does not prove which base the running image used.",
+        "description": "Read-only comparison of literal external Dockerfile FROM and COPY --from references with local and registry image configuration digests. A pull_required result recommends a build with --pull; it does not prove which image source the running image used.",
         "properties": {
           "state": {
             "type": "string",
@@ -2317,6 +2318,7 @@
               "additionalProperties": true,
               "properties": {
                 "reference": {"type": "string", "nullable": true},
+                "source": {"type": "string", "nullable": true, "enum": ["FROM", "COPY --from"]},
                 "state": {"type": "string", "nullable": true},
                 "local_config": {"type": "string", "nullable": true},
                 "remote_config": {"type": "string", "nullable": true},

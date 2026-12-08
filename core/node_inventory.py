@@ -334,6 +334,17 @@ def compose_sources(item):
             return {"kind": "remote", "reference": configured_reference, "reference_state": reference_state}
         if not isinstance(build, dict):
             raise ValueError("unrecognized build configuration")
+        raw_contexts = build.get("additional_contexts") or {}
+        if isinstance(raw_contexts, dict):
+            additional_contexts = {str(name): str(value) for name, value in raw_contexts.items()}
+        elif isinstance(raw_contexts, list):
+            additional_contexts = {}
+            for entry in raw_contexts:
+                if isinstance(entry, str) and "=" in entry:
+                    name, value = entry.split("=", 1)
+                    additional_contexts[name] = value
+        else:
+            additional_contexts = {}
         context = Path(build.get("context", ""))
         if not context.is_absolute():
             context = directory / context
@@ -368,7 +379,37 @@ def compose_sources(item):
                 if re.match(r"^\s*FROM\s+", line, re.IGNORECASE):
                     from_unchecked.append('A FROM instruction could not be parsed.')
                 continue
-            if not tokens or tokens[0].upper() != "FROM":
+            if not tokens:
+                continue
+            instruction = tokens[0].upper()
+            if instruction == "COPY":
+                copy_reference = None
+                position = 1
+                while position < len(tokens) and tokens[position].startswith('--'):
+                    option = tokens[position]
+                    if option.startswith('--from='):
+                        copy_reference = option.split('=', 1)[1]
+                    elif option == '--from' and position + 1 < len(tokens):
+                        position += 1
+                        copy_reference = tokens[position]
+                    position += 1
+                if not copy_reference or copy_reference.lower() in stage_aliases:
+                    continue
+                if '$' in copy_reference:
+                    from_unchecked.append(f'COPY --from={copy_reference} uses a build argument that is not resolved.')
+                    continue
+                context_value = additional_contexts.get(copy_reference)
+                if context_value is not None:
+                    if context_value.startswith('docker-image://'):
+                        copy_reference = context_value[len('docker-image://'):]
+                    else:
+                        continue
+                if not REFERENCE.fullmatch(copy_reference):
+                    from_unchecked.append('COPY --from source cannot be resolved safely.')
+                    continue
+                from_references.append({'reference': copy_reference, 'platform': None, 'source': 'COPY --from'})
+                continue
+            if instruction != "FROM":
                 continue
             saw_from = True
             position, from_platform = 1, None
@@ -396,6 +437,16 @@ def compose_sources(item):
             if '$' in reference:
                 from_unchecked.append(f'FROM {reference} uses a build argument that is not resolved.')
                 continue
+            context_value = additional_contexts.get(reference)
+            if context_value is not None:
+                if context_value.startswith('docker-image://'):
+                    reference = context_value[len('docker-image://'):]
+                else:
+                    from_unchecked.append(f'FROM {tokens[position]} uses a named context that is not an image reference.')
+                    continue
+            if not REFERENCE.fullmatch(reference):
+                from_unchecked.append('FROM reference cannot be resolved safely.')
+                continue
             platform = None
             if from_platform:
                 parts = from_platform.split('/')
@@ -405,7 +456,7 @@ def compose_sources(item):
                 platform = {'os': parts[0], 'architecture': parts[1]}
                 if len(parts) == 3:
                     platform['variant'] = parts[2]
-            from_references.append({'reference': reference, 'platform': platform})
+            from_references.append({'reference': reference, 'platform': platform, 'source': 'FROM'})
         if not saw_from:
             from_unchecked.append('No FROM instruction was found in the Dockerfile.')
         return {"kind": "local", "dockerfile": str(dockerfile), "declared_bases": declared_bases,

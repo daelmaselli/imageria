@@ -48,7 +48,7 @@ msgstr ""
 msgid "5 · Push to registry"
 msgstr ""
 
-msgid "A Dockerfile FROM tag differs from the local base image. Rebuild with --pull to use the current registry image, then scan again."
+msgid "A Dockerfile image source differs from the local image. Rebuild with --pull to use the current registry image, then scan again."
 msgstr ""
 
 msgid "A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest."
@@ -103,6 +103,12 @@ msgid "Blue"
 msgstr ""
 
 msgid "Build bases · Docker / Skopeo"
+msgstr ""
+
+msgid "Build image freshness · Skopeo"
+msgstr ""
+
+msgid "Build image source changed: build with --pull"
 msgstr ""
 
 msgid "Build needed"
@@ -333,12 +339,6 @@ msgstr ""
 msgid "Essential checks incomplete or operating system support undetermined."
 msgstr ""
 
-msgid "FROM tag changed: build with --pull"
-msgstr ""
-
-msgid "FROM tag freshness · Skopeo"
-msgstr ""
-
 msgid "FROM versions · Renovate"
 msgstr ""
 
@@ -477,6 +477,9 @@ msgstr ""
 msgid "Newer base tag suggested: open to review"
 msgstr ""
 
+msgid "No --pull needed"
+msgstr ""
+
 msgid "No CVEs detected"
 msgstr ""
 
@@ -493,9 +496,6 @@ msgid "No image is available for this scan."
 msgstr ""
 
 msgid "No matching image available locally"
-msgstr ""
-
-msgid "No newer base to pull"
 msgstr ""
 
 msgid "No preview is available for this proposal: inspect the Dockerfile manually."
@@ -678,6 +678,9 @@ msgstr ""
 msgid "Review before push"
 msgstr ""
 
+msgid "Review suggested updates"
+msgstr ""
+
 msgid "Risk or condition to review, without a confirmed update."
 msgstr ""
 
@@ -789,13 +792,13 @@ msgstr ""
 msgid "Tag compared with registry"
 msgstr ""
 
-msgid "The Dockerfile FROM tags could not all be compared with the current registry images; see the build pull check."
+msgid "The Dockerfile image sources could not all be compared with the current registry images; see the build pull check."
 msgstr ""
 
-msgid "The FROM tags match the current registry images or are not cached locally; no need for --pull was detected."
+msgid "The Dockerfile image sources match the current registry images or are not cached locally; no need for --pull was detected."
 msgstr ""
 
-msgid "The FROM tags match the current registry images or are not cached locally; no need for --pull was detected. Trivy findings remain available in the summary and details."
+msgid "The Dockerfile image sources match the current registry images or are not cached locally; no need for --pull was detected. Trivy findings remain available in the summary and details."
 msgstr ""
 
 msgid "The Trivy scan is unavailable: check the stack again."
@@ -1026,7 +1029,7 @@ msgstr ""
 msgid "invalid source path."
 msgstr ""
 
-msgid "matches local base"
+msgid "matches local image"
 msgstr ""
 
 msgid "new digest available"

@@ -46,12 +46,14 @@ La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](A
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Renovate: controllo manuale delle dipendenze del Dockerfile | Disponibile in modalità locale sperimentale, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
 | Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato; se manca l'immagine runtime, può scansionare il filesystem esportato del container senza includere i volumi |
-| Basi delle immagini configurate per build locale | Risolve in sola lettura ogni tag letterale `FROM` nel registry e confronta il digest di configurazione della piattaforma con l'ID dell'immagine locale; se differiscono, consiglia la build con `--pull`. Se manca la copia locale, Docker la scaricherà durante la build. Argomenti o piattaforme non risolti restano incompleti. Questo non prova quale base abbia prodotto l'immagine in esecuzione: la provenienza SLSA del manifest è mostrata separatamente, con ripiego probabilistico sugli strati locali; API Docker negoziata con il daemon |
+| Immagini usate da build locale | Confronta tag letterali `FROM` e immagini esterne `COPY --from` con le copie locali; se il digest registry per piattaforma è diverso, consiglia la build con `--pull`. Se l'analisi di Renovate propone un tag alternativo, lo segnala per revisione. Argomenti, piattaforme o riferimenti non risolti restano incompleti. Il confronto non prova quale base abbia prodotto l'immagine in esecuzione; la provenienza SLSA resta separata, con ripiego probabilistico sugli strati locali |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
 | Build da repository Git locali e worker remoti | Non implementati |
 
 Valori storici non validi relativi al supporto del sistema operativo vengono trattati come sconosciuti e non come una verifica riuscita.
+
+Il riepilogo dei controlli per immagini remote e build locali, dei componenti coinvolti, dei colori e dei limiti è in [NODE-CHECKS.md](NODE-CHECKS.md).
 
 Il confronto è riferito all'ultima scansione registrata e non prova che una CVE sia definitivamente risolta; può risentire dei cambiamenti nel database di Trivy. Non si può ancora approvare l'applicazione di un diff dall'interfaccia. Se si cambia sorgente o configurazione mantenendo il nome del progetto, la baseline può non essere più confrontabile e va trattata con cautela.
 

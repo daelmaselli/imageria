@@ -92,7 +92,7 @@ class NodeInventoryTest(unittest.TestCase):
     def test_bollino_depends_on_possible_action_and_worst_stack_service(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             base_item = self.item()
-            base_item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {"CRITICAL": 3, "HIGH": 77}, "eosl": False})
+            base_item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, compose_tag={"state": "complete"}, scan={"state": "complete", "counts": {"CRITICAL": 3, "HIGH": 77}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (base_item["id"], json.dumps(base_item)))
             page = app.render_node(set())
@@ -104,6 +104,13 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('cve-pill warning', summary)
             self.assertIn('Critical 3', page)
             self.assertIn('New tag versions · Renovate', page)
+            suggested = dict(base_item, id="suggested", service="worker",
+                             compose_tag={"state": "updates", "updates": [{"old": "app:1", "new": "app:2"}]})
+            with app.db() as con:
+                con.execute("INSERT INTO node_containers VALUES (?, ?)", (suggested["id"], json.dumps(suggested)))
+            page = app.render_node(set())
+            self.assertIn('status-dot warning', page)
+            self.assertIn('Review suggested updates', page)
             # A different registry digest is an available pull, not a proven CVE fix.
             changed = dict(base_item, id="changed", service="api", registry={"state": "changed", "version": 2})
             with app.db() as con:
@@ -185,23 +192,22 @@ class NodeInventoryTest(unittest.TestCase):
     def test_unknown_origin_never_inherits_a_guess_from_registry(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
+            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, compose_tag={"state": "complete"}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot ok', page)
-            self.assertNotIn('status-dot pending', page)
+            self.assertIn('status-dot pending', page)
             self.assertIn('Source type is unconfirmed', page)
 
-    def test_green_for_completed_core_checks_indicates_unchecked_new_tag(self):
+    def test_missing_new_tag_check_keeps_remote_image_gray(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             item.update(source={"kind": "remote"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot ok', page)
-            self.assertIn('other checks incomplete', page)
+            self.assertIn('status-dot pending', page)
+            self.assertIn('Check incomplete', page)
             self.assertIn('Check not yet performed', page)
 
     def test_local_base_current_no_cves_green_with_missing_source_disclosed(self):
@@ -211,10 +217,10 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
-            self.assertIn('status-dot ok', page)
-            self.assertIn('other checks incomplete', page)
+            self.assertIn('status-dot pending', page)
+            self.assertIn('Check incomplete', page)
             self.assertIn('Source changes are not yet compared', page)
-            self.assertIn('no need for --pull was detected', page)
+            self.assertIn('No --pull needed', page)
 
     def test_changed_dockerfile_from_tag_recommends_pull_build(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -228,7 +234,7 @@ class NodeInventoryTest(unittest.TestCase):
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('status-dot error', page)
-            self.assertIn('FROM tag changed: build with --pull', page)
+            self.assertIn('Build image source changed: build with --pull', page)
             self.assertIn('Rebuild with --pull', page)
 
     def test_complete_from_pull_check_can_be_green_while_provenance_stays_incomplete(self):
@@ -248,13 +254,12 @@ class NodeInventoryTest(unittest.TestCase):
     def test_registry_match_replaces_opaque_origin_label(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
-            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, scan={"state": "complete", "counts": {"HIGH": 2}, "eosl": False})
+            item.update(source={"kind": "unknown"}, registry={"state": "ok", "version": 2}, compose_tag={"state": "complete"}, scan={"state": "complete", "counts": {"HIGH": 2}, "eosl": False})
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             page = app.render_node(set())
             self.assertIn('Tag compared with registry', page)
-            self.assertIn('status-dot ok', page)
-            self.assertNotIn('status-dot pending', page)
+            self.assertIn('status-dot pending', page)
             self.assertIn('Source type is unconfirmed', page)
             item['registry'] = {'state': 'changed', 'version': 2}
             with app.db() as con:
@@ -510,13 +515,17 @@ class NodeInventoryTest(unittest.TestCase):
             compose = root / "compose.yaml"
             compose.write_text("services: {}")
             dockerfile = root / "Dockerfile"
-            dockerfile.write_text("ARG BASE=alpine:edge\nFROM --platform=linux/arm64 alpine:edge AS base\nFROM base AS runtime\nFROM ${BASE}\n")
+            dockerfile.write_text("ARG BASE=alpine:edge\nFROM --platform=linux/arm64 alpine:edge AS base\nFROM base AS runtime\nCOPY --from=nginx:latest /etc/nginx/nginx.conf /nginx.conf\nCOPY --from=docs / /docs\nCOPY --from=image-source /etc/os-release /os-release\nFROM ${BASE}\n")
             item = dict(self.item(), compose_dir=str(root), compose_files=str(compose))
-            report = {"services": {"web": {"build": {"context": str(root), "dockerfile": "Dockerfile"}}}}
+            report = {"services": {"web": {"build": {"context": str(root), "dockerfile": "Dockerfile", "additional_contexts": ["docs=./docs", "image-source=docker-image://busybox:latest"]}}}}
             with mock.patch.dict(node.os.environ, {"IMAGERIA_STACKS_ROOT": str(root)}), mock.patch.object(node.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(report))):
                 source = node.compose_sources(item)
         self.assertEqual(source["declared_bases"], ["alpine:edge", "base", "${BASE}"])
-        self.assertEqual(source["from_references"], [{"reference": "alpine:edge", "platform": {"os": "linux", "architecture": "arm64"}}])
+        self.assertEqual(source["from_references"], [
+            {"reference": "alpine:edge", "platform": {"os": "linux", "architecture": "arm64"}, "source": "FROM"},
+            {"reference": "nginx:latest", "platform": None, "source": "COPY --from"},
+            {"reference": "busybox:latest", "platform": None, "source": "COPY --from"},
+        ])
         self.assertIn("uses a build argument", source["from_unchecked"][0])
 
     def test_compose_sources_explains_paths_outside_authorized_root(self):
@@ -558,7 +567,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("status-dot pending", page)
             self.assertIn("no destination registry required", page)
-            self.assertIn("FROM tag freshness", page)
+            self.assertIn("Build image freshness", page)
             self.assertIn("Registry comparison unavailable", page)
 
     def test_obsolete_registry_result_is_not_displayed_as_current(self):
@@ -570,7 +579,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertIn("comparison method changed", page)
             self.assertNotIn("status-dot error", page)
-            self.assertIn("No update detected", page)
+            self.assertIn("Check incomplete", page)
             self.assertNotIn("old false positive", page)
 
     def test_registry_errors_never_expose_raw_secrets(self):
