@@ -159,6 +159,7 @@ def shell_messages():
                 'Verification candidate: {image}',
                                 'Blue',
                 'Build bases · Docker / Skopeo',
+                'Dockerfile declared FROM (not proof of the running image):',
                 'CVE counts remain visible but do not determine the dot. Stack color follows its most urgent service.',
                 'Check all stacks',
                 'Check in progress.',

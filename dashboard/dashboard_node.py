@@ -248,8 +248,10 @@ def render_node(active, run, items, csrf_token):
             base_items = ''.join(f'<li><code>{escape(m.get("reference", ""))}</code> · {escape({"ok": "digest unchanged", "changed": "new digest available", "unknown": "comparison unverified"}.get(m.get("state"), "unverified"))} · recorded digest <code>{escape(m.get("recorded_digest", ""))}</code>{" · digest-pinned reference" if m.get("pinned") else ""}{f" · {escape(m.get('detail'))}" if m.get("detail") else ""}</li>' for m in base.get("materials") or [])
             candidate_items = ''.join(f'<li>{escape(", ".join(c.get("tags", [])))} · {int(c.get("layers", 0))} matching initial layers</li>' for c in base.get("candidates") or [])
             base_list = f'<ul>{base_items or candidate_items}</ul>' if base_items or candidate_items else ''
+            declared_bases = ''.join(f'<li><code>{escape(reference)}</code></li>' for reference in base.get("declared_bases") or [])
+            declared_html = f'<p>Dockerfile declared FROM (not proof of the running image):</p><ul>{declared_bases}</ul>' if declared_bases else ''
             if base.get("incomplete"): base_list += '<p>Provenance includes unevaluated data: partial check.</p>'
-            registry_html = f'<section><h4>FROM versions · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Dockerfile analysis without modifications."))}</p>{updates_html}<h4>Build bases · Docker / Skopeo</h4><p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Build provenance unavailable."))}</p>{base_list}<p>Compose specifies a local build: no destination registry required.</p></section>'
+            registry_html = f'<section><h4>FROM versions · Renovate</h4><p><b>{escape(ren_label)}</b>. {escape(renovation.get("detail", "Dockerfile analysis without modifications."))}</p>{updates_html}<h4>Build bases · Docker / Skopeo</h4>{declared_html}<p><b>{escape(base_label)}.</b> {escape(base.get("detail", "Build provenance unavailable."))}</p>{base_list}<p>Compose specifies a local build: no destination registry required.</p></section>'
 
         else:
             tag_label = {"complete": "No update suggested", "updates": "Update suggested", "partial": "Partial analysis", "running": "In progress", "unknown": "Unverified"}.get(tag_state, "Unverified")

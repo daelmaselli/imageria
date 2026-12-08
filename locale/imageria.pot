@@ -300,6 +300,9 @@ msgstr ""
 msgid "Dockerfile analysis without modifications."
 msgstr ""
 
+msgid "Dockerfile declared FROM (not proof of the running image):"
+msgstr ""
+
 msgid "Does not publish: opens a preview only."
 msgstr ""
 

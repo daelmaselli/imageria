@@ -355,7 +355,14 @@ def compose_sources(item):
             raise ValueError("Imageria cannot read the Dockerfile; check file and parent directory permissions.")
         if dockerfile.stat().st_size > 1048576:
             raise ValueError("The Dockerfile exceeds the 1 MiB analysis limit.")
-        return {"kind": "local", "dockerfile": str(dockerfile),
+        content = dockerfile.read_text(encoding="utf-8", errors="replace")
+        declared_bases = []
+        logical = re.sub(r"\\\s*\n", " ", content)
+        for line in logical.splitlines():
+            match = re.match(r"^\s*FROM\s+(?:(?:--[\w-]+(?:=\S+)?\s+)*)?([^\s#]+)", line, re.IGNORECASE)
+            if match and match.group(1) not in declared_bases:
+                declared_bases.append(match.group(1))
+        return {"kind": "local", "dockerfile": str(dockerfile), "declared_bases": declared_bases,
                 "reference": configured_reference, "reference_state": reference_state}
     except subprocess.CalledProcessError:
         return {"kind": "unknown", "detail": "Docker Compose cannot resolve the configuration; check syntax, included files and required variables."}
@@ -495,8 +502,9 @@ def perform(db, scan_image, stack=None, renovate=None):
                     item["renovate"] = renovations[path]
                 else:
                     item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile inaccessible: Renovate cannot check it."}
-                if origin == "local":
+                if origin in ("local", "unknown"):
                     item["base_digest"] = base_inspection.inspect_local_base(item)
+                    item["base_digest"]["declared_bases"] = source.get("declared_bases", [])
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
             else:
