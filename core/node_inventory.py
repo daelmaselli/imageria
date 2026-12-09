@@ -18,6 +18,7 @@ DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 log = logging.getLogger("imageria")
 REFERENCE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$")
 MAX_CONTAINER_EXPORT_BYTES = 8 * 1024 * 1024 * 1024
+FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "master", "develop", "testing", "canary"}
 
 
 def docker_json(args):
@@ -244,6 +245,30 @@ def platform_manifest(repo, raw, manifest, item):
     return top, selected, config
 
 
+def remote_image_version(repo, manifest_digest):
+    """Read an OCI version label from the selected platform's remote config."""
+    if not DIGEST.fullmatch(manifest_digest):
+        return None
+    _, manifest = inspect_remote(repo + "@" + manifest_digest)
+    annotations = manifest.get("annotations") or {}
+    annotated_version = annotations.get("org.opencontainers.image.version") if isinstance(annotations, dict) else None
+    if isinstance(annotated_version, str) and len(annotated_version) <= 128:
+        return annotated_version
+    result = subprocess.run(
+        ["skopeo", "inspect", "--config", "--no-creds", "docker://" + repo + "@" + manifest_digest],
+        capture_output=True, timeout=90, check=True)
+    config = json.loads(result.stdout)
+    labels = ((config.get("config") or {}).get("Labels") or {}) if isinstance(config, dict) else {}
+    version = labels.get("org.opencontainers.image.version") if isinstance(labels, dict) else None
+    return version if isinstance(version, str) and len(version) <= 128 else None
+
+
+def _is_floating_reference(reference):
+    name = reference.split("@", 1)[0].rsplit("/", 1)[-1]
+    tag = name.rsplit(":", 1)[1] if ":" in name else "latest"
+    return tag.lower() in FLOATING_TAGS
+
+
 def registry_failure(exc):
     # Never surface raw registry errors, which may contain credentials or URLs.
     raw = getattr(exc, "stderr", b"") or b""
@@ -294,7 +319,15 @@ def compare_registry(item):
             changed = config != item["image_id"]
         else:
             raise ValueError("local identity cannot be compared")
-        return {"state": "changed" if changed else "ok", "detail": "The tag points to a different image for this platform." if changed else "The tag matches the running image for this platform.", "remote_manifest": top, "platform_manifest": selected, "remote_config": config, "version": 2}
+        image_version = None
+        if not changed and _is_floating_reference(ref):
+            try:
+                image_version = remote_image_version(repo, selected)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+                # Metadata improves lifecycle checks but must not invalidate a
+                # successful digest comparison.
+                pass
+        return {"state": "changed" if changed else "ok", "detail": "The tag points to a different image for this platform." if changed else "The tag matches the running image for this platform.", "remote_manifest": top, "platform_manifest": selected, "remote_config": config, "image_version": image_version, "version": 2}
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         return {"state": "unknown", "detail": registry_failure(exc), "version": 2}
 
@@ -644,7 +677,10 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                     cache[key] = compare_registry(item)
                 item["registry"] = cache[key]
                 item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
-                item["lifecycle"] = lifecycle_check(item["reference"], origin="remote", image_version=item.get("image_version"))
+                image_version = item.get("image_version")
+                if not image_version and item["registry"].get("state") == "ok":
+                    image_version = item["registry"].get("image_version")
+                item["lifecycle"] = lifecycle_check(item["reference"], origin="remote", image_version=image_version)
             # When the current product release is out of support, find an
             # alternative tag. Vulnerability scanning is a separate action.
             if item["lifecycle"].get("state") == "unsupported" and origin == "remote":

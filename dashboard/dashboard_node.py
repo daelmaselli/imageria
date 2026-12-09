@@ -257,6 +257,17 @@ def render_node(active, run, items, csrf_token):
             row_next = "Newer base tag suggested: open to review"
         elif third_party and tag_updates:
             row_next = "New tag suggested: open to review"
+        elif row_style == "ok" and (
+                lifecycle.get("state") not in ("supported", "unsupported")
+                or (local and base.get("state") not in ("ok", "changed"))):
+            support_unknown = lifecycle.get("state") not in ("supported", "unsupported")
+            base_unknown = local and base.get("state") not in ("ok", "changed")
+            if support_unknown and base_unknown:
+                row_next = "Current build · support and base in use unverified"
+            elif support_unknown:
+                row_next = "Current image · support unverified"
+            else:
+                row_next = "Build inputs current · base in use unverified"
         elif row_style == "running":
             row_next = "Check in progress"
         elif row_style == "pending" and stale_registry:

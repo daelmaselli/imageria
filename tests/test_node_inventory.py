@@ -15,6 +15,27 @@ class NodeInventoryTest(unittest.TestCase):
     def item(self):
         return {"id": "container", "project": "stack", "service": "web", "name": "stack-web-1", "reference": "nginx:stable", "image_id": "sha256:" + "a" * 64, "os": "linux", "arch": "amd64", "variant": "", "repo_digests": ["nginx@sha256:" + "b" * 64]}
 
+    def test_remote_image_version_reads_oci_annotation_then_config_label(self):
+        digest = "sha256:" + "b" * 64
+        with mock.patch.object(node, "inspect_remote", return_value=(b"{}", {"annotations": {"org.opencontainers.image.version": "1.31.2"}})):
+            self.assertEqual(node.remote_image_version("docker.io/library/nginx", digest), "1.31.2")
+
+        config = {"config": {"Labels": {"org.opencontainers.image.version": "1.31.3"}}}
+        with mock.patch.object(node, "inspect_remote", return_value=(b"{}", {})), mock.patch.object(
+                node.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(config).encode())) as run:
+            self.assertEqual(node.remote_image_version("docker.io/library/nginx", digest), "1.31.3")
+        self.assertIn("--config", run.call_args.args[0])
+
+    def test_current_floating_remote_tag_uses_selected_config_version(self):
+        item = self.item()
+        item["reference"] = "nginx:stable"
+        manifest = {"config": {"digest": item["image_id"]}}
+        config_manifest = {"annotations": {"org.opencontainers.image.version": "1.31.2"}}
+        with mock.patch.object(node, "inspect_remote", side_effect=[(b'{"current":true}', manifest), (b"{}", config_manifest)]):
+            result = node.compare_registry(item)
+        self.assertEqual(result["state"], "ok")
+        self.assertEqual(result["image_version"], "1.31.2")
+
     def test_inventory_uses_only_compose_and_never_stores_environment(self):
         item = self.item()
         docker_container = {"Id": "container", "Name": "/stack-web-1", "Image": item["image_id"], "Config": {"Image": "nginx:stable", "Labels": {"com.docker.compose.project": "stack", "com.docker.compose.service": "web"}, "Env": ["SECRET=private"]}}

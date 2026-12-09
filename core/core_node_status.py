@@ -13,7 +13,6 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
     origin_unknown = not local and not third_party
     needs_update = (base.get("state") == "changed" or from_pull.get("state") == "pull_required") if local else pull_confirmed if third_party else False
-    lifecycle_checked = lifecycle_state in ("supported", "unsupported")
     # For local builds, a complete FROM tag comparison answers the actionable
     # question: would --pull select a newer base? Provenance remains separate
     # evidence and is shown as an additional limitation when unavailable.
@@ -23,10 +22,14 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     # A known mismatch between the running and configured image remains
     # incomplete because the configured image has not been validated as runtime.
     runtime_matches_config = item.get("image_relation") not in ("different", "runtime_missing")
-    core_complete = lifecycle_checked and (
+    freshness_checked = (
         from_pull.get("state") == "current" if local else
         third_party and registry_state == "ok" and runtime_matches_config
     )
+    # Lifecycle support and update freshness answer different questions. A
+    # current image may be green when the support catalog has no exact match,
+    # with that uncertainty disclosed in the service details.
+    core_complete = freshness_checked
     extra_incomplete = True if local else tag_state not in ("complete", "updates")
     if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
         extra_incomplete = True

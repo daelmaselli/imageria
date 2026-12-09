@@ -11,8 +11,8 @@ class NodeStatusTest(unittest.TestCase):
         self.assertTrue(status['pull_confirmed'])
 
     def test_eol_is_red_independent_of_cve_counts(self):
-        item = {'actual_origin': 'remote'}
-        status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': True, 'counts': {}}, {}, {}, {'state': 'complete'})
+        item = {'actual_origin': 'remote', 'lifecycle': {'state': 'unsupported'}}
+        status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {}}, {}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'end_of_support')
 
     def test_unverified_or_stale_data_is_not_green(self):
@@ -24,6 +24,21 @@ class NodeStatusTest(unittest.TestCase):
         item = {'actual_origin': 'remote'}
         status = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': False, 'counts': {'CRITICAL': 99}}, {}, {}, {'state': 'complete'})
         self.assertEqual(status['status'], 'ok')
+
+    def test_unknown_lifecycle_can_be_green_when_image_freshness_is_verified(self):
+        remote = assess(
+            {'actual_origin': 'remote', 'image_relation': 'same', 'lifecycle': {'state': 'unknown'}},
+            {'state': 'ok'}, {'state': 'error'}, {'kind': 'remote'}, {},
+            {'state': 'complete'})
+        self.assertEqual(remote['status'], 'ok')
+
+        local = assess(
+            {'actual_origin': 'local', 'lifecycle': {'state': 'unknown'},
+             'from_pull_check': {'state': 'current'}},
+            {'state': 'not_applicable'}, {'state': 'error'}, {'kind': 'local'},
+            {'state': 'unknown'}, {'state': 'not_applicable'})
+        self.assertEqual(local['status'], 'ok')
+        self.assertTrue(local['extra_incomplete'])
 
     def test_remote_registry_failure_is_gray_and_new_tag_suggestion_is_green(self):
         item = {'actual_origin': 'remote'}
