@@ -111,7 +111,7 @@ document.addEventListener('submit', async (event) => {
   } else if (path === '/node-scan') {
     endpoint = '/api/v1/node-scans';
     const stack = fields.get('stack');
-    payload = stack ? {stack} : {};
+    payload = {...(stack ? {stack} : {}), ...(fields.get('missing_only') === '1' ? {missing_only: true} : {})};
   } else if (path === '/check') {
     endpoint = '/api/v1/project-checks';
     payload = {};
