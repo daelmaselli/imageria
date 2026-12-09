@@ -35,6 +35,8 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
     from_pull_check = from_pull_check or {"state": "unknown"}
+    if lifecycle.get("discrepancy"):
+        actions.append("Lifecycle sources disagree. Review the source-by-source results before relying on this status.")
     if not local and not origin_unknown and registry_state == "changed":
         if image_already_pulled:
             actions.append("The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services.")
@@ -53,8 +55,8 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
     if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
         actions.append("Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.")
     if lifecycle.get("state") == "unsupported":
-        if lifecycle.get("eol_date"):
-            actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is out of security support (end date {lifecycle['eol_date']}). Move to a supported release.")
+        if lifecycle.get("support_end"):
+            actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is out of support (end date {lifecycle['support_end']}). Move to a supported release.")
         else:
             actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is marked out of support. Move to a supported release.")
         if local:
@@ -63,6 +65,10 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
         for suggestion in lifecycle_candidates:
             latest = f" (latest release {suggestion.get('latest')})" if suggestion.get("latest") else ""
             actions.append(f"A newer maintained lifecycle cycle is available: {suggestion.get('name', '')}{latest}. Verify the matching image tag and compatibility before updating.")
+    elif lifecycle_candidates:
+        for suggestion in lifecycle_candidates:
+            latest = f" (latest release {suggestion.get('latest')})" if suggestion.get("latest") else ""
+            actions.append(f"A newer maintained lifecycle cycle is suggested: {suggestion.get('name', '')}{latest}. Review it like a Renovate proposal; verify the image tag and compatibility before updating.")
     if scan.get("method") == "container_rootfs":
         missing.append("The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes.")
     if not local and not origin_unknown and compose_tag.get("updates"):
@@ -111,14 +117,14 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
         missing.append("A base is pinned to a digest: later versions cannot be verified by comparing that fixed digest.")
     if origin_unknown:
         missing.append("Source type is unconfirmed: changes to build files have not been checked.")
-    suggested = bool(tag_updates or (local and confirmed_from_updates(renovation)))
+    suggested = bool(tag_updates or (local and confirmed_from_updates(renovation)) or lifecycle.get("suggested_cycles") or lifecycle.get("suggested_cycle"))
     required_action = (not local and not origin_unknown and registry_state == "changed") or base.get("state") == "changed" or (local and pull_state == "pull_required") or lifecycle.get("state") == "unsupported"
     if registry_state == "running" or lifecycle.get("state") == "running" or compose_tag.get("state") == "running":
         heading = "Check in progress"
         actions.append("Wait for completion before deciding on an action.")
     elif core_complete and suggested and not required_action:
         heading = "Review suggested updates"
-        actions.append("The current image source checks are complete, but Renovate suggests a different tag. Review compatibility; the proposal has not been applied.")
+        actions.append("The current image source checks are complete. Review the lifecycle and Renovate suggestions; none has been applied.")
     elif actions:
         heading = "Action available"
     elif core_complete:
@@ -223,8 +229,12 @@ def render_node(active, run, items, csrf_token):
             and item.get("configured_image_id") == registry.get("remote_config")
             and item.get("configured_image_id") != item.get("image_id")
         )
-        if lifecycle.get("state") == "unsupported":
+        if lifecycle.get("discrepancy"):
+            row_next = "Lifecycle sources disagree: review details"
+        elif lifecycle.get("state") == "unsupported":
             row_next = f"{lifecycle.get('product', 'Image')} {lifecycle.get('cycle', '')} out of support"
+        elif lifecycle.get("suggested_cycles") or lifecycle.get("suggested_cycle"):
+            row_next = "Newer lifecycle cycle suggested: open to review"
         elif third_party and pull_confirmed and image_already_pulled:
             row_next = "Image pulled: recreate service"
         elif third_party and pull_confirmed:
@@ -274,8 +284,11 @@ def render_node(active, run, items, csrf_token):
         if lifecycle.get("product"):
             product = escape(lifecycle.get("product"))
             cycle = escape(lifecycle.get("cycle", ""))
-            if lifecycle.get("eol_date"):
-                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · {escape(lifecycle.get("support_type", "Support"))} ends: {escape(lifecycle["eol_date"])}</p>'
+            if lifecycle.get("support_end"):
+                eol_note = f' · EOL: {escape(lifecycle["eol_date"])}' if lifecycle.get("eol_date") and lifecycle.get("eol_date") != lifecycle.get("support_end") else ""
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · {escape(lifecycle.get("support_type", "Support"))} ends: {escape(lifecycle["support_end"])}{eol_note}</p>'
+            elif lifecycle.get("eol_date"):
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · EOL: {escape(lifecycle["eol_date"])}; no end of support reported.</p>'
             elif lifecycle.get("is_eol") is True and lifecycle.get("is_maintained") is True:
                 lifecycle_summary = f'<p>Product: {product} · release: {cycle} is EOL, but some level of support remains; no end date published.</p>'
             elif lifecycle.get("is_eol") is True:
@@ -287,9 +300,20 @@ def render_node(active, run, items, csrf_token):
         lifecycle_suggestions = ("<p><b>Newer maintained lifecycle cycles (check image tags and compatibility):</b></p><ul>" + "".join(
             f'<li>{"<code>" + escape(item.get("reference")) + "</code> → " if item.get("reference") else ""}{escape(item.get("name", ""))}{" · latest release " + escape(item.get("latest")) if item.get("latest") else ""}</li>'
             for item in lifecycle_candidates) + "</ul>") if lifecycle_candidates else ""
-        lifecycle_html = (f'<section><h4>Release lifecycle · endoflife.date</h4><p><b>{escape(lifecycle.get("state", "unknown"))}</b> · {escape(lifecycle.get("detail", ""))}</p>'
+        lifecycle_sources = lifecycle.get("sources") or []
+        lifecycle_source_html = "<h4>Source-by-source results</h4><ul>" + "".join(
+            f'<li><a href="{escape(source.get("source") or "#")}" target="_blank" rel="noopener">{escape(source.get("provider", "Lifecycle source"))}</a>: <b>{escape(source.get("state", "unknown"))}</b>'
+            + (f' · {escape(source.get("support_type", "Support"))} ends {escape(source.get("support_end"))}' if source.get("support_end") else "")
+            + (f' · EOL {escape(source.get("eol_date"))}' if source.get("eol_date") and source.get("eol_date") != source.get("support_end") else "")
+            + (f' · {escape(source.get("detail"))}' if source.get("detail") else "") + "</li>"
+            for source in lifecycle_sources) + "</ul>" if lifecycle_sources else ""
+        lifecycle_discrepancy = ('<p class="warning-text"><b>Data discrepancy:</b> Lifecycle sources disagree. An end-of-support result is treated conservatively; review each source before acting.</p>'
+                                 if lifecycle.get("discrepancy") else "")
+        lifecycle_html = (f'<section><h4>Release lifecycle sources</h4><p><b>{escape(lifecycle.get("state", "unknown"))}</b> · {escape(lifecycle.get("detail", ""))}</p>'
+                          + lifecycle_discrepancy
                           + lifecycle_summary
                           + lifecycle_suggestions
+                          + lifecycle_source_html
                           + (f'<p><a href="{escape(lifecycle.get("source"))}" target="_blank" rel="noopener">Lifecycle source</a></p>' if lifecycle.get("source") else '') + '</section>')
         digests = f'<p>Remote manifest digest: <code>{escape(registry["remote_manifest"])}</code><br>Remote configuration digest: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
         cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>CVE details (first {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''
@@ -348,7 +372,7 @@ def render_node(active, run, items, csrf_token):
         configured_id_html = (f'<br><b>Configured image ID:</b> <code>{escape(item["configured_image_id"])}</code>' if item.get("configured_image_id") and item.get("image_relation") != "same" else '')
         configured_reference = item.get("configured_reference") or "Unavailable"
         displayed_reference = item.get("configured_reference") or item["reference"]
-        suggestion = row_next in ("Newer base tag suggested: open to review", "New tag suggested: open to review")
+        suggestion = row_next in ("Newer base tag suggested: open to review", "New tag suggested: open to review", "Newer lifecycle cycle suggested: open to review")
         row_next_html = f'<span class="tag-suggestion">{escape(row_next)}</span>' if suggestion else escape(row_next)
         row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{row_next_html}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, lifecycle, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"), image_already_pulled)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}{lifecycle_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
@@ -359,5 +383,5 @@ def render_node(active, run, items, csrf_token):
         group_style = max((style for _, style in rows), key=lambda style: priority[style])
         groups.append(f'<article class="stack" data-status="{group_style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Check stack</button></form><form class="stack-scan" method="post" action="/node-scan"><input type="hidden" name="csrf" value="{csrf_token()}"><input type="hidden" name="stack" value="{escape(name)}"><button>Scan stack CVEs</button></form><details class="stack-toggle" data-detail="stack-{escape(name)}"{' open' if group_style != "ok" else ''}><summary class="stack-title"><span class="status-dot {group_style}"></span><h3>{escape(name)}</h3><span>{len(rows)} {label}</span></summary><div class="stack-columns" aria-hidden="true"><span>Service</span><span>Image and origin</span><span>Status</span></div>{"".join(row for row, _ in rows)}</details></article>')
     content = "".join(groups) if groups else '<div class="empty">Inventory unavailable or no Compose containers detected.</div>'
-    return f'<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Check all stacks</button></form><form method="post" action="/node-scan"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Scan CVEs in all stacks</button></form></div><p>Status: <strong>{escape(status)}</strong> · {escape(detail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots use release lifecycle dates and image freshness. Trivy CVE scans are separate and run only when requested.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>The release is past its end-of-security-support date.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Pull or rebuild needed with the current tag.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Release lifecycle or essential image checks are unverified.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>The release end date is in the future and no pull or rebuild is needed.</td></tr></tbody></table><p><small>CVE counts do not determine the dot. Stack color follows its most urgent service.</small></p></section>'
+    return f'<div class="bar"><h2>Compose stacks on the local node</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Check all stacks</button></form><form method="post" action="/node-scan"><input type="hidden" name="csrf" value="{csrf_token()}"><button>Scan CVEs in all stacks</button></form></div><p>Status: <strong>{escape(status)}</strong> · {escape(detail)} The check does not pull, update or restart services. Registries are queried without credentials.</p><p><small>Status dots use release lifecycle dates and image freshness. Trivy CVE scans are separate and run only when requested.</small></p><div class="stack-list">{content}</div><section class="status-legend"><h3>Status dot legend</h3><table><tbody><tr><th><span class="legend-dot error"></span> Red</th><td>The release is past its EOS date or explicitly marked unmaintained.</td></tr><tr><th><span class="legend-dot warning"></span> Yellow</th><td>Pull or rebuild needed with the current tag.</td></tr><tr><th><span class="legend-dot pending"></span> Gray</th><td>Release lifecycle or essential image checks are unverified.</td></tr><tr><th><span class="legend-dot running"></span> Blue</th><td>Check in progress.</td></tr><tr><th><span class="legend-dot ok"></span> Green</th><td>The release remains supported and no pull or rebuild is needed.</td></tr></tbody></table><p><small>CVE counts do not determine the dot. Stack color follows its most urgent service.</small></p></section>'
 

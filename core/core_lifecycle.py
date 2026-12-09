@@ -1,5 +1,6 @@
 """Product release lifecycle lookups via endoflife.date, independent of Trivy."""
 from datetime import date, datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import threading
@@ -15,6 +16,16 @@ CACHE_SECONDS = 24 * 60 * 60
 _lock = threading.Lock()
 _cycles = {}
 _failures = {}
+_upcoming_rows = None
+_upcoming_expires = 0
+_upcoming_failure_until = 0
+
+PROVIDERS = {
+    "endoflife.date": "https://endoflife.date/",
+    "end-of-life.org": "https://end-of-life.org/",
+    "Upcoming EoL": "https://www.upcomingeol.com/more-data",
+}
+UPCOMING_FEED = "https://spreadsheets.google.com/feeds/list/1sufF_TnsBvdVRQq8j77SsFr_0q_6yDtCkMAJWcM2kQ4/od6/public/basic?alt=json"
 
 # Explicit aliases cover common namespaced/renamed images. Single-component
 # official image names may also use an exact endoflife.date product slug.
@@ -36,13 +47,20 @@ IMAGE_PRODUCTS = {
 }
 
 
-def _request(path):
-    request = Request(API + path, headers={"Accept": "application/json", "User-Agent": "Imageria lifecycle checker"})
+def _request_url(url):
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "Imageria lifecycle checker (https://github.com/daelmaselli/imageria)"})
     with urlopen(request, timeout=TIMEOUT) as response:
         if response.status != 200:
             raise ValueError("Lifecycle service returned an unexpected response.")
         payload = json.loads(response.read(4 * 1024 * 1024 + 1))
-    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
+    if not isinstance(payload, dict):
+        raise ValueError("Lifecycle service returned an invalid response.")
+    return payload
+
+
+def _request(path):
+    payload = _request_url(API + path)
+    if not isinstance(payload.get("result"), dict):
         raise ValueError("Lifecycle service returned an invalid response.")
     return payload["result"]
 
@@ -77,27 +95,71 @@ def _product_for(repository):
     return None
 
 
-def _load_cycles(product, now):
+def _load_cycles(provider, product, now):
+    cache_key = (provider, product)
     with _lock:
-        cached = _cycles.get(product)
+        cached = _cycles.get(cache_key)
         if cached and cached[0] > now:
             return cached[1]
-        failed = _failures.get(product)
+        failed = _failures.get(cache_key)
         if failed and failed > now:
             raise ValueError("Lifecycle product data is temporarily unavailable.")
     try:
-        result = _request("/products/" + quote(product, safe=""))
+        if provider == "endoflife.date":
+            result = _request("/products/" + quote(product, safe=""))
+        elif provider == "end-of-life.org":
+            payload = _request_url("https://end-of-life.org/api/v1/products/" + quote(product, safe="") + ".json")
+            result = payload.get("result") if isinstance(payload.get("result"), dict) else payload
+        else:
+            raise ValueError("Unsupported lifecycle provider.")
     except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError):
         with _lock:
-            _failures[product] = now + 60
+            _failures[cache_key] = now + 60
         raise
-    releases = result.get("releases")
+    releases = result.get("releases") or result.get("cycles") or result.get("branches")
     if not isinstance(releases, list):
         raise ValueError("Lifecycle release data is unavailable.")
     with _lock:
-        _failures.pop(product, None)
-        _cycles[product] = (now + CACHE_SECONDS, result)
+        _failures.pop(cache_key, None)
+        _cycles[cache_key] = (now + CACHE_SECONDS, result)
     return result
+
+
+def _flatten_feed_value(value):
+    if isinstance(value, dict):
+        if "$t" in value:
+            return value.get("$t")
+        return " ".join(str(part) for part in value.values() if part is not None)
+    return value
+
+
+def _upcoming_feed(now):
+    global _upcoming_rows, _upcoming_expires, _upcoming_failure_until
+    with _lock:
+        if _upcoming_rows is not None and _upcoming_expires > now:
+            return _upcoming_rows
+        if _upcoming_failure_until > now:
+            raise ValueError("Upcoming EoL data is temporarily unavailable.")
+    try:
+        payload = _request_url(UPCOMING_FEED)
+        entries = ((payload.get("feed") or {}).get("entry"))
+        if not isinstance(entries, list):
+            raise ValueError("Upcoming EoL data is not in the expected public feed format.")
+        rows = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rows.append({re.sub(r"[^a-z0-9]", "", str(key).lower().removeprefix("gsx$")): _flatten_feed_value(value)
+                         for key, value in entry.items()})
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError):
+        with _lock:
+            _upcoming_failure_until = now + 60
+        raise
+    with _lock:
+        _upcoming_failure_until = 0
+        _upcoming_rows = rows
+        _upcoming_expires = now + CACHE_SECONDS
+    return rows
 
 
 def _cycle_for(tag, releases):
@@ -152,63 +214,194 @@ def _newer_maintained_cycle(current, releases, today):
     return max(candidates, key=lambda item: item[0], default=(None, None))[1]
 
 
+def _as_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        if value.strip().lower() in ("true", "yes", "1", "eol", "ended"):
+            return True
+        if value.strip().lower() in ("false", "no", "0", "supported", "active"):
+            return False
+    return None
+
+
+def _normalize_release(release):
+    if not isinstance(release, dict):
+        return {}
+    normalized = dict(release)
+    aliases = {
+        "name": ("name", "cycle", "version", "release"),
+        "releaseDate": ("releaseDate", "release_date", "released"),
+        "eolFrom": ("eolFrom", "eol_from", "eol", "eol_date", "end_of_life"),
+        "eoasFrom": ("eoasFrom", "eoas_from", "eos", "eos_date", "end_of_support"),
+        "eoesFrom": ("eoesFrom", "eoes_from", "extended_support_end", "end_of_extended_support"),
+        "isEol": ("isEol", "is_eol"),
+        "isMaintained": ("isMaintained", "is_maintained", "maintained"),
+    }
+    for target, keys in aliases.items():
+        for key in keys:
+            if key in release:
+                normalized[target] = release[key]
+                break
+    normalized["isEol"] = _as_bool(normalized.get("isEol"))
+    normalized["isMaintained"] = _as_bool(normalized.get("isMaintained"))
+    return normalized
+
+
+def _date_status(value, today):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", value):
+        return None
+    try:
+        parsed = date.fromisoformat(value if len(value) == 10 else value + "-01")
+    except ValueError:
+        return None
+    if len(value) == 7:
+        return "unsupported" if (parsed.year, parsed.month) < (today.year, today.month) else "supported"
+    return "unsupported" if parsed < today else "supported"
+
+
+def _lifecycle_result(provider, product, product_data, cycle, reference, today):
+    cycle = _normalize_release(cycle)
+    labels = product_data.get("labels") if isinstance(product_data.get("labels"), dict) else {}
+    eol_date = cycle.get("eolFrom")
+    eol_label = str(labels.get("eol") or "").lower()
+    if provider == "end-of-life.org":
+        # eolFrom ends active support; standard or extended support can remain.
+        # Only the latter phase dates establish end of support (EOS).
+        support_end = cycle.get("eoesFrom") or cycle.get("eoasFrom")
+    else:
+        support_end = cycle.get("eoesFrom")
+        # endoflife.date labels the meaning of its EOL date per product. Some
+        # products explicitly use EOL for security support (e.g. Apache).
+        if not support_end and "support" in eol_label:
+            support_end = eol_date
+    support_state = _date_status(support_end, today) if support_end else None
+    if support_state:
+        state = support_state
+        detail = "End of support has passed." if state == "unsupported" else "End of support is in the future."
+    elif provider == "end-of-life.org" and cycle.get("eolFrom"):
+        active_support_state = _date_status(cycle.get("eolFrom"), today)
+        if active_support_state == "supported":
+            state = "supported"
+            detail = "Active support has not ended; no standard or extended support end date is published."
+        else:
+            state = "unknown"
+            detail = "Active support has ended, but no standard or extended support end date is published."
+    elif cycle.get("isMaintained") is False:
+        state = "unsupported"
+        detail = "The release is no longer maintained."
+    elif cycle.get("isMaintained") is True:
+        state = "supported"
+        detail = "The release is maintained; no end-of-support date is published."
+    elif cycle.get("isEol") is True:
+        # EOL alone is an informational lifecycle milestone. It does not
+        # prove that security/extended support has ended.
+        state = "supported"
+        detail = "The release is marked EOL, but no end-of-support signal is published."
+    else:
+        state = "unknown"
+        detail = "No explicit end-of-support or maintenance status is published."
+    result = {
+        "provider": provider, "state": state, "reference": reference,
+        "product": product, "cycle": cycle.get("name"), "eol_date": eol_date,
+        "support_end": support_end, "is_eol": cycle.get("isEol"),
+        "is_maintained": cycle.get("isMaintained"),
+        "support_type": ("Extended support" if cycle.get("eoesFrom") else
+                         "Standard support" if cycle.get("eoasFrom") else
+                         labels.get("eol") or ("End of support" if support_end else "Support")),
+        "source": PROVIDERS[provider] + quote(product, safe="-"), "detail": detail,
+    }
+    candidate = _newer_maintained_cycle(cycle, product_data.get("releases", []), today)
+    if candidate and (cycle.get("isEol") is True or state == "unsupported"):
+        result["suggested_cycle"] = candidate
+    return result
+
+
+def _upcoming_product_names(product):
+    names = {product.replace("-", " ").replace("_", " ").lower()}
+    names.update(repository.replace("/", " ").replace("-", " ").replace("_", " ").lower()
+                 for repository, mapped in IMAGE_PRODUCTS.items() if mapped == product)
+    return names
+
+
+def _check_upcoming(reference, product, repository, tag, today):
+    try:
+        rows = _upcoming_feed(time.time())
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {"provider": "Upcoming EoL", "state": "unavailable", "detail": str(exc), "source": PROVIDERS["Upcoming EoL"]}
+    names = _upcoming_product_names(product)
+    if repository:
+        names.add(repository.replace("/", " ").replace("-", " ").replace("_", " ").lower())
+    name_fields = ("software", "product", "productname", "application", "name", "title")
+    version_fields = ("version", "release", "cycle", "branch", "softwareversion")
+    date_fields = ("eos", "eosdate", "endofsupport", "endofsupportdate", "securitysupportend",
+                   "securitysupportenddate", "eol", "eoldate", "endoflife", "endoflifedate")
+    for row in rows:
+        text = " ".join(str(row.get(key) or "").lower() for key in name_fields)
+        if not any(name and re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", text) for name in names):
+            continue
+        version = next((str(row.get(key)).strip() for key in version_fields if row.get(key)), "")
+        if not version or _cycle_for(tag, [{"name": version}]) is None:
+            continue
+        end_date = next((str(row.get(key)).strip() for key in date_fields if row.get(key)), None)
+        state = _date_status(end_date, today) if end_date else None
+        if state:
+            return {"provider": "Upcoming EoL", "state": state, "reference": reference,
+                    "product": product, "cycle": version, "support_end": end_date,
+                    "source": PROVIDERS["Upcoming EoL"],
+                    "detail": "Upcoming EoL reports whether free security updates have ended."}
+    return {"provider": "Upcoming EoL", "state": "unmatched", "source": PROVIDERS["Upcoming EoL"],
+            "detail": "No exact product and release match was found in the published Upcoming EoL data."}
+
+
+def _check_provider(provider, product, reference, tag, today):
+    if provider == "Upcoming EoL":
+        repository, _ = _reference_parts(reference)
+        return _check_upcoming(reference, product, repository, tag, today)
+    try:
+        product_data = _load_cycles(provider, product, time.time())
+        releases = [_normalize_release(item) for item in product_data["releases"]]
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {"provider": provider, "state": "unavailable", "source": PROVIDERS[provider], "detail": str(exc)}
+    cycle = _cycle_for(tag, releases)
+    if not cycle:
+        return {"provider": provider, "state": "unmatched", "source": PROVIDERS[provider],
+                "detail": "The product was found, but the image tag did not match a release cycle."}
+    return _lifecycle_result(provider, product, product_data, cycle, reference, today)
+
+
 def check_reference(reference, *, today=None):
-    """Return supported/unsupported only for a known image-to-product cycle."""
+    """Aggregate public lifecycle sources; a single exact match is sufficient."""
     checked_date = today or datetime.now(timezone.utc).date()
     repository, tag = _reference_parts(reference)
     product = _product_for(repository)
     if not product or not tag or tag == "latest":
         return {"state": "unknown", "reference": reference, "detail": "No reliable product and release-cycle mapping is available."}
-    try:
-        product_data = _load_cycles(product, time.time())
-        releases = product_data["releases"]
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError):
+    with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as workers:
+        results = list(workers.map(lambda provider: _check_provider(provider, product, reference, tag, checked_date), PROVIDERS))
+    matches = [item for item in results if item.get("state") in ("supported", "unsupported")]
+    if not matches:
         return {"state": "unknown", "reference": reference, "product": product,
-                "detail": "Lifecycle data could not be retrieved; support is unverified."}
-    cycle = _cycle_for(tag, releases)
-    if not cycle:
-        return {"state": "unknown", "reference": reference, "product": product,
-                "detail": "The image tag does not match a known product release cycle."}
-    eol_date = cycle.get("eolFrom")
-    detail = ""
-    if isinstance(eol_date, str):
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eol_date):
-            return {"state": "unknown", "reference": reference, "product": product,
-                    "cycle": cycle.get("name"), "detail": "The published end-of-support date is invalid."}
-        try:
-            parsed_eol = date.fromisoformat(eol_date)
-        except ValueError:
-            return {"state": "unknown", "reference": reference, "product": product,
-                    "cycle": cycle.get("name"), "detail": "The published end-of-support date is invalid."}
-        state = "unsupported" if parsed_eol < checked_date else "supported"
-        detail = "Release cycle is out of security support." if state == "unsupported" else "Release cycle remains in support."
-    elif cycle.get("isEol") is True:
-        state = "unsupported"
-        detail = ("Release is marked end-of-life and no end date is published; the API still reports some maintenance or support."
-                  if cycle.get("isMaintained") is True else
-                  "Release is marked end-of-life; no end-of-support date is published.")
-    elif cycle.get("isMaintained") is True:
-        # Some products are explicitly maintained indefinitely and publish no
-        # end date (for example Apache HTTP Server 2.4). In that case the API's
-        # cycle flags provide a positive support signal.
-        state = "supported"
-        detail = "Release is actively maintained; no end-of-support date is published."
-    elif cycle.get("isMaintained") is False:
-        state = "unsupported"
-        detail = "Release is no longer maintained; no end-of-support date is published."
-    else:
-        return {"state": "unknown", "reference": reference, "product": product,
-                "cycle": cycle.get("name"), "detail": "No end-of-support date or explicit maintained status is published for this release cycle."}
-    labels = product_data.get("labels") if isinstance(product_data.get("labels"), dict) else {}
-    result = {"state": state, "reference": reference, "product": product,
-            "cycle": cycle.get("name"), "eol_date": eol_date,
-            "is_eol": cycle.get("isEol"), "is_maintained": cycle.get("isMaintained"),
-            "support_type": labels.get("eol") or "Support",
-            "source": "https://endoflife.date/" + quote(product, safe=""),
-            "detail": detail}
-    if state == "unsupported":
-        result["suggested_cycle"] = _newer_maintained_cycle(cycle, releases, checked_date)
-    return result
+                "sources": results, "discrepancy": False,
+                "detail": "No lifecycle source found an exact product and release match."}
+    states = {item["state"] for item in matches}
+    date_values = {item.get("support_end") for item in matches if item.get("support_end")}
+    flag_values = {(item.get("is_eol"), item.get("is_maintained")) for item in matches
+                   if item.get("is_eol") is not None or item.get("is_maintained") is not None}
+    discrepancy = len(states) > 1 or len(date_values) > 1 or len(flag_values) > 1
+    # A reported end of support is actionable even when another catalog says
+    # otherwise; retain the conservative status and surface the disagreement.
+    state = "unsupported" if "unsupported" in states else "supported"
+    primary = next((item for item in matches if item["provider"] == "endoflife.date"), matches[0])
+    suggestions = []
+    for item in matches:
+        suggestion = item.get("suggested_cycle")
+        if suggestion and not any(existing.get("name") == suggestion.get("name") for existing in suggestions):
+            suggestions.append({"reference": reference, **suggestion})
+    detail = ("Lifecycle sources disagree; an end-of-support result is treated conservatively as requiring action."
+              if discrepancy else primary.get("detail", "Lifecycle status matched."))
+    return {**primary, "state": state, "sources": results, "discrepancy": discrepancy,
+            "suggested_cycles": suggestions, "detail": detail}
 
 
 def check_image(reference, *, from_references=None, origin="remote", incomplete=False):
@@ -228,8 +421,11 @@ def check_image(reference, *, from_references=None, origin="remote", incomplete=
     else:
         state = "unknown"
     return {"state": state, "reference": reference, "checks": checks,
-            "suggested_cycles": [{"reference": check.get("reference"), **check["suggested_cycle"]}
-                                 for check in checks if check.get("suggested_cycle")],
+            "discrepancy": any(item.get("discrepancy") for item in checks),
+            "sources": [{"reference": item.get("reference"), **source}
+                       for item in checks for source in item.get("sources", [])],
+            "suggested_cycles": [{"reference": check.get("reference"), **suggestion}
+                                 for check in checks for suggestion in check.get("suggested_cycles", [])],
             "detail": ("At least one external build image source is out of security support." if state == "unsupported"
                        else "All external build image sources remain in support." if state == "supported"
                        else "One or more external build image sources could not be matched to lifecycle data.")}

@@ -114,7 +114,7 @@ def list_stacks(db, active=False, include_details=False):
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
             "registry_state": registry.get("state", "unknown"),
             "scan_state": scan.get("state", "unknown"),
-            "lifecycle": {key: lifecycle.get(key) for key in ("state", "reference", "product", "cycle", "eol_date", "is_eol", "is_maintained", "suggested_cycle", "suggested_cycles", "support_type", "source", "detail", "checks") if key in lifecycle},
+            "lifecycle": {key: lifecycle.get(key) for key in ("state", "reference", "product", "cycle", "eol_date", "support_end", "is_eol", "is_maintained", "suggested_cycle", "suggested_cycles", "support_type", "source", "sources", "discrepancy", "detail", "checks") if key in lifecycle},
             "operating_system": {"family": original_scan.get("family"), "release": original_scan.get("release"), "end_of_support": original_scan.get("eosl")},
             "vulnerabilities": (item.get("scan") or {}).get("counts"),
             "findings": scan.get("findings") or [],
