@@ -1,14 +1,10 @@
 """Product release lifecycle lookups via endoflife.date, independent of Trivy."""
 from datetime import date, datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
-import csv
-import io
 import json
-import os
 import re
 import threading
 import time
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -17,8 +13,6 @@ from urllib.request import Request, urlopen
 API = "https://endoflife.date/api/v1"
 TIMEOUT = 8
 CACHE_SECONDS = 24 * 60 * 60
-UPCOMING_CACHE_SECONDS = 36 * 60 * 60
-UPCOMING_MAX_STALE_SECONDS = 7 * 24 * 60 * 60
 FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "master", "develop", "testing", "canary"}
 _lock = threading.Lock()
 _cycles = {}
@@ -27,9 +21,7 @@ _failures = {}
 PROVIDERS = {
     "endoflife.date": "https://endoflife.date/",
     "end-of-life.org": "https://end-of-life.org/",
-    "Upcoming EoL": "https://www.upcomingeol.com/more-data",
 }
-UPCOMING_CSV = "https://docs.google.com/spreadsheets/d/1sufF_TnsBvdVRQq8j77SsFr_0q_6yDtCkMAJWcM2kQ4/export?format=csv"
 
 # Explicit aliases cover common namespaced/renamed images. Single-component
 # official image names may also use an exact endoflife.date product slug.
@@ -48,6 +40,7 @@ IMAGE_PRODUCTS = {
     "redis": "redis",
     "nginx": "nginx",
     "homeassistant/home-assistant": "home-assistant",
+    "docker": "docker-engine",
 }
 
 
@@ -131,60 +124,6 @@ def _load_cycles(provider, product, now):
         _failures.pop(cache_key, None)
         _cycles[cache_key] = (now + CACHE_SECONDS, result)
     return result
-
-
-def _upcoming_cache_path():
-    return Path(os.environ.get("IMAGERIA_DATA", "/data")) / "cache" / "upcomingeol.csv"
-
-
-def _parse_upcoming_csv(content):
-    text = content.decode("utf-8-sig") if isinstance(content, bytes) else content
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise ValueError("Upcoming EoL CSV has no header row.")
-    rows = [{re.sub(r"[^a-z0-9]", "", str(key or "").lower()): (value or "").strip()
-             for key, value in row.items() if key is not None}
-            for row in reader]
-    if not rows:
-        raise ValueError("Upcoming EoL CSV contains no data rows.")
-    if not any(set(row) & {"software", "product", "productname", "application", "name", "title"} for row in rows):
-        raise ValueError("Upcoming EoL CSV has no recognized product column.")
-    return rows
-
-
-def _load_upcoming_rows():
-    path = _upcoming_cache_path()
-    now = time.time()
-    cached_rows, cached_age = None, None
-    try:
-        cached_age = max(0, now - path.stat().st_mtime)
-        if cached_age <= UPCOMING_CACHE_SECONDS:
-            return _parse_upcoming_csv(path.read_bytes()), False
-        if cached_age <= UPCOMING_MAX_STALE_SECONDS:
-            cached_rows = _parse_upcoming_csv(path.read_bytes())
-    except FileNotFoundError:
-        pass
-    except (OSError, UnicodeDecodeError, csv.Error, ValueError):
-        cached_rows = None
-        cached_age = None
-    try:
-        request = Request(UPCOMING_CSV, headers={"Accept": "text/csv", "User-Agent": "Imageria lifecycle checker (https://github.com/daelmaselli/imageria)"})
-        with urlopen(request, timeout=TIMEOUT) as response:
-            if response.status != 200:
-                raise ValueError("Upcoming EoL CSV returned an unexpected response.")
-            content = response.read(8 * 1024 * 1024 + 1)
-        if len(content) > 8 * 1024 * 1024:
-            raise ValueError("Upcoming EoL CSV is larger than the allowed cache size.")
-        rows = _parse_upcoming_csv(content)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".csv.tmp")
-        temporary.write_bytes(content)
-        os.replace(temporary, path)
-        return rows, False
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, UnicodeDecodeError, csv.Error) as exc:
-        if cached_rows is not None:
-            return cached_rows, f"The CSV refresh failed; using the last cached copy ({int(cached_age // 3600)} hours old): {exc}"
-        raise ValueError("Upcoming EoL CSV is unavailable and no recent cached copy can be used.") from exc
 
 
 def _cycle_for(tag, releases):
@@ -342,47 +281,7 @@ def _lifecycle_result(provider, product, product_data, cycle, reference, today):
     return result
 
 
-def _upcoming_product_names(product):
-    names = {product.replace("-", " ").replace("_", " ").lower()}
-    names.update(repository.replace("/", " ").replace("-", " ").replace("_", " ").lower()
-                 for repository, mapped in IMAGE_PRODUCTS.items() if mapped == product)
-    return names
-
-
-def _check_upcoming(reference, product, repository, tag, today):
-    try:
-        rows, cache_notice = _load_upcoming_rows()
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        return {"provider": "Upcoming EoL", "state": "unavailable", "detail": str(exc), "source": PROVIDERS["Upcoming EoL"]}
-    names = _upcoming_product_names(product)
-    if repository:
-        names.add(repository.replace("/", " ").replace("-", " ").replace("_", " ").lower())
-    name_fields = ("software", "product", "productname", "application", "name", "title")
-    version_fields = ("version", "release", "cycle", "branch", "softwareversion")
-    date_fields = ("eos", "eosdate", "endofsupport", "endofsupportdate", "securitysupportend",
-                   "securitysupportenddate", "eol", "eoldate", "endoflife", "endoflifedate")
-    for row in rows:
-        text = " ".join(str(row.get(key) or "").lower() for key in name_fields)
-        if not any(name and re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", text) for name in names):
-            continue
-        version = next((str(row.get(key)).strip() for key in version_fields if row.get(key)), "")
-        if not version or _cycle_for(tag, [{"name": version}]) is None:
-            continue
-        end_date = next((str(row.get(key)).strip() for key in date_fields if row.get(key)), None)
-        state = _date_status(end_date, today) if end_date else None
-        if state:
-            return {"provider": "Upcoming EoL", "state": state, "reference": reference,
-                    "product": product, "cycle": version, "support_end": end_date,
-                    "source": PROVIDERS["Upcoming EoL"],
-                    "detail": "Upcoming EoL reports whether free security updates have ended." + (" " + cache_notice if cache_notice else "")}
-    return {"provider": "Upcoming EoL", "state": "unmatched", "source": PROVIDERS["Upcoming EoL"],
-            "detail": ("No exact product and release match was found in the published Upcoming EoL data." + (" " + cache_notice if cache_notice else ""))}
-
-
 def _check_provider(provider, product, reference, tag, today):
-    if provider == "Upcoming EoL":
-        repository, _ = _reference_parts(reference)
-        return _check_upcoming(reference, product, repository, tag, today)
     try:
         product_data = _load_cycles(provider, product, time.time())
         releases = [_normalize_release(item) for item in product_data["releases"]]
@@ -483,12 +382,10 @@ def check_image(reference, *, from_references=None, origin="remote", image_versi
         return {"state": "unknown", "reference": reference,
                 "detail": "No external Dockerfile image sources are available for lifecycle verification."}
     checks = [{"source_type": entry["source"], **check_reference(entry["reference"], image_version=entry["image_version"])} for entry in entries]
-    # COPY --from sources are included in build freshness checks, but they do
-    # not define the operating-system base of the resulting image. Keep their
-    # lifecycle results visible without letting utility/tool images decide
-    # whether the runtime base is supported.
-    base_checks = [item for item in checks if item.get("source_type") == "FROM"]
-    states = {item.get("state") for item in base_checks}
+    # External COPY --from images can contribute shipped tools just as FROM
+    # images contribute runtime layers, so a verified unsupported dependency
+    # is actionable for the resulting local image too.
+    states = {item.get("state") for item in checks}
     if "unsupported" in states:
         state = "unsupported"
     elif states == {"supported"}:
@@ -501,6 +398,6 @@ def check_image(reference, *, from_references=None, origin="remote", image_versi
                        for item in checks for source in item.get("sources", [])],
             "suggested_cycles": [{"reference": check.get("reference"), **suggestion}
                                  for check in checks for suggestion in check.get("suggested_cycles", [])],
-            "detail": ("At least one Dockerfile FROM base is out of security support." if state == "unsupported"
-                       else "All matched Dockerfile FROM bases remain in support." if state == "supported"
-                       else "One or more Dockerfile FROM bases could not be matched to lifecycle data.")}
+            "detail": ("At least one external Dockerfile image source is out of security support." if state == "unsupported"
+                       else "All matched external Dockerfile image sources remain in support." if state == "supported"
+                       else "One or more external Dockerfile image sources could not be matched to lifecycle data.")}
