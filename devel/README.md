@@ -7,6 +7,16 @@ Questi script aggiungono all'immagine locale versione, commit e indicazione di m
 ./devel/up.sh
 ```
 
+In alternativa, `Makefile` raccoglie i comandi usati più spesso. Per pubblicare un'immagine di sviluppo in modo riproducibile, indica esplicitamente i file da includere nel commit e un messaggio Conventional Commit:
+
+```sh
+make dev-publish FILES="core/node_inventory.py README.md" MSG="fix: reduce duplicate registry checks"
+```
+
+Il target crea il commit, esegue `git push` sul branch corrente e poi costruisce e pubblica l'immagine multipiattaforma su GHCR con il tag `dev-<commit>`. Richiede un checkout pulito dopo il commit e l'accesso a GHCR già autenticato. Se il push Git o la build falliscono, la sequenza si interrompe al passaggio fallito. Non modifica `latest`, non crea una release e non aggiorna i container in esecuzione. Per pubblicare soltanto l'immagine di un commit già presente sul remoto: `make dev-image-push`.
+
+Altri target: `make build`, `make up`, `make commit FILES="..." MSG="..."` e `make push`. `make help` mostra il riepilogo. `make build --push` non è il comando per pubblicare la versione di sviluppo: il Compose locale assegna il tag `latest`; usare `make dev-publish` o `make dev-image-push` per mantenere separato il tag di sviluppo.
+
 Per una build manuale Compose resta disponibile. Le release ufficiali non si pubblicano da questi script: il workflow GitHub apre una PR di rilascio, e dopo il merge costruisce l'immagine multipiattaforma, la pubblica su GHCR e solo dopo rende pubblica la GitHub Release.
 
 I commit devono seguire Conventional Commits (`feat`, `fix`, `docs`, ecc.). Prima della versione `1.0.0`, sia `feat` sia `BREAKING CHANGE` incrementano la minor, mentre `fix` incrementa la patch. La versione iniziale è `0.0.0`: il primo rilascio generato sarà `0.1.0`.
