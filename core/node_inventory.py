@@ -24,7 +24,8 @@ _registry_cooldowns = {}
 _registry_cooldowns_lock = threading.Lock()
 _registry_next_request = {}
 _registry_interval_lock = threading.Lock()
-REGISTRY_REQUEST_INTERVAL = 0.2  # At most five uncached probes/second per registry host.
+DOCKER_HUB_REQUEST_INTERVAL = 8.0
+OTHER_REGISTRY_REQUEST_INTERVAL = 1.0
 
 
 class RegistryRateLimited(subprocess.SubprocessError):
@@ -56,10 +57,12 @@ def note_registry_success(host):
 
 def wait_registry_slot(host):
     """Pace uncached registry requests per host while allowing other work to proceed."""
+    bucket = "dockerhub" if host in ("docker.io", "index.docker.io", "registry-1.docker.io") else host
+    interval = DOCKER_HUB_REQUEST_INTERVAL if bucket == "dockerhub" else OTHER_REGISTRY_REQUEST_INTERVAL
     with _registry_interval_lock:
         now = time.monotonic()
-        slot = max(now, _registry_next_request.get(host, now))
-        _registry_next_request[host] = slot + REGISTRY_REQUEST_INTERVAL
+        slot = max(now, _registry_next_request.get(bucket, now))
+        _registry_next_request[bucket] = slot + interval
     delay = slot - now
     if delay > 0:
         time.sleep(delay)
