@@ -164,9 +164,13 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("invalid_request")
                     operation_id = core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, data.get("stack"))
                 elif self.path == "/api/v1/node-scans":
-                    if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                    if (set(data) - {"stack", "missing_only"}
+                            or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"]))
+                            or ("missing_only" in data and type(data["missing_only"]) is not bool)):
                         raise ValueError("invalid_request")
-                    operation_id = core_operations.start_node_vulnerability_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_vulnerability_check, data.get("stack"))
+                    operation_id = core_operations.start_node_vulnerability_check(
+                        self.context.db, self.context.CHECK_LOCK, self.context.run_node_vulnerability_check,
+                        data.get("stack"), data.get("missing_only", False))
                 elif self.path == "/api/v1/project-operations":
                     if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
                         raise ValueError("invalid_request")

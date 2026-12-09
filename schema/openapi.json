@@ -492,6 +492,11 @@
                     "type": "string",
                     "minLength": 1,
                     "description": "Omit to scan every stack in the latest inventory."
+                  },
+                  "missing_only": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "When true, scan only images without a completed Trivy result bound to their current image digest."
                   }
                 }
               }
@@ -1618,6 +1623,7 @@
           "platform",
           "registry_state",
           "scan_state",
+          "scan_image_digest",
           "lifecycle",
           "operating_system",
           "vulnerabilities",
@@ -1739,6 +1745,11 @@
           },
           "scan_state": {
             "type": "string"
+          },
+          "scan_image_digest": {
+            "type": "string",
+            "nullable": true,
+            "description": "Image digest associated with the completed Trivy findings; null when no current scan is available."
           },
           "lifecycle": {
             "$ref": "#/components/schemas/NodeLifecycleEvidence"

@@ -100,12 +100,13 @@ def run_node_check(stack, release_lock, *, active, db, lifecycle_check, renovate
             check_lock.release()
 
 
-def run_node_vulnerability_check(stack, release_lock, *, active, db, scan_image, check_lock, log):
+def run_node_vulnerability_check(stack, missing_only, release_lock, *, active, db, scan_image, check_lock, log):
     target = stack or "__node__"
     active(target, "trivy", True)
-    log.info("Local node: manual Trivy vulnerability scan started%s", " for " + stack if stack else "")
+    scope = "missing or stale scans" if missing_only else "all scans"
+    log.info("Local node: manual Trivy vulnerability scan started%s (%s)", " for " + stack if stack else "", scope)
     try:
-        node_inventory.scan_existing(db, scan_image, stack=stack)
+        node_inventory.scan_existing(db, scan_image, stack=stack, missing_only=missing_only)
         log.info("Local node: manual Trivy vulnerability scan complete")
         return True
     except Exception:

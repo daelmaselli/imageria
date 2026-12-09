@@ -185,8 +185,8 @@ def run_node_check(stack=None, release_lock=True):
         lifecycle_check=core_lifecycle.check_image, renovate_dockerfile=renovate_dockerfile, check_lock=CHECK_LOCK, log=log)
 
 
-def run_node_vulnerability_check(stack=None, release_lock=True):
-    return core_workers.run_node_vulnerability_check(stack, release_lock, active=set_active, db=db,
+def run_node_vulnerability_check(stack=None, missing_only=False, release_lock=True):
+    return core_workers.run_node_vulnerability_check(stack, missing_only, release_lock, active=set_active, db=db,
         scan_image=scan_image, check_lock=CHECK_LOCK, log=log)
 
 

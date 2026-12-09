@@ -115,7 +115,7 @@ def start_node_check(db, lock, worker, stack=None):
         raise
 
 
-def start_node_vulnerability_check(db, lock, worker, stack=None):
+def start_node_vulnerability_check(db, lock, worker, stack=None, missing_only=False):
     if not lock.acquire(blocking=False):
         raise OperationError("operation_in_progress")
     try:
@@ -124,7 +124,7 @@ def start_node_vulnerability_check(db, lock, worker, stack=None):
                 known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
             if not known:
                 raise OperationError("stack_not_found")
-        return _launch(db, lock, "node_trivy", stack, worker, (stack,))
+        return _launch(db, lock, "node_trivy", stack, worker, (stack, missing_only))
     except Exception:
         lock.release()
         raise

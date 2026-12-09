@@ -44,6 +44,16 @@ def list_stacks(db, active=False, include_details=False):
         item = _node_mapping(item, 'record')
         registry = _node_mapping(item.get("registry"), 'registry')
         original_scan = _normalized_scan(item.get("scan"), 'scan')
+        if original_scan.get("state") == "complete":
+            scan_digest = original_scan.get("image_digest")
+            # Migrate legacy scans conservatively: before scan subjects were
+            # stored explicitly, completed results lived beside their image ID.
+            if not scan_digest and item.get("image_id"):
+                scan_digest = item["image_id"]
+                original_scan = {**original_scan, "image_digest": scan_digest}
+            if not scan_digest or scan_digest != item.get("image_id"):
+                original_scan = {"state": "stale", "image_digest": scan_digest,
+                                 "detail": "Stored Trivy findings belong to a different image digest; scan this image again."}
         scan = original_scan
         lifecycle = _node_mapping(item.get("lifecycle"), 'lifecycle') or {"state": "unknown"}
         configured_scan = _normalized_scan(item.get("configured_scan"), 'configured scan')
@@ -116,7 +126,8 @@ def list_stacks(db, active=False, include_details=False):
             "scan_state": scan.get("state", "unknown"),
             "lifecycle": {key: lifecycle.get(key) for key in ("state", "reference", "product", "cycle", "tag", "resolved_version", "version_source", "eol_date", "support_end", "is_eol", "is_maintained", "suggested_cycle", "suggested_cycles", "support_type", "source", "sources", "discrepancy", "detail", "checks") if key in lifecycle},
             "operating_system": {"family": original_scan.get("family"), "release": original_scan.get("release"), "end_of_support": original_scan.get("eosl")},
-            "vulnerabilities": (item.get("scan") or {}).get("counts"),
+            "scan_image_digest": scan.get("image_digest") if scan.get("state") == "complete" else None,
+            "vulnerabilities": scan.get("counts") if scan.get("state") == "complete" else None,
             "findings": scan.get("findings") or [],
             "registry": {key: registry.get(key) for key in ("state", "remote_manifest", "remote_config")},
             "origin": item.get("actual_origin", "unknown"),

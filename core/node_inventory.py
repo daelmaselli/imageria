@@ -531,17 +531,25 @@ def renovate_local(source, renovate):
 
 def scan_local(item, scan_image):
     if item.get("image_available") is False:
-        return scan_container_rootfs(item, scan_image)
-    try:
-        findings, family, release, eosl = scan_image(item["image_id"], "docker")
-        counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
-        return {"state": "complete", "counts": counts, "findings": findings[:100], "family": family, "release": release, "eosl": eosl}
-    except ValueError as exc:
-        if str(exc) == "Image is no longer available in the local Docker image store.":
-            return scan_container_rootfs(item, scan_image)
-        return {"state": "error", "detail": "Trivy scan failed; result unknown."}
-    except (OSError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
-        return {"state": "error", "detail": "Trivy scan failed; result unknown."}
+        result = scan_container_rootfs(item, scan_image)
+    else:
+        try:
+            findings, family, release, eosl = scan_image(item["image_id"], "docker")
+            counts = {level: sum(f.get("severity") == level for f in findings) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")}
+            result = {"state": "complete", "counts": counts, "findings": findings[:100], "family": family, "release": release, "eosl": eosl}
+        except ValueError as exc:
+            if str(exc) == "Image is no longer available in the local Docker image store.":
+                result = scan_container_rootfs(item, scan_image)
+            else:
+                result = {"state": "error", "detail": "Trivy scan failed; result unknown."}
+        except (OSError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
+            result = {"state": "error", "detail": "Trivy scan failed; result unknown."}
+    if result.get("state") == "complete":
+        # Findings describe this immutable image identity. Rootfs fallback
+        # scans are also tied to the container's image digest and identify
+        # their narrower scan method separately.
+        result["image_digest"] = item.get("image_id")
+    return result
 
 
 def verify_tag_candidate(reference, item, scan_image):
@@ -588,6 +596,15 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                     item["previous"] = previous.get("previous") or snapshot
                 item.update(registry={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
                 item["scan"] = (previous or {}).get("scan") if same_image else None
+                if (item.get("scan") or {}).get("state") == "complete":
+                    # Older records predate explicit scan subjects. Their scan
+                    # was stored alongside the image ID it scanned, so migrate
+                    # that association when the image identity is unchanged.
+                    scanned_digest = item["scan"].get("image_digest") or (previous or {}).get("image_id")
+                    if scanned_digest == item.get("image_id"):
+                        item["scan"]["image_digest"] = scanned_digest
+                    else:
+                        item["scan"] = None
                 item["scan"] = item["scan"] or {"state": "not_scanned", "detail": "Run a Trivy scan manually to inspect vulnerabilities."}
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventory collected; checks in progress." if not stack else "Stack " + stack + " check in progress.", time.time()))
@@ -706,22 +723,35 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
         raise
 
 
-def scan_existing(db, scan_image, stack=None):
-    """Run Trivy explicitly against the last inventoried images."""
+def scan_existing(db, scan_image, stack=None, missing_only=False):
+    """Run Trivy against inventoried images, optionally only missing/stale scans."""
     with db() as con:
         rows = [(row[0], json.loads(row[1])) for row in con.execute("SELECT id, data FROM node_containers")]
     selected = [(ident, item) for ident, item in rows if stack is None or item.get("project") == stack]
     if not selected:
         raise ValueError("No inventoried Compose containers found; run an inventory check first.")
+    if missing_only:
+        selected = [(ident, item) for ident, item in selected
+                    if not ((item.get("scan") or {}).get("state") == "complete"
+                            and (item.get("scan") or {}).get("image_digest", item.get("image_id")) == item.get("image_id")
+                            and item.get("image_id"))]
+        if not selected:
+            return True
     results = {}
     for ident, item in selected:
-        item["scan"] = {"state": "running", "detail": "Trivy vulnerability scan in progress."}
+        item["scan"] = {"state": "running", "image_digest": item.get("image_id"),
+                        "detail": "Trivy vulnerability scan in progress."}
         with db() as con:
             con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), ident))
         cache_key = item.get("image_id") if item.get("image_available") is not False else ident
-        if cache_key not in results:
-            results[cache_key] = scan_local(item, scan_image)
-        item["scan"] = results[cache_key]
+        if cache_key in results:
+            item["scan"] = results[cache_key]
+        else:
+            item["scan"] = scan_local(item, scan_image)
+            # A rootfs export can differ between containers that were created
+            # from the same image, so only cache scans of the immutable image.
+            if item["scan"].get("method") != "container_rootfs":
+                results[cache_key] = item["scan"]
         item["scan_checked"] = time.time()
         with db() as con:
             con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), ident))
