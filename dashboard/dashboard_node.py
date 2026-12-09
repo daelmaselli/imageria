@@ -34,6 +34,13 @@ def confirmed_from_updates(renovation):
 def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, compose_tag, core_complete=False, origin_unknown=False, candidate=None, compose_files="", image_relation="unknown", from_pull_check=None, image_already_pulled=False):
     """Explain actionable evidence separately from missing checks and CVEs."""
     actions, missing = [], []
+    lifecycle_candidates = lifecycle.get("suggested_cycles") or (
+        [{"name": lifecycle["suggested_cycle"].get("name"),
+          "latest": lifecycle["suggested_cycle"].get("latest"),
+          "reference": lifecycle.get("reference")}]
+        if lifecycle.get("suggested_cycle") else []
+    )
+    tag_updates = compose_tag.get("updates") or []
     from_pull_check = from_pull_check or {"state": "unknown"}
     if lifecycle.get("discrepancy"):
         actions.append("Lifecycle sources disagree. Review the source-by-source results before relying on this status.")
@@ -61,7 +68,6 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
             actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is marked out of support. Move to a supported release.")
         if local:
             actions.append("For a local build, update the Dockerfile image sources and rebuild before applying it.")
-        lifecycle_candidates = lifecycle.get("suggested_cycles") or ([{"name": lifecycle["suggested_cycle"].get("name"), "latest": lifecycle["suggested_cycle"].get("latest"), "reference": lifecycle.get("reference")}] if lifecycle.get("suggested_cycle") else [])
         for suggestion in lifecycle_candidates:
             latest = f" (latest release {suggestion.get('latest')})" if suggestion.get("latest") else ""
             actions.append(f"A newer maintained lifecycle cycle is available: {suggestion.get('name', '')}{latest}. Verify the matching image tag and compatibility before updating.")
