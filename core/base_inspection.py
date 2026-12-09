@@ -82,7 +82,7 @@ def docker_pull_identity(item):
         return {}
 
 
-def provenance(item):
+def provenance(item, query_cache=None):
     """Return Docker image materials bound to the exact container manifest.
 
     This checks the attestation subject, not a cryptographic signature.
@@ -180,20 +180,20 @@ def parse_image_material(uri, digest, default_platform):
     return node.remote_ref(reference), platform
 
 
-def compare_material(material):
+def compare_material(material, query_cache=None):
     ref = material['reference']
     repo = node.normalized_repo(ref)
     platform = material['platform']
     item = {'os': platform.get('os', ''), 'arch': platform.get('architecture', ''), 'variant': platform.get('variant', '')}
     recorded = material['recorded_digest']
     try:
-        raw, data = node.inspect_remote(ref)
-        top, selected, _ = node.platform_manifest(repo, raw, data, item)
+        raw, data = node.inspect_remote(ref, query_cache)
+        top, selected, _ = node.platform_manifest(repo, raw, data, item, query_cache)
         if recorded in (top, selected):
             status = 'ok'
         else:
-            old_raw, old = node.inspect_remote(repo + '@' + recorded)
-            old_top, old_selected, _ = node.platform_manifest(repo, old_raw, old, item)
+            old_raw, old = node.inspect_remote(repo + '@' + recorded, query_cache)
+            old_top, old_selected, _ = node.platform_manifest(repo, old_raw, old, item, query_cache)
             if old_top != recorded:
                 raise ValueError('Previous digest mismatch')
             status = 'ok' if old_selected == selected else 'changed'
@@ -235,7 +235,7 @@ def probable_layers(item):
     return sorted((match for match in matches if match['layers'] == longest), key=lambda x: x['image_id'])[:10]
 
 
-def compare_from_reference(reference, item, platform=None):
+def compare_from_reference(reference, item, platform=None, query_cache=None):
     """Compare a Dockerfile FROM tag with its locally cached and remote image.
 
     This answers whether a build without --pull could use stale local base data.
@@ -250,11 +250,11 @@ def compare_from_reference(reference, item, platform=None):
         return {'reference': reference, 'state': 'unknown',
                 'detail': 'The target platform is unavailable.'}
     try:
-        raw, manifest = node.inspect_remote(ref)
+        raw, manifest = node.inspect_remote(ref, query_cache)
         platform_item = {'os': selected_platform['os'],
                          'arch': selected_platform['architecture'],
                          'variant': selected_platform.get('variant', '')}
-        top, selected, config = node.platform_manifest(repo, raw, manifest, platform_item)
+        top, selected, config = node.platform_manifest(repo, raw, manifest, platform_item, query_cache)
         try:
             inspected = node.docker_json(['image', 'inspect', reference])
             local = inspected[0] if inspected and isinstance(inspected[0], dict) else {}
@@ -287,7 +287,7 @@ def compare_from_reference(reference, item, platform=None):
             detail = 'No local copy is available; Docker will fetch the registry image during the build.'
         if not local_version and state == 'current':
             try:
-                local_version = node.remote_image_version(repo, selected)
+                local_version = node.remote_image_version(repo, selected, query_cache)
             except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
                 # Keep the freshness result even when optional version metadata
                 # cannot be read from the registry.
@@ -302,7 +302,7 @@ def compare_from_reference(reference, item, platform=None):
                 'detail': node.registry_failure(exc)}
 
 
-def check_from_references(references, item, unchecked=None, cache=None):
+def check_from_references(references, item, unchecked=None, cache=None, query_cache=None):
     """Check every literal external FROM reference without changing Docker state."""
     unchecked = list(unchecked or [])
     checks, seen = [], set()
@@ -330,7 +330,7 @@ def check_from_references(references, item, unchecked=None, cache=None):
         if cache is not None and key in cache:
             check = cache[key]
         else:
-            check = compare_from_reference(reference, item, platform)
+            check = compare_from_reference(reference, item, platform, query_cache)
             if cache is not None:
                 cache[key] = check
         checks.append({**check, 'source': source if source in ('FROM', 'COPY --from') else 'FROM'})
@@ -352,10 +352,10 @@ def check_from_references(references, item, unchecked=None, cache=None):
     return {'state': state, 'checks': checks, 'unchecked': unchecked, 'detail': detail}
 
 
-def inspect_local_base(item):
+def inspect_local_base(item, query_cache=None):
     try:
-        materials, incomplete = provenance(item)
-        compared = [compare_material(material) for material in materials]
+        materials, incomplete = provenance(item, query_cache)
+        compared = [compare_material(material, query_cache) for material in materials]
         if any(m['state'] == 'changed' for m in compared):
             state = 'changed'
         elif incomplete or any(m['state'] != 'ok' for m in compared):

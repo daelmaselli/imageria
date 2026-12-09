@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 
 DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
@@ -19,6 +20,57 @@ log = logging.getLogger("imageria")
 REFERENCE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$")
 MAX_CONTAINER_EXPORT_BYTES = 8 * 1024 * 1024 * 1024
 FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "master", "develop", "testing", "canary"}
+_registry_cooldowns = {}
+_registry_cooldowns_lock = threading.Lock()
+_registry_next_request = {}
+_registry_interval_lock = threading.Lock()
+REGISTRY_REQUEST_INTERVAL = 0.2  # At most five uncached probes/second per registry host.
+
+
+class RegistryRateLimited(subprocess.SubprocessError):
+    """A registry refused requests; pause probes to that host for a while."""
+
+
+def registry_host(ref):
+    return normalized_repo(ref).split("/", 1)[0].lower()
+
+
+def registry_cooldown(host):
+    with _registry_cooldowns_lock:
+        until, _ = _registry_cooldowns.get(host, (0.0, 0))
+    return max(0.0, until - time.monotonic())
+
+
+def note_registry_rate_limit(host):
+    with _registry_cooldowns_lock:
+        _, failures = _registry_cooldowns.get(host, (0.0, 0))
+        failures += 1
+        delay = min(900, 60 * (2 ** min(failures - 1, 4)))
+        _registry_cooldowns[host] = (time.monotonic() + delay, failures)
+
+
+def note_registry_success(host):
+    with _registry_cooldowns_lock:
+        _registry_cooldowns.pop(host, None)
+
+
+def wait_registry_slot(host):
+    """Pace uncached registry requests per host while allowing other work to proceed."""
+    with _registry_interval_lock:
+        now = time.monotonic()
+        slot = max(now, _registry_next_request.get(host, now))
+        _registry_next_request[host] = slot + REGISTRY_REQUEST_INTERVAL
+    delay = slot - now
+    if delay > 0:
+        time.sleep(delay)
+
+
+def _is_registry_rate_limit(exc):
+    if isinstance(exc, RegistryRateLimited):
+        return True
+    raw = getattr(exc, "stderr", b"") or b""
+    message = raw.decode("utf-8", "replace").lower() if isinstance(raw, bytes) else str(raw).lower()
+    return any(word in message for word in ("too many requests", "toomanyrequests", "rate limit", "429"))
 
 
 def docker_json(args):
@@ -215,12 +267,35 @@ def remote_ref(ref):
     return repo + (":" + name.rsplit(":", 1)[1] if ":" in name else ":latest")
 
 
-def inspect_remote(ref):
-    result = subprocess.run(["skopeo", "inspect", "--no-creds", "--raw", "docker://" + ref], capture_output=True, timeout=90, check=True)
-    return result.stdout, json.loads(result.stdout)
+def inspect_remote(ref, query_cache=None):
+    key = ("manifest", ref)
+    if query_cache is not None and key in query_cache:
+        result = query_cache[key]
+        if isinstance(result, Exception):
+            raise result
+        return result
+    host = registry_host(ref)
+    remaining = registry_cooldown(host)
+    if remaining:
+        raise RegistryRateLimited("Registry rate limit cooldown is active.")
+    wait_registry_slot(host)
+    try:
+        result = subprocess.run(["skopeo", "inspect", "--no-creds", "--raw", "docker://" + ref], capture_output=True, timeout=90, check=True)
+        value = (result.stdout, json.loads(result.stdout))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        if _is_registry_rate_limit(exc):
+            note_registry_rate_limit(host)
+            exc = RegistryRateLimited("Registry rate limit reached.")
+        if query_cache is not None:
+            query_cache[key] = exc
+        raise exc
+    note_registry_success(host)
+    if query_cache is not None:
+        query_cache[key] = value
+    return value
 
 
-def platform_manifest(repo, raw, manifest, item):
+def platform_manifest(repo, raw, manifest, item, query_cache=None):
     top = "sha256:" + hashlib.sha256(raw).hexdigest()
     selected = top
     if "manifests" in manifest:
@@ -236,7 +311,7 @@ def platform_manifest(repo, raw, manifest, item):
         if len(candidates) != 1:
             raise ValueError("platform missing or ambiguous")
         selected = candidates[0]
-        raw, manifest = inspect_remote(repo + "@" + selected)
+        raw, manifest = inspect_remote(repo + "@" + selected, query_cache)
         if "sha256:" + hashlib.sha256(raw).hexdigest() != selected:
             raise ValueError("manifest digest mismatch")
     config = (manifest.get("config") or {}).get("digest", "")
@@ -245,19 +320,41 @@ def platform_manifest(repo, raw, manifest, item):
     return top, selected, config
 
 
-def remote_image_version(repo, manifest_digest):
+def remote_image_version(repo, manifest_digest, query_cache=None):
     """Read an OCI version label from the selected platform's remote config."""
     if not DIGEST.fullmatch(manifest_digest):
         return None
-    _, manifest = inspect_remote(repo + "@" + manifest_digest)
+    _, manifest = inspect_remote(repo + "@" + manifest_digest, query_cache)
     annotations = manifest.get("annotations") or {}
     annotated_version = annotations.get("org.opencontainers.image.version") if isinstance(annotations, dict) else None
     if isinstance(annotated_version, str) and len(annotated_version) <= 128:
         return annotated_version
-    result = subprocess.run(
-        ["skopeo", "inspect", "--config", "--no-creds", "docker://" + repo + "@" + manifest_digest],
-        capture_output=True, timeout=90, check=True)
-    config = json.loads(result.stdout)
+    key = ("config", repo + "@" + manifest_digest)
+    if query_cache is not None and key in query_cache:
+        config = query_cache[key]
+        if isinstance(config, Exception):
+            raise config
+    else:
+        host = registry_host(repo)
+        remaining = registry_cooldown(host)
+        if remaining:
+            raise RegistryRateLimited("Registry rate limit cooldown is active.")
+        wait_registry_slot(host)
+        try:
+            result = subprocess.run(
+                ["skopeo", "inspect", "--config", "--no-creds", "docker://" + repo + "@" + manifest_digest],
+                capture_output=True, timeout=90, check=True)
+            config = json.loads(result.stdout)
+            note_registry_success(host)
+            if query_cache is not None:
+                query_cache[key] = config
+        except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+            if _is_registry_rate_limit(exc):
+                note_registry_rate_limit(host)
+                exc = RegistryRateLimited("Registry rate limit reached.")
+            if query_cache is not None:
+                query_cache[key] = exc
+            raise exc
     labels = ((config.get("config") or {}).get("Labels") or {}) if isinstance(config, dict) else {}
     version = labels.get("org.opencontainers.image.version") if isinstance(labels, dict) else None
     return version if isinstance(version, str) and len(version) <= 128 else None
@@ -271,6 +368,8 @@ def _is_floating_reference(reference):
 
 def registry_failure(exc):
     # Never surface raw registry errors, which may contain credentials or URLs.
+    if isinstance(exc, RegistryRateLimited):
+        return "Registry rate limit reached; requests to this registry are paused temporarily."
     raw = getattr(exc, "stderr", b"") or b""
     message = raw.decode("utf-8", "replace").lower() if isinstance(raw, bytes) else str(raw).lower()
     if any(word in message for word in ("unauthorized", "authentication required", "access denied", "denied: requested access")):
@@ -284,7 +383,7 @@ def registry_failure(exc):
     return "Comparison unavailable; check registry, platform and prior manifest availability."
 
 
-def compare_registry(item):
+def compare_registry(item, query_cache=None):
     ref = item["reference"]
     if not REFERENCE.fullmatch(ref) or ref.startswith("sha256:"):
         return {"state": "unknown", "detail": "Registry reference unavailable.", "version": 2}
@@ -298,8 +397,8 @@ def compare_registry(item):
     if not local_digests:
         return {"state": "unknown", "detail": "Docker does not retain a comparable registry reference and digest for this image.", "version": 2}
     try:
-        raw, manifest = inspect_remote(remote_ref(ref))
-        top, selected, config = platform_manifest(repo, raw, manifest, item)
+        raw, manifest = inspect_remote(remote_ref(ref), query_cache)
+        top, selected, config = platform_manifest(repo, raw, manifest, item, query_cache)
         # A matching repository manifest/index digest is not enough by itself:
         # the running image must resolve to the same platform configuration.
         # In particular, do not report the runtime as current solely because
@@ -309,10 +408,10 @@ def compare_registry(item):
             changed = False
         elif item.get("descriptor") and item["descriptor"] in local_digests:
             # Docker's descriptor identifies a manifest/index, not the config.
-            old_raw, old_manifest = inspect_remote(repo + "@" + item["descriptor"])
+            old_raw, old_manifest = inspect_remote(repo + "@" + item["descriptor"], query_cache)
             if "sha256:" + hashlib.sha256(old_raw).hexdigest() != item["descriptor"]:
                 raise ValueError("previous digest mismatch")
-            _, _, old_config = platform_manifest(repo, old_raw, old_manifest, item)
+            _, _, old_config = platform_manifest(repo, old_raw, old_manifest, item, query_cache)
             changed = config != old_config
         elif not item.get("descriptor"):
             # Legacy Docker reports the configuration digest as image ID.
@@ -322,7 +421,7 @@ def compare_registry(item):
         image_version = None
         if not changed:
             try:
-                image_version = remote_image_version(repo, selected)
+                image_version = remote_image_version(repo, selected, query_cache)
             except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
                 # Metadata improves lifecycle checks but must not invalidate a
                 # successful digest comparison.
@@ -611,6 +710,26 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
         from core import base_inspection
         from core import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
+        registry_queries = {}
+        renovate_lookup_cache, renovate_lookup_errors = {}, {}
+
+        def cached_renovate(images):
+            requested = sorted(set(images))
+            failed = next((renovate_lookup_errors[image] for image in requested if image in renovate_lookup_errors), None)
+            if failed is not None:
+                raise failed
+            missing = [image for image in requested if image not in renovate_lookup_cache]
+            if missing:
+                try:
+                    result = compose_renovate.renovate_images(missing)
+                except (ValueError, OSError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+                    for image in missing:
+                        renovate_lookup_errors[image] = exc
+                    raise
+                for image in missing:
+                    renovate_lookup_cache[image] = result.get(image, {"state": "unknown", "detail": "Renovate returned no result for this image."})
+            return {image: copy.deepcopy(renovate_lookup_cache[image]) for image in requested}
+
         from_pull_cache = {}
         runtime_tag_checks = {}
         for item in items:
@@ -625,7 +744,7 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
         for group_key, group_items in groups.items():
             log.info("%s: checking Compose tags with Renovate for %d services", group_key[0], len(group_items))
             # The worker receives only image references, never the source files.
-            tag_checks[group_key] = compose_renovate.check_stack(group_items)
+            tag_checks[group_key] = compose_renovate.check_stack(group_items, runner=cached_renovate)
             outcomes = tag_checks[group_key].values()
             log.info("%s: Renovate Compose check complete: %d proposals, %d incomplete checks", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
         for item in items:
@@ -666,12 +785,13 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                 else:
                     item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile inaccessible: Renovate cannot check it."}
                 if origin in ("local", "unknown"):
-                    item["base_digest"] = base_inspection.inspect_local_base(item)
+                    item["base_digest"] = base_inspection.inspect_local_base(item, registry_queries)
                     item["base_digest"]["declared_bases"] = source.get("declared_bases", [])
                     item["from_pull_check"] = base_inspection.check_from_references(
                         source.get("from_references", []), item,
                         source.get("from_unchecked", []) if source.get("dockerfile") else
-                        ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache)
+                        ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache,
+                        query_cache=registry_queries)
                     item["lifecycle"] = lifecycle_check(
                         item["reference"],
                         from_references=[{"reference": check.get("reference", ""), "source": check.get("source", "FROM"),
@@ -691,7 +811,7 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                         item["descriptor"] = pull_identity.get("descriptor", "")
                 key = (item["reference"], item["image_id"], item["os"], item["arch"], item["variant"])
                 if key not in cache:
-                    cache[key] = compare_registry(item)
+                    cache[key] = compare_registry(item, registry_queries)
                 item["registry"] = cache[key]
                 item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
                 image_version = item.get("image_version")
