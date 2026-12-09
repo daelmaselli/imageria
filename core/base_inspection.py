@@ -285,7 +285,7 @@ def compare_from_reference(reference, item, platform=None):
         else:
             state = 'current'
             detail = 'No local copy is available; Docker will fetch the registry image during the build.'
-        if not local_version and state == 'current' and node._is_floating_reference(reference):
+        if not local_version and state == 'current':
             try:
                 local_version = node.remote_image_version(repo, selected)
             except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):

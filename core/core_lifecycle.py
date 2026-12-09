@@ -406,21 +406,35 @@ def check_reference(reference, *, today=None, image_version=None):
     product = _product_for(repository)
     if not product:
         return {"state": "unknown", "reference": reference, "detail": "No reliable product and release-cycle mapping is available."}
+    original_tag = tag
+    metadata_version = image_version if _valid_image_version(image_version) else None
     version_source = None
     if not tag or tag.lower() in FLOATING_TAGS:
-        if _valid_image_version(image_version):
-            tag = image_version
+        if metadata_version:
+            tag = metadata_version
             version_source = "org.opencontainers.image.version"
         else:
             mutable = "This mutable tag" if tag else "This digest-pinned reference"
             return {"state": "unknown", "reference": reference, "product": product, "tag": tag,
                     "detail": f"{mutable} does not identify a release cycle. The registry digest check can still detect image updates; lifecycle support needs an exact version from the image's org.opencontainers.image.version label."}
-    with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as workers:
-        results = list(workers.map(lambda provider: _check_provider(provider, product, reference, tag, checked_date), PROVIDERS))
+    def lookup(version):
+        with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as workers:
+            return list(workers.map(lambda provider: _check_provider(provider, product, reference, version, checked_date), PROVIDERS))
+
+    results = lookup(tag)
     matches = [item for item in results if item.get("state") in ("supported", "unsupported")]
+    # Packaging suffixes such as "8-alpine" can obscure the software
+    # release. If catalogs do not recognize the tag, retry with the publisher's
+    # version label from the exact platform image. Exact tag matches win.
+    if not matches and version_source is None and metadata_version and metadata_version != tag:
+        results = lookup(metadata_version)
+        matches = [item for item in results if item.get("state") in ("supported", "unsupported")]
+        if matches:
+            tag = metadata_version
+            version_source = "org.opencontainers.image.version"
     if not matches:
         return {"state": "unknown", "reference": reference, "product": product,
-                "tag": _reference_parts(reference)[1], "resolved_version": tag,
+                "tag": original_tag, "resolved_version": tag,
                 "version_source": version_source,
                 "sources": results, "discrepancy": False,
                 "detail": "No lifecycle source found an exact product and release match."}
@@ -441,7 +455,7 @@ def check_reference(reference, *, today=None, image_version=None):
             suggestions.append({"reference": reference, **suggestion})
     detail = ("Lifecycle sources disagree; an end-of-support result is treated conservatively as requiring action."
               if discrepancy else primary.get("detail", "Lifecycle status matched."))
-    return {**primary, "state": state, "tag": _reference_parts(reference)[1], "resolved_version": tag,
+    return {**primary, "state": state, "tag": original_tag, "resolved_version": tag,
             "version_source": version_source, "sources": results, "discrepancy": discrepancy,
             "suggested_cycles": suggestions, "detail": detail}
 

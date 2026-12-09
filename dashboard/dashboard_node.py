@@ -145,7 +145,8 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
     else:
         heading = "No action identified"
         actions.append("Completed checks did not identify updates or vulnerabilities.")
-    body = ''.join(f'<li>{escape(action)}</li>' for action in actions)
+    body = ''.join(f'<li class="lifecycle-alert">{escape(action)}</li>' if "out of support" in action.lower()
+                   else f'<li>{escape(action)}</li>' for action in actions)
     more = ''.join(f'<li>{escape(reason)}</li>' for reason in missing)
     notice = '<p>Other checks are incomplete: this result covers only the checks performed.</p>' if missing and core_complete else ''
     return f'<div class="next-steps"><strong>{heading}</strong><ul>{body}</ul>{notice}{f"<details><summary>How to complete the checks</summary><ul>{more}</ul></details>" if more else ""}</div>'
@@ -321,17 +322,22 @@ def render_node(active, run, items, csrf_token):
             f'<li>{"<code>" + escape(item.get("reference")) + "</code> → " if item.get("reference") else ""}{escape(item.get("name", ""))}{" · latest release " + escape(item.get("latest")) if item.get("latest") else ""}</li>'
             for item in lifecycle_candidates) + "</ul>") if lifecycle_candidates else ""
         lifecycle_sources = lifecycle.get("sources") or []
-        lifecycle_source_html = "<h4>Source-by-source results</h4><ul>" + "".join(
-            f'<li>{escape(source.get("source_type", "FROM"))} <code>{escape(source.get("reference", ""))}</code> · <a href="{escape(source.get("source") or "#")}" target="_blank" rel="noopener">{escape(source.get("provider", "Lifecycle source"))}</a>: <b>{escape(source.get("state", "unknown"))}</b>'
-            + (f' · {escape(source.get("support_type", "Support"))} ends {escape(source.get("support_end"))}' if source.get("support_end") else "")
-            + (f' · EOL {escape(source.get("eol_date"))}' if source.get("eol_date") and source.get("eol_date") != source.get("support_end") else "")
-            + (f' · {escape(source.get("detail"))}' if source.get("detail") else "") + "</li>"
-            for source in lifecycle_sources) + "</ul>" if lifecycle_sources else ""
+        def lifecycle_source_row(source):
+            state_class = ' class="lifecycle-alert"' if source.get("state") == "unsupported" else ""
+            return (f'<li>{escape(source.get("source_type", "FROM"))} <code>{escape(source.get("reference", ""))}</code> · '
+                    f'<a href="{escape(source.get("source") or "#")}" target="_blank" rel="noopener">{escape(source.get("provider", "Lifecycle source"))}</a>: '
+                    f'<b{state_class}>{escape(source.get("state", "unknown"))}</b>'
+                    + (f' · {escape(source.get("support_type", "Support"))} ends {escape(source.get("support_end"))}' if source.get("support_end") else "")
+                    + (f' · EOL {escape(source.get("eol_date"))}' if source.get("eol_date") and source.get("eol_date") != source.get("support_end") else "")
+                    + (f' · {escape(source.get("detail"))}' if source.get("detail") else "") + "</li>")
+        lifecycle_source_html = ("<h4>Source-by-source results</h4><ul>" + "".join(
+            lifecycle_source_row(source) for source in lifecycle_sources) + "</ul>" if lifecycle_sources else "")
         lifecycle_discrepancy = ('<p class="warning-text"><b>Data discrepancy:</b> Lifecycle sources disagree. An end-of-support result is treated conservatively; review each source before acting.</p>'
                                  if lifecycle.get("discrepancy") else "")
-        lifecycle_resolution = (f'<p>Mutable tag <code>{escape(lifecycle.get("tag"))}</code> resolved to image version <code>{escape(lifecycle.get("resolved_version"))}</code> from <code>{escape(lifecycle.get("version_source"))}</code>.</p>'
+        lifecycle_resolution = (f'<p>Image reference <code>{escape(lifecycle.get("tag"))}</code> resolved to published software version <code>{escape(lifecycle.get("resolved_version"))}</code> from <code>{escape(lifecycle.get("version_source"))}</code>.</p>'
                                if lifecycle.get("version_source") and lifecycle.get("resolved_version") else "")
-        lifecycle_html = (f'<section><h4>Release lifecycle sources</h4><p><b>{escape(lifecycle.get("state", "unknown"))}</b> · {escape(lifecycle.get("detail", ""))}</p>'
+        lifecycle_state_html = f'<b class="lifecycle-alert">{escape(lifecycle.get("state"))}</b>' if lifecycle.get("state") == "unsupported" else f'<b>{escape(lifecycle.get("state", "unknown"))}</b>'
+        lifecycle_html = (f'<section><h4>Release lifecycle sources</h4><p>{lifecycle_state_html} · {escape(lifecycle.get("detail", ""))}</p>'
                           + lifecycle_discrepancy
                           + lifecycle_resolution
                           + lifecycle_summary
@@ -396,7 +402,12 @@ def render_node(active, run, items, csrf_token):
         configured_reference = item.get("configured_reference") or "Unavailable"
         displayed_reference = item.get("configured_reference") or item["reference"]
         suggestion = row_next in ("Newer base tag suggested: open to review", "New tag suggested: open to review", "Newer lifecycle cycle suggested: open to review")
-        row_next_html = f'<span class="tag-suggestion">{escape(row_next)}</span>' if suggestion else escape(row_next)
+        if suggestion:
+            row_next_html = f'<span class="tag-suggestion">{escape(row_next)}</span>'
+        elif lifecycle.get("state") == "unsupported" and "out of support" in row_next.lower():
+            row_next_html = f'<span class="lifecycle-alert">{escape(row_next)}</span>'
+        else:
+            row_next_html = escape(row_next)
         row = f'''<details class="service-row" data-detail="service-{escape(item["id"])}"><summary class="service-summary"><span class="status-dot {row_style}" title="{overall}" aria-label="{overall}"></span><span class="service-name"><b>{escape(item["service"])}</b><small>{escape(item["name"])}</small><small>{container_label}</small>{image_note}</span><span class="service-image"><code>{escape(displayed_reference)}</code><small>{origin}</small></span><span class="service-checks">{f"<span>{cve_summary}</span>" if cve_summary else ""}<span>{row_next_html}</span></span></summary><div class="service-details"><p><b>Container state:</b> {container_label}.{runtime_note}<br><b>Running image reference:</b> <code>{escape(item["reference"])}</code><br><b>Compose image reference:</b> <code>{escape(configured_reference)}</code><br><b>Container image ID:</b> <code>{escape(item["image_id"])}</code>{configured_id_html}<br><b>Platform:</b> {version}<br><b>Last check:</b> {escape(time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(item["checked"])) if item.get("checked") else "Unavailable")}</p>{node_next_steps(local, registry_state, scan, lifecycle, base, renovation, compose_tag, core_complete, origin_unknown, item.get("candidate_check"), item.get("compose_files") or "", item.get("image_relation", "unknown"), item.get("from_pull_check"), image_already_pulled)}<details class="checks-more" data-detail="checks-{escape(item["id"])}"><summary>Check results and technical details</summary><div class="service-detail-columns">{registry_html}{lifecycle_html}<section><h4>{escape(scan_title)}</h4><p><b>{escape(scan_label)}</b> · {escape(scan_detail)}</p>{scan_digest_html}{scan_method_note}<p><b>System:</b> {distro} · {eosl}</p>{cves}</section>{configured_scan_html}</div>{candidate_details}{previous_html}</details></div></details>'''
         stacks.setdefault(item["project"], []).append((row, row_style))
     groups = []

@@ -320,7 +320,7 @@ def compare_registry(item):
         else:
             raise ValueError("local identity cannot be compared")
         image_version = None
-        if not changed and _is_floating_reference(ref):
+        if not changed:
             try:
                 image_version = remote_image_version(repo, selected)
             except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError):
