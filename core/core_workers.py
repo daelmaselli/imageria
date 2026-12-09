@@ -84,11 +84,11 @@ def run_single_check(project, kind, release_lock, *, db, active, run_check, run_
             check_lock.release()
 
 
-def run_node_check(stack, release_lock, *, active, db, scan_image, renovate_dockerfile, check_lock, log):
+def run_node_check(stack, release_lock, *, active, db, lifecycle_check, renovate_dockerfile, check_lock, log):
     active("__node__", "inventory", True)
     log.info("Local node: Compose inventory and image checks started")
     try:
-        node_inventory.perform(db, scan_image, stack=stack, renovate=renovate_dockerfile)
+        node_inventory.perform(db, lifecycle_check, stack=stack, renovate=renovate_dockerfile)
         log.info("Local node: check complete")
         return True
     except Exception:
@@ -96,6 +96,23 @@ def run_node_check(stack, release_lock, *, active, db, scan_image, renovate_dock
         return False
     finally:
         active("__node__", "inventory", False)
+        if release_lock:
+            check_lock.release()
+
+
+def run_node_vulnerability_check(stack, release_lock, *, active, db, scan_image, check_lock, log):
+    target = stack or "__node__"
+    active(target, "trivy", True)
+    log.info("Local node: manual Trivy vulnerability scan started%s", " for " + stack if stack else "")
+    try:
+        node_inventory.scan_existing(db, scan_image, stack=stack)
+        log.info("Local node: manual Trivy vulnerability scan complete")
+        return True
+    except Exception:
+        log.exception("Local node: manual Trivy scan interrupted")
+        return False
+    finally:
+        active(target, "trivy", False)
         if release_lock:
             check_lock.release()
 

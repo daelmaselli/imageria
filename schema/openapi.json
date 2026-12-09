@@ -477,6 +477,52 @@
         }
       }
     },
+    "/node-scans": {
+      "post": {
+        "summary": "Start a manual Trivy vulnerability scan for local stacks",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stack": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Omit to scan every stack in the latest inventory."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Scan started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["state", "operation_id"],
+                  "properties": {
+                    "state": {"type": "string", "enum": ["started"]},
+                    "operation_id": {"type": "string"}
+                  }
+                }
+              }
+            }
+          },
+          "404": {"description": "Stack not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Operation in progress", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "Authentication required or invalid."},
+          "403": {"description": "Origin rejected.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The requested data or storage is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "400": {"description": "Invalid request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/project-checks": {
       "post": {
         "summary": "Start all project checks",
@@ -1572,6 +1618,7 @@
           "platform",
           "registry_state",
           "scan_state",
+          "lifecycle",
           "operating_system",
           "vulnerabilities",
           "findings",
@@ -1692,6 +1739,9 @@
           },
           "scan_state": {
             "type": "string"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/NodeLifecycleEvidence"
           },
           "operating_system": {
             "type": "object",
@@ -2129,6 +2179,22 @@
           }
         }
       },
+      "NodeLifecycleEvidence": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["state"],
+        "properties": {
+          "state": {"type": "string", "enum": ["supported", "unsupported", "unknown"]},
+          "reference": {"type": "string", "nullable": true},
+          "product": {"type": "string", "nullable": true},
+          "cycle": {"type": "string", "nullable": true},
+          "eol_date": {"type": "string", "format": "date", "nullable": true},
+          "support_type": {"type": "string", "nullable": true},
+          "source": {"type": "string", "format": "uri", "nullable": true},
+          "detail": {"type": "string", "nullable": true},
+          "checks": {"type": "array", "nullable": true, "items": {"type": "object", "additionalProperties": true}}
+        }
+      },
       "NodeRegistryEvidence": {
         "type": "object",
         "nullable": true,
@@ -2346,6 +2412,9 @@
           },
           "scan": {
             "$ref": "#/components/schemas/NodeScanEvidence"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/NodeLifecycleEvidence"
           },
           "configured_scan": {
             "$ref": "#/components/schemas/NodeScanEvidence"

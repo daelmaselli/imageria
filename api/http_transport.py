@@ -100,7 +100,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if urlparse(self.path).path == "/api/v1/stacks":
             with self.context.ACTIVE_LOCK:
-                active = ("__node__", "inventory") in self.context.ACTIVE
+                active = (("__node__", "inventory") in self.context.ACTIVE or
+                          any(operation == "trivy" for _, operation in self.context.ACTIVE))
             include_details = parse_qs(urlparse(self.path).query).get("details") == ["true"]
             try:
                 result = api.list_stacks(self.context.db, active, include_details)
@@ -139,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
+        if self.path in ("/api/v1/node-checks", "/api/v1/node-scans", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
             try:
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
@@ -162,6 +163,10 @@ class Handler(BaseHTTPRequestHandler):
                     if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
                         raise ValueError("invalid_request")
                     operation_id = core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, data.get("stack"))
+                elif self.path == "/api/v1/node-scans":
+                    if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
+                        raise ValueError("invalid_request")
+                    operation_id = core_operations.start_node_vulnerability_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_vulnerability_check, data.get("stack"))
                 elif self.path == "/api/v1/project-operations":
                     if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
                         raise ValueError("invalid_request")

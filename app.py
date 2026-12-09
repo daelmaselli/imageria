@@ -33,6 +33,7 @@ from core import core_sources
 from core import core_scanning
 from core import core_credentials
 from core import core_renovate
+from core import core_lifecycle
 from core import core_publication
 from core import core_build
 from core import core_trials
@@ -181,7 +182,12 @@ def run_single_check(project, kind, release_lock=True):
 
 def run_node_check(stack=None, release_lock=True):
     return core_workers.run_node_check(stack, release_lock, active=set_active, db=db,
-        scan_image=scan_image, renovate_dockerfile=renovate_dockerfile, check_lock=CHECK_LOCK, log=log)
+        lifecycle_check=core_lifecycle.check_image, renovate_dockerfile=renovate_dockerfile, check_lock=CHECK_LOCK, log=log)
+
+
+def run_node_vulnerability_check(stack=None, release_lock=True):
+    return core_workers.run_node_vulnerability_check(stack, release_lock, active=set_active, db=db,
+        scan_image=scan_image, check_lock=CHECK_LOCK, log=log)
 
 
 def start_project_operation(name, kind):

@@ -115,6 +115,21 @@ def start_node_check(db, lock, worker, stack=None):
         raise
 
 
+def start_node_vulnerability_check(db, lock, worker, stack=None):
+    if not lock.acquire(blocking=False):
+        raise OperationError("operation_in_progress")
+    try:
+        if stack:
+            with db() as con:
+                known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
+            if not known:
+                raise OperationError("stack_not_found")
+        return _launch(db, lock, "node_trivy", stack, worker, (stack,))
+    except Exception:
+        lock.release()
+        raise
+
+
 def start_project_operation(projects, name, kind, db, lock, workers):
     if kind not in ("source", "image", "renovate", "build"):
         raise OperationError("invalid_operation")

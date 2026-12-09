@@ -45,6 +45,7 @@ def list_stacks(db, active=False, include_details=False):
         registry = _node_mapping(item.get("registry"), 'registry')
         original_scan = _normalized_scan(item.get("scan"), 'scan')
         scan = original_scan
+        lifecycle = _node_mapping(item.get("lifecycle"), 'lifecycle') or {"state": "unknown"}
         configured_scan = _normalized_scan(item.get("configured_scan"), 'configured scan')
         source = _node_mapping(item.get("source"), 'source') or {"kind": "unknown"}
         compose_tag = _node_mapping(item.get("compose_tag"), 'compose tag') or {"state": "unknown"}
@@ -61,7 +62,7 @@ def list_stacks(db, active=False, include_details=False):
             if registry.get("state") == "running":
                 registry = {"state": "unknown"}
             if scan.get("state") == "running":
-                scan = {"state": "error"}
+                scan = {"state": "error", "detail": "Trivy scan interrupted; run it again manually."}
             if configured_scan.get("state") == "running":
                 configured_scan = {"state": "error"}
             if compose_tag.get("state") == "running":
@@ -113,6 +114,7 @@ def list_stacks(db, active=False, include_details=False):
             "platform": {"os": item.get("os"), "architecture": item.get("arch"), "variant": item.get("variant")},
             "registry_state": registry.get("state", "unknown"),
             "scan_state": scan.get("state", "unknown"),
+            "lifecycle": {key: lifecycle.get(key) for key in ("state", "reference", "product", "cycle", "eol_date", "support_type", "source", "detail", "checks") if key in lifecycle},
             "operating_system": {"family": original_scan.get("family"), "release": original_scan.get("release"), "end_of_support": original_scan.get("eosl")},
             "vulnerabilities": (item.get("scan") or {}).get("counts"),
             "findings": scan.get("findings") or [],
@@ -131,7 +133,7 @@ def list_stacks(db, active=False, include_details=False):
         if include_details:
             # Only fields displayed in the dashboard are included. Compose file
             # paths are necessary to identify a proposed source change.
-            detail_keys = ("registry", "scan", "configured_scan", "renovate", "base_digest", "from_pull_check", "compose_tag",
+            detail_keys = ("registry", "scan", "lifecycle", "configured_scan", "renovate", "base_digest", "from_pull_check", "compose_tag",
                            "candidate_check", "previous", "compose_files")
             service["details"] = {key: item[key] for key in detail_keys if key in item}
             if from_pull:

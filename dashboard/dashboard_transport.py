@@ -71,7 +71,7 @@ class DashboardFallback:
         self.wfile.write(body)
 
     def legacy_post(self):
-        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check", "/node-check"):
+        if self.path in ("/credentials", "/publish-preview", "/publish", "/renovate", "/source-check", "/trivy-check", "/node-check", "/node-scan"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384:
@@ -86,6 +86,14 @@ class DashboardFallback:
                     except core_operations.OperationError as exc:
                         raise ValueError({"operation_in_progress": "An operation is already in progress.", "stack_not_found": "Stack is not in the inventory; run a full inventory."}[exc.code]) from exc
                     self.page("Stack check started: no container will be updated or restarted.", watch_check=True)
+                    return
+                if self.path == "/node-scan":
+                    try:
+                        stack = fields.get("stack", [""])[0] or None
+                        core_operations.start_node_vulnerability_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_vulnerability_check, stack)
+                    except core_operations.OperationError as exc:
+                        raise ValueError({"operation_in_progress": "An operation is already in progress.", "stack_not_found": "Stack is not in the inventory; run a full inventory."}[exc.code]) from exc
+                    self.page("Trivy vulnerability scan started; no container will be updated or restarted.", watch_check=True)
                     return
                 if self.path in ("/source-check", "/trivy-check", "/renovate"):
                     kind = {"/source-check": "source", "/trivy-check": "image", "/renovate": "renovate"}[self.path]

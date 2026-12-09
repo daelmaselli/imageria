@@ -108,6 +108,10 @@ document.addEventListener('submit', async (event) => {
     endpoint = '/api/v1/node-checks';
     const stack = fields.get('stack');
     payload = stack ? {stack} : {};
+  } else if (path === '/node-scan') {
+    endpoint = '/api/v1/node-scans';
+    const stack = fields.get('stack');
+    payload = stack ? {stack} : {};
   } else if (path === '/check') {
     endpoint = '/api/v1/project-checks';
     payload = {};

@@ -3,6 +3,8 @@
 
 def assess(item, registry, scan, source, base, compose_tag, stale_registry=False):
     registry_state = registry.get("state", "unknown")
+    lifecycle = item.get("lifecycle") or {}
+    lifecycle_state = lifecycle.get("state", "unknown")
     scan_state = scan.get("state")
     tag_state = compose_tag.get("state", "unknown")
     from_pull = item.get("from_pull_check") or {"state": "unknown"}
@@ -11,8 +13,7 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
     origin_unknown = not local and not third_party
     needs_update = (base.get("state") == "changed" or from_pull.get("state") == "pull_required") if local else pull_confirmed if third_party else False
-    lifecycle_checked = (scan_state == "complete" and type(scan.get("eosl")) is bool
-                         and scan.get("method") != "container_rootfs")
+    lifecycle_checked = lifecycle_state in ("supported", "unsupported")
     # For local builds, a complete FROM tag comparison answers the actionable
     # question: would --pull select a newer base? Provenance remains separate
     # evidence and is shown as an additional limitation when unavailable.
@@ -29,13 +30,13 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     extra_incomplete = True if local else tag_state not in ("complete", "updates")
     if origin_unknown or (local and any(m.get("pinned") for m in base.get("materials") or [])):
         extra_incomplete = True
-    if scan_state == "complete" and scan.get("eosl") is True:
+    if lifecycle_state == "unsupported":
         status = "end_of_support"
     elif needs_update:
         # A pull or rebuild using the current tag is a maintenance action,
         # but it does not require changing the configured tag.
         status = "update_available"
-    elif registry_state == "running" or scan_state == "running" or tag_state == "running" or source.get("kind") == "checking":
+    elif registry_state == "running" or tag_state == "running" or source.get("kind") == "checking":
         status = "running"
     elif not core_complete:
         status = "incomplete"
@@ -43,4 +44,5 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
         status = "ok"
     return {"status": status, "local": local, "third_party": third_party,
             "origin_unknown": origin_unknown, "pull_confirmed": pull_confirmed,
-            "core_complete": core_complete, "extra_incomplete": extra_incomplete}
+            "core_complete": core_complete, "extra_incomplete": extra_incomplete,
+            "lifecycle_state": lifecycle_state}

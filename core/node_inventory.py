@@ -526,7 +526,7 @@ def verify_tag_candidate(reference, item, scan_image):
         return {"state": "unknown", "reference": reference, "detail": "Could not verify the candidate image for this platform."}
 
 
-def perform(db, scan_image, stack=None, renovate=None):
+def perform(db, lifecycle_check, stack=None, renovate=None):
     """Refresh only the requested stack; preserve all other observations."""
     try:
         all_items = inventory()
@@ -543,17 +543,20 @@ def perform(db, scan_image, stack=None, renovate=None):
                         con.execute("DELETE FROM node_containers WHERE id=?", (ident,))
             for item in items:
                 previous = old.get(item["id"])
-                if previous and previous.get("image_id") == item["image_id"] and previous.get("reference") == item["reference"]:
-                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "configured_scan", "compose_tag", "checked")}
+                same_image = bool(previous and previous.get("image_id") == item["image_id"] and previous.get("reference") == item["reference"])
+                if same_image:
+                    snapshot = {key: previous.get(key) for key in ("registry", "scan", "lifecycle", "configured_scan", "compose_tag", "checked")}
                     item["previous"] = previous.get("previous") or snapshot
-                item.update(registry={"state": "running"}, scan={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
+                item.update(registry={"state": "running"}, source={"kind": "checking"}, renovate={"state": "running"}, compose_tag={"state": "running"})
+                item["scan"] = (previous or {}).get("scan") if same_image else None
+                item["scan"] = item["scan"] or {"state": "not_scanned", "detail": "Run a Trivy scan manually to inspect vulnerabilities."}
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (item["id"], json.dumps(item)))
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("running", "Inventory collected; checks in progress." if not stack else "Stack " + stack + " check in progress.", time.time()))
         from core import base_inspection
         from core import compose_renovate
         cache, scans, sources, renovations, origins, groups, tag_checks = {}, {}, {}, {}, {}, {}, {}
         from_pull_cache = {}
-        runtime_tag_checks, candidate_checks = {}, {}
+        runtime_tag_checks = {}
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             if source_key not in sources:
@@ -613,10 +616,16 @@ def perform(db, scan_image, stack=None, renovate=None):
                         source.get("from_references", []), item,
                         source.get("from_unchecked", []) if source.get("dockerfile") else
                         ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache)
+                    item["lifecycle"] = lifecycle_check(
+                        item["reference"],
+                        from_references=[check.get("reference", "") for check in item["from_pull_check"].get("checks", [])],
+                        origin="local",
+                        incomplete=bool(item["from_pull_check"].get("unchecked") or item["from_pull_check"].get("state") == "unknown"))
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
                     item["from_pull_check"] = {"state": "unknown", "checks": [], "unchecked": [],
                                                 "detail": "Docker does not confirm that the running image came from the configured build."}
+                    item["lifecycle"] = {"state": "unknown", "detail": "The running image origin could not be verified."}
             else:
                 if origin == "remote" and (not item.get("repo_digests") or not item.get("descriptor")):
                     pull_identity = base_inspection.docker_pull_identity(item)
@@ -628,18 +637,10 @@ def perform(db, scan_image, stack=None, renovate=None):
                     cache[key] = compare_registry(item)
                 item["registry"] = cache[key]
                 item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
-            if item["image_id"] not in scans:
-                scans[item["image_id"]] = scan_local(item, scan_image)
-            item["scan"] = scans[item["image_id"]]
-            if item.get("image_relation") in ("different", "runtime_missing") and item.get("configured_image_available") is True and item.get("configured_image_id"):
-                configured_id = item["configured_image_id"]
-                if configured_id not in scans:
-                    configured_item = {**item, "image_id": configured_id, "image_available": True}
-                    scans[configured_id] = scan_local(configured_item, scan_image)
-                item["configured_scan"] = scans[configured_id]
-            # When the OS is EOL, find an alternative even if the Compose file
-            # is unavailable; this is advice about the observed reference only.
-            if origin == "remote" and item["scan"].get("state") == "complete" and item["scan"].get("eosl") is True:
+                item["lifecycle"] = lifecycle_check(item["reference"], origin="remote")
+            # When the current product release is out of support, find an
+            # alternative tag. Vulnerability scanning is a separate action.
+            if item["lifecycle"].get("state") == "unsupported" and origin == "remote":
                 tag = item["compose_tag"]
                 if tag.get("state") == "unknown":
                     if item["reference"] not in runtime_tag_checks:
@@ -647,16 +648,9 @@ def perform(db, scan_image, stack=None, renovate=None):
                         runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
                     tag = item["compose_tag"] = runtime_tag_checks[item["reference"]]
                 updates = tag.get("updates") or []
-                if updates:
-                    candidate = updates[0].get("new", "")
-                    candidate_key = (candidate, item.get("os"), item.get("arch"), item.get("variant"))
-                    if candidate_key not in candidate_checks:
-                        log.info("%s/%s: checking the first Renovate candidate with Trivy", item["project"], item["service"])
-                        candidate_checks[candidate_key] = verify_tag_candidate(candidate, item, scan_image)
-                    item["candidate_check"] = candidate_checks[candidate_key]
             item["checked"] = time.time()
             tag_state = item["compose_tag"].get("state")
-            if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["scan"].get("state") == "complete" and tag_state in ("complete", "updates", "not_applicable"):
+            if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["lifecycle"].get("state") in ("supported", "unsupported") and tag_state in ("complete", "updates", "not_applicable"):
                 item.pop("previous", None)
             with db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
@@ -667,3 +661,25 @@ def perform(db, scan_image, stack=None, renovate=None):
         with db() as con:
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("error", "Inventory interrupted: check Docker access and logs; previous results remain visible.", time.time()))
         raise
+
+
+def scan_existing(db, scan_image, stack=None):
+    """Run Trivy explicitly against the last inventoried images."""
+    with db() as con:
+        rows = [(row[0], json.loads(row[1])) for row in con.execute("SELECT id, data FROM node_containers")]
+    selected = [(ident, item) for ident, item in rows if stack is None or item.get("project") == stack]
+    if not selected:
+        raise ValueError("No inventoried Compose containers found; run an inventory check first.")
+    results = {}
+    for ident, item in selected:
+        item["scan"] = {"state": "running", "detail": "Trivy vulnerability scan in progress."}
+        with db() as con:
+            con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), ident))
+        cache_key = item.get("image_id") if item.get("image_available") is not False else ident
+        if cache_key not in results:
+            results[cache_key] = scan_local(item, scan_image)
+        item["scan"] = results[cache_key]
+        item["scan_checked"] = time.time()
+        with db() as con:
+            con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), ident))
+    return True
