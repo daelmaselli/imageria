@@ -1,10 +1,14 @@
 """Product release lifecycle lookups via endoflife.date, independent of Trivy."""
 from datetime import date, datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
+import csv
+import io
 import json
+import os
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -13,19 +17,18 @@ from urllib.request import Request, urlopen
 API = "https://endoflife.date/api/v1"
 TIMEOUT = 8
 CACHE_SECONDS = 24 * 60 * 60
+UPCOMING_CACHE_SECONDS = 36 * 60 * 60
+UPCOMING_MAX_STALE_SECONDS = 7 * 24 * 60 * 60
 _lock = threading.Lock()
 _cycles = {}
 _failures = {}
-_upcoming_rows = None
-_upcoming_expires = 0
-_upcoming_failure_until = 0
 
 PROVIDERS = {
     "endoflife.date": "https://endoflife.date/",
     "end-of-life.org": "https://end-of-life.org/",
     "Upcoming EoL": "https://www.upcomingeol.com/more-data",
 }
-UPCOMING_FEED = "https://spreadsheets.google.com/feeds/list/1sufF_TnsBvdVRQq8j77SsFr_0q_6yDtCkMAJWcM2kQ4/od6/public/basic?alt=json"
+UPCOMING_CSV = "https://docs.google.com/spreadsheets/d/1sufF_TnsBvdVRQq8j77SsFr_0q_6yDtCkMAJWcM2kQ4/export?format=csv"
 
 # Explicit aliases cover common namespaced/renamed images. Single-component
 # official image names may also use an exact endoflife.date product slug.
@@ -125,41 +128,58 @@ def _load_cycles(provider, product, now):
     return result
 
 
-def _flatten_feed_value(value):
-    if isinstance(value, dict):
-        if "$t" in value:
-            return value.get("$t")
-        return " ".join(str(part) for part in value.values() if part is not None)
-    return value
+def _upcoming_cache_path():
+    return Path(os.environ.get("IMAGERIA_DATA", "/data")) / "cache" / "upcomingeol.csv"
 
 
-def _upcoming_feed(now):
-    global _upcoming_rows, _upcoming_expires, _upcoming_failure_until
-    with _lock:
-        if _upcoming_rows is not None and _upcoming_expires > now:
-            return _upcoming_rows
-        if _upcoming_failure_until > now:
-            raise ValueError("Upcoming EoL data is temporarily unavailable.")
-    try:
-        payload = _request_url(UPCOMING_FEED)
-        entries = ((payload.get("feed") or {}).get("entry"))
-        if not isinstance(entries, list):
-            raise ValueError("Upcoming EoL data is not in the expected public feed format.")
-        rows = []
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            rows.append({re.sub(r"[^a-z0-9]", "", str(key).lower().removeprefix("gsx$")): _flatten_feed_value(value)
-                         for key, value in entry.items()})
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError):
-        with _lock:
-            _upcoming_failure_until = now + 60
-        raise
-    with _lock:
-        _upcoming_failure_until = 0
-        _upcoming_rows = rows
-        _upcoming_expires = now + CACHE_SECONDS
+def _parse_upcoming_csv(content):
+    text = content.decode("utf-8-sig") if isinstance(content, bytes) else content
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise ValueError("Upcoming EoL CSV has no header row.")
+    rows = [{re.sub(r"[^a-z0-9]", "", str(key or "").lower()): (value or "").strip()
+             for key, value in row.items() if key is not None}
+            for row in reader]
+    if not rows:
+        raise ValueError("Upcoming EoL CSV contains no data rows.")
+    if not any(set(row) & {"software", "product", "productname", "application", "name", "title"} for row in rows):
+        raise ValueError("Upcoming EoL CSV has no recognized product column.")
     return rows
+
+
+def _load_upcoming_rows():
+    path = _upcoming_cache_path()
+    now = time.time()
+    cached_rows, cached_age = None, None
+    try:
+        cached_age = max(0, now - path.stat().st_mtime)
+        if cached_age <= UPCOMING_CACHE_SECONDS:
+            return _parse_upcoming_csv(path.read_bytes()), False
+        if cached_age <= UPCOMING_MAX_STALE_SECONDS:
+            cached_rows = _parse_upcoming_csv(path.read_bytes())
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeDecodeError, csv.Error, ValueError):
+        cached_rows = None
+        cached_age = None
+    try:
+        request = Request(UPCOMING_CSV, headers={"Accept": "text/csv", "User-Agent": "Imageria lifecycle checker (https://github.com/daelmaselli/imageria)"})
+        with urlopen(request, timeout=TIMEOUT) as response:
+            if response.status != 200:
+                raise ValueError("Upcoming EoL CSV returned an unexpected response.")
+            content = response.read(8 * 1024 * 1024 + 1)
+        if len(content) > 8 * 1024 * 1024:
+            raise ValueError("Upcoming EoL CSV is larger than the allowed cache size.")
+        rows = _parse_upcoming_csv(content)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".csv.tmp")
+        temporary.write_bytes(content)
+        os.replace(temporary, path)
+        return rows, False
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, UnicodeDecodeError, csv.Error) as exc:
+        if cached_rows is not None:
+            return cached_rows, f"The CSV refresh failed; using the last cached copy ({int(cached_age // 3600)} hours old): {exc}"
+        raise ValueError("Upcoming EoL CSV is unavailable and no recent cached copy can be used.") from exc
 
 
 def _cycle_for(tag, releases):
@@ -326,7 +346,7 @@ def _upcoming_product_names(product):
 
 def _check_upcoming(reference, product, repository, tag, today):
     try:
-        rows = _upcoming_feed(time.time())
+        rows, cache_notice = _load_upcoming_rows()
     except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         return {"provider": "Upcoming EoL", "state": "unavailable", "detail": str(exc), "source": PROVIDERS["Upcoming EoL"]}
     names = _upcoming_product_names(product)
@@ -349,9 +369,9 @@ def _check_upcoming(reference, product, repository, tag, today):
             return {"provider": "Upcoming EoL", "state": state, "reference": reference,
                     "product": product, "cycle": version, "support_end": end_date,
                     "source": PROVIDERS["Upcoming EoL"],
-                    "detail": "Upcoming EoL reports whether free security updates have ended."}
+                    "detail": "Upcoming EoL reports whether free security updates have ended." + (" " + cache_notice if cache_notice else "")}
     return {"provider": "Upcoming EoL", "state": "unmatched", "source": PROVIDERS["Upcoming EoL"],
-            "detail": "No exact product and release match was found in the published Upcoming EoL data."}
+            "detail": ("No exact product and release match was found in the published Upcoming EoL data." + (" " + cache_notice if cache_notice else ""))}
 
 
 def _check_provider(provider, product, reference, tag, today):
