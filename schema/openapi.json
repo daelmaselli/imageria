@@ -2189,6 +2189,30 @@
           "product": {"type": "string", "nullable": true},
           "cycle": {"type": "string", "nullable": true},
           "eol_date": {"type": "string", "format": "date", "nullable": true},
+          "is_eol": {"type": "boolean", "nullable": true},
+          "is_maintained": {"type": "boolean", "nullable": true},
+          "suggested_cycle": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string", "nullable": true},
+              "latest": {"type": "string", "nullable": true}
+            }
+          },
+          "suggested_cycles": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reference": {"type": "string", "nullable": true},
+                "name": {"type": "string", "nullable": true},
+                "latest": {"type": "string", "nullable": true}
+              }
+            }
+          },
           "support_type": {"type": "string", "nullable": true},
           "source": {"type": "string", "format": "uri", "nullable": true},
           "detail": {"type": "string", "nullable": true},

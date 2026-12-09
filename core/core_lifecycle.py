@@ -121,6 +121,37 @@ def _cycle_for(tag, releases):
     return max(candidates, key=lambda item: len(item.get("name", "")), default=None)
 
 
+def _newer_maintained_cycle(current, releases, today):
+    current_date = current.get("releaseDate")
+    if not isinstance(current_date, str):
+        return None
+    try:
+        current_date = date.fromisoformat(current_date)
+    except ValueError:
+        return None
+    candidates = []
+    for release in releases:
+        if release.get("name") == current.get("name") or release.get("isEol") is not False or release.get("isMaintained") is not True:
+            continue
+        release_date = release.get("releaseDate")
+        try:
+            release_date = date.fromisoformat(release_date) if isinstance(release_date, str) else None
+        except ValueError:
+            continue
+        if not release_date or release_date <= current_date:
+            continue
+        eol_date = release.get("eolFrom")
+        if isinstance(eol_date, str):
+            try:
+                if date.fromisoformat(eol_date) < today:
+                    continue
+            except ValueError:
+                continue
+        latest = release.get("latest") if isinstance(release.get("latest"), dict) else {}
+        candidates.append((release_date, {"name": release.get("name"), "latest": latest.get("name")}))
+    return max(candidates, key=lambda item: item[0], default=(None, None))[1]
+
+
 def check_reference(reference, *, today=None):
     """Return supported/unsupported only for a known image-to-product cycle."""
     checked_date = today or datetime.now(timezone.utc).date()
@@ -139,21 +170,45 @@ def check_reference(reference, *, today=None):
         return {"state": "unknown", "reference": reference, "product": product,
                 "detail": "The image tag does not match a known product release cycle."}
     eol_date = cycle.get("eolFrom")
-    if not isinstance(eol_date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eol_date):
+    detail = ""
+    if isinstance(eol_date, str):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eol_date):
+            return {"state": "unknown", "reference": reference, "product": product,
+                    "cycle": cycle.get("name"), "detail": "The published end-of-support date is invalid."}
+        try:
+            parsed_eol = date.fromisoformat(eol_date)
+        except ValueError:
+            return {"state": "unknown", "reference": reference, "product": product,
+                    "cycle": cycle.get("name"), "detail": "The published end-of-support date is invalid."}
+        state = "unsupported" if parsed_eol < checked_date else "supported"
+        detail = "Release cycle is out of security support." if state == "unsupported" else "Release cycle remains in support."
+    elif cycle.get("isEol") is True:
+        state = "unsupported"
+        detail = ("Release is marked end-of-life and no end date is published; the API still reports some maintenance or support."
+                  if cycle.get("isMaintained") is True else
+                  "Release is marked end-of-life; no end-of-support date is published.")
+    elif cycle.get("isMaintained") is True:
+        # Some products are explicitly maintained indefinitely and publish no
+        # end date (for example Apache HTTP Server 2.4). In that case the API's
+        # cycle flags provide a positive support signal.
+        state = "supported"
+        detail = "Release is actively maintained; no end-of-support date is published."
+    elif cycle.get("isMaintained") is False:
+        state = "unsupported"
+        detail = "Release is no longer maintained; no end-of-support date is published."
+    else:
         return {"state": "unknown", "reference": reference, "product": product,
-                "cycle": cycle.get("name"), "detail": "No end-of-support date is published for this release cycle."}
-    try:
-        parsed_eol = date.fromisoformat(eol_date)
-    except ValueError:
-        return {"state": "unknown", "reference": reference, "product": product,
-                "cycle": cycle.get("name"), "detail": "The published end-of-support date is invalid."}
-    state = "unsupported" if parsed_eol < checked_date else "supported"
+                "cycle": cycle.get("name"), "detail": "No end-of-support date or explicit maintained status is published for this release cycle."}
     labels = product_data.get("labels") if isinstance(product_data.get("labels"), dict) else {}
-    return {"state": state, "reference": reference, "product": product,
+    result = {"state": state, "reference": reference, "product": product,
             "cycle": cycle.get("name"), "eol_date": eol_date,
+            "is_eol": cycle.get("isEol"), "is_maintained": cycle.get("isMaintained"),
             "support_type": labels.get("eol") or "Support",
             "source": "https://endoflife.date/" + quote(product, safe=""),
-            "detail": "Release cycle is out of security support." if state == "unsupported" else "Release cycle remains in support."}
+            "detail": detail}
+    if state == "unsupported":
+        result["suggested_cycle"] = _newer_maintained_cycle(cycle, releases, checked_date)
+    return result
 
 
 def check_image(reference, *, from_references=None, origin="remote", incomplete=False):
@@ -173,6 +228,8 @@ def check_image(reference, *, from_references=None, origin="remote", incomplete=
     else:
         state = "unknown"
     return {"state": state, "reference": reference, "checks": checks,
+            "suggested_cycles": [{"reference": check.get("reference"), **check["suggested_cycle"]}
+                                 for check in checks if check.get("suggested_cycle")],
             "detail": ("At least one external build image source is out of security support." if state == "unsupported"
                        else "All external build image sources remain in support." if state == "supported"
                        else "One or more external build image sources could not be matched to lifecycle data.")}

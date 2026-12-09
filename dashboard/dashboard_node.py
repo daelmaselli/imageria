@@ -53,9 +53,16 @@ def node_next_steps(local, registry_state, scan, lifecycle, base, renovation, co
     if local and confirmed_from_updates(renovation) and base.get("state") == "changed":
         actions.append("Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.")
     if lifecycle.get("state") == "unsupported":
-        actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is out of security support (end date {lifecycle.get('eol_date', 'unknown')}). Move to a supported release.")
+        if lifecycle.get("eol_date"):
+            actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is out of security support (end date {lifecycle['eol_date']}). Move to a supported release.")
+        else:
+            actions.append(f"{lifecycle.get('product', 'Image')} release {lifecycle.get('cycle', '')} is marked out of support. Move to a supported release.")
         if local:
             actions.append("For a local build, update the Dockerfile image sources and rebuild before applying it.")
+        lifecycle_candidates = lifecycle.get("suggested_cycles") or ([{"name": lifecycle["suggested_cycle"].get("name"), "latest": lifecycle["suggested_cycle"].get("latest"), "reference": lifecycle.get("reference")}] if lifecycle.get("suggested_cycle") else [])
+        for suggestion in lifecycle_candidates:
+            latest = f" (latest release {suggestion.get('latest')})" if suggestion.get("latest") else ""
+            actions.append(f"A newer maintained lifecycle cycle is available: {suggestion.get('name', '')}{latest}. Verify the matching image tag and compatibility before updating.")
     if scan.get("method") == "container_rootfs":
         missing.append("The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes.")
     if not local and not origin_unknown and compose_tag.get("updates"):
@@ -262,8 +269,27 @@ def render_node(active, run, items, csrf_token):
                 previous_html += f'<p>Previous Compose Renovate check: {escape(old_tag.get("state"))}; previous result, not confirmed by the new check.</p>' + (f'<ul>{old_updates}</ul>' if old_updates else '')
         distro = f'{escape(scan.get("family"))} {escape(scan.get("release"))}' if scan.get("family") else "Unidentified"
         eosl = "Out of support according to lifecycle data" if lifecycle.get("state") == "unsupported" else "Supported according to lifecycle data" if lifecycle.get("state") == "supported" else "Lifecycle support unverified"
+        lifecycle_summary = ""
+        lifecycle_candidates = lifecycle.get("suggested_cycles") or ([{"name": lifecycle["suggested_cycle"].get("name"), "latest": lifecycle["suggested_cycle"].get("latest"), "reference": lifecycle.get("reference")}] if lifecycle.get("suggested_cycle") else [])
+        if lifecycle.get("product"):
+            product = escape(lifecycle.get("product"))
+            cycle = escape(lifecycle.get("cycle", ""))
+            if lifecycle.get("eol_date"):
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · {escape(lifecycle.get("support_type", "Support"))} ends: {escape(lifecycle["eol_date"])}</p>'
+            elif lifecycle.get("is_eol") is True and lifecycle.get("is_maintained") is True:
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} is EOL, but some level of support remains; no end date published.</p>'
+            elif lifecycle.get("is_eol") is True:
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} is marked EOL; no end date published.</p>'
+            elif lifecycle.get("is_maintained") is True:
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · {escape(lifecycle.get("support_type", "Support"))}: actively maintained; no end date published.</p>'
+            else:
+                lifecycle_summary = f'<p>Product: {product} · release: {cycle} · no end date published.</p>'
+        lifecycle_suggestions = ("<p><b>Newer maintained lifecycle cycles (check image tags and compatibility):</b></p><ul>" + "".join(
+            f'<li>{"<code>" + escape(item.get("reference")) + "</code> → " if item.get("reference") else ""}{escape(item.get("name", ""))}{" · latest release " + escape(item.get("latest")) if item.get("latest") else ""}</li>'
+            for item in lifecycle_candidates) + "</ul>") if lifecycle_candidates else ""
         lifecycle_html = (f'<section><h4>Release lifecycle · endoflife.date</h4><p><b>{escape(lifecycle.get("state", "unknown"))}</b> · {escape(lifecycle.get("detail", ""))}</p>'
-                          + (f'<p>Product: {escape(lifecycle.get("product"))} · release: {escape(lifecycle.get("cycle", ""))} · {escape(lifecycle.get("support_type", "Support"))} ends: {escape(lifecycle.get("eol_date", "unavailable"))}</p>' if lifecycle.get("product") else '')
+                          + lifecycle_summary
+                          + lifecycle_suggestions
                           + (f'<p><a href="{escape(lifecycle.get("source"))}" target="_blank" rel="noopener">Lifecycle source</a></p>' if lifecycle.get("source") else '') + '</section>')
         digests = f'<p>Remote manifest digest: <code>{escape(registry["remote_manifest"])}</code><br>Remote configuration digest: <code>{escape(registry["remote_config"])}</code></p>' if registry.get("remote_manifest") else ''
         cves = f'<details class="vulnerabilities" data-detail="cves-{escape(item["id"])}"><summary>CVE details (first {len(findings)})</summary><ul>{findings_html}</ul></details>' if findings else ''

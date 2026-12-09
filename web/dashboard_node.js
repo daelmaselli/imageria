@@ -13,6 +13,7 @@ function renderNode(model, status, csrf) {
   function steps(s, registry, scan, lifecycle, base, renovation, tag, candidate, files, fromPull) {
     const {local, origin_unknown: unknown, core_complete: complete} = s.assessment;
     const actions = [], missing = [], rs = registry.state || 'unknown';
+    const lifecycleCandidates = lifecycle.suggested_cycles || (lifecycle.suggested_cycle ? [{reference:lifecycle.reference, ...lifecycle.suggested_cycle}] : []);
     const alreadyPulled = s.configured_image_id && s.configured_image_id === registry.remote_config && s.configured_image_id !== s.image_id;
     const confirmed = (renovation.updates || []).some(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
     if (!local && !unknown && rs === 'changed') actions.push(dashboardText(alreadyPulled ? 'The current registry image is already present locally, but the running container still uses the previous image. Recreate the service to use it, then repeat the check. Imageria does not restart services.' : 'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.'));
@@ -24,8 +25,11 @@ function renderNode(model, status, csrf) {
     else if (local && pullState === 'pull_required') actions.push(dashboardText('A Dockerfile image source differs from the local image. Rebuild with --pull to use the current registry image, then scan again.'));
     if (local && confirmed && base.state === 'changed') actions.push(dashboardText('Renovate suggests a new tag for a base that has changed in the registry: review it, then consider a local rebuild and a new scan.'));
     if (lifecycle.state === 'unsupported') {
-      actions.push(dashboardFormat('The {product} release {cycle} is out of security support (end date {date}). Move to a supported release.', {product: lifecycle.product || dashboardText('image'), cycle: lifecycle.cycle || '', date: lifecycle.eol_date || ''}));
+      actions.push(lifecycle.eol_date
+        ? dashboardFormat('The {product} release {cycle} is out of security support (end date {date}). Move to a supported release.', {product: lifecycle.product || dashboardText('image'), cycle: lifecycle.cycle || '', date: lifecycle.eol_date})
+        : dashboardFormat('The {product} release {cycle} is marked out of support. Move to a supported release.', {product: lifecycle.product || dashboardText('image'), cycle: lifecycle.cycle || ''}));
       if (local) actions.push(dashboardText('For a local build, update the Dockerfile image sources and rebuild before applying it.'));
+      for (const suggestion of lifecycleCandidates) actions.push(dashboardFormat('A newer maintained lifecycle cycle is available: {cycle}{latest}. Verify the matching image tag and compatibility before updating.', {cycle:suggestion.name || '',latest:suggestion.latest ? ` (latest release ${suggestion.latest})` : ''}));
     }
     if (scan.method === 'container_rootfs') missing.push(dashboardText('The image itself is unavailable; this scan covers the exported container filesystem and excludes mounted volumes.'));
     if (!local && !unknown && tag.updates?.length) {
@@ -136,7 +140,18 @@ function renderNode(model, status, csrf) {
     }
     const system = scan.family ? `${esc(scan.family)} ${esc(scan.release)}` : esc(dashboardText('Unidentified'));
     const support = lifecycle.state === 'unsupported' ? dashboardText('Out of support according to lifecycle data') : lifecycle.state === 'supported' ? dashboardText('Supported according to lifecycle data') : dashboardText('Lifecycle support unverified');
-    const lifecycleHtml = `<section><h4>${esc(dashboardText('Release lifecycle · endoflife.date'))}</h4><p><b>${esc(dashboardText(lifecycle.state || 'unknown'))}</b> · ${esc(lifecycle.detail || '')}</p>${lifecycle.product ? `<p>${esc(dashboardFormat('Product: {product} · release: {cycle} · {support_type} ends: {date}', {product:lifecycle.product,cycle:lifecycle.cycle || '',support_type:lifecycle.support_type || dashboardText('Support'),date:lifecycle.eol_date || 'unavailable'}))}</p>` : ''}${lifecycle.source ? `<p><a href="${esc(lifecycle.source)}" target="_blank" rel="noopener">${esc(dashboardText('Lifecycle source'))}</a></p>` : ''}</section>`;
+    const lifecycleSummary = !lifecycle.product ? '' : lifecycle.eol_date
+      ? dashboardFormat('Product: {product} · release: {cycle} · {support_type} ends: {date}', {product:lifecycle.product,cycle:lifecycle.cycle || '',support_type:lifecycle.support_type || dashboardText('Support'),date:lifecycle.eol_date})
+      : lifecycle.is_eol === true && lifecycle.is_maintained === true
+        ? dashboardFormat('Product: {product} · release: {cycle} is EOL, but some level of support remains; no end date published.', {product:lifecycle.product,cycle:lifecycle.cycle || ''})
+        : lifecycle.is_eol === true
+          ? dashboardFormat('Product: {product} · release: {cycle} is marked EOL; no end date published.', {product:lifecycle.product,cycle:lifecycle.cycle || ''})
+          : lifecycle.is_maintained === true
+            ? dashboardFormat('Product: {product} · release: {cycle} · {support_type}: actively maintained; no end date published.', {product:lifecycle.product,cycle:lifecycle.cycle || '',support_type:lifecycle.support_type || dashboardText('Support')})
+            : dashboardFormat('Product: {product} · release: {cycle} · no end date published.', {product:lifecycle.product,cycle:lifecycle.cycle || ''});
+    const lifecycleCandidates = lifecycle.suggested_cycles || (lifecycle.suggested_cycle ? [{reference:lifecycle.reference, ...lifecycle.suggested_cycle}] : []);
+    const lifecycleSuggestions = lifecycleCandidates.length ? `<p><b>${esc(dashboardText('Newer maintained lifecycle cycles (check image tags and compatibility):'))}</b></p><ul>${lifecycleCandidates.map(item => `<li>${item.reference ? `<code>${esc(item.reference)}</code> → ` : ''}${esc(item.name || '')}${item.latest ? ` · ${esc(dashboardFormat('latest release {version}', {version:item.latest}))}` : ''}</li>`).join('')}</ul>` : '';
+    const lifecycleHtml = `<section><h4>${esc(dashboardText('Release lifecycle · endoflife.date'))}</h4><p><b>${esc(dashboardText(lifecycle.state || 'unknown'))}</b> · ${esc(lifecycle.detail || '')}</p>${lifecycleSummary ? `<p>${esc(lifecycleSummary)}</p>` : ''}${lifecycleSuggestions}${lifecycle.source ? `<p><a href="${esc(lifecycle.source)}" target="_blank" rel="noopener">${esc(dashboardText('Lifecycle source'))}</a></p>` : ''}</section>`;
     const candidateHtml = candidate.state === 'complete' ? `<p>${dashboardMarkup('Verified candidate digest: {digest} · platform: {platform}. A scan does not verify service compatibility or behavior.', {digest: candidate.digest, platform: candidate.platform}, ['digest'])}</p>` : '';
     const platform = `${esc(s.platform.os || '?')}/${esc(s.platform.architecture || '?')}${s.platform.variant ? '/' + esc(s.platform.variant) : ''}`;
     const containerState = s.container_running === true ? 'Running' : s.container_running === false ? 'Not running' : 'State unavailable';
