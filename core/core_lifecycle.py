@@ -424,11 +424,12 @@ def check_reference(reference, *, today=None, image_version=None):
                 "version_source": version_source,
                 "sources": results, "discrepancy": False,
                 "detail": "No lifecycle source found an exact product and release match."}
+    # Only exact matches with an actual, conflicting support conclusion count
+    # as a disagreement. An unmatched/unavailable source has no opinion, and
+    # different milestone dates do not conflict when both sources agree on
+    # whether support has ended; the source-by-source details retain those dates.
     states = {item["state"] for item in matches}
-    date_values = {item.get("support_end") for item in matches if item.get("support_end")}
-    flag_values = {(item.get("is_eol"), item.get("is_maintained")) for item in matches
-                   if item.get("is_eol") is not None or item.get("is_maintained") is not None}
-    discrepancy = len(states) > 1 or len(date_values) > 1 or len(flag_values) > 1
+    discrepancy = len(states) > 1
     # A reported end of support is actionable even when another catalog says
     # otherwise; retain the conservative status and surface the disagreement.
     state = "unsupported" if "unsupported" in states else "supported"
