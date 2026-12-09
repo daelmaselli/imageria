@@ -19,6 +19,7 @@ TIMEOUT = 8
 CACHE_SECONDS = 24 * 60 * 60
 UPCOMING_CACHE_SECONDS = 36 * 60 * 60
 UPCOMING_MAX_STALE_SECONDS = 7 * 24 * 60 * 60
+FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "master", "develop", "testing", "canary"}
 _lock = threading.Lock()
 _cycles = {}
 _failures = {}
@@ -69,14 +70,16 @@ def _request(path):
 
 
 def _reference_parts(reference):
-    if not isinstance(reference, str) or "@" in reference:
+    if not isinstance(reference, str) or not reference.strip():
         return None, None
-    last = reference.rsplit("/", 1)[-1]
+    name = reference.split("@", 1)[0]
+    digest_only = "@" in reference and ":" not in name.rsplit("/", 1)[-1]
+    last = name.rsplit("/", 1)[-1]
     if ":" in last:
         tag = last.rsplit(":", 1)[1]
-        repository = reference[:-(len(tag) + 1)]
+        repository = name[:-(len(tag) + 1)]
     else:
-        repository, tag = reference, "latest"
+        repository, tag = name, None if digest_only else "latest"
     repository = repository.lower()
     if repository.startswith("docker.io/"):
         repository = repository[10:]
@@ -88,6 +91,8 @@ def _reference_parts(reference):
 
 
 def _product_for(repository):
+    if not isinstance(repository, str) or not repository:
+        return None
     if repository in IMAGE_PRODUCTS:
         return IMAGE_PRODUCTS[repository]
     # For single-component official image names, the exact product slug is a
@@ -390,18 +395,33 @@ def _check_provider(provider, product, reference, tag, today):
     return _lifecycle_result(provider, product, product_data, cycle, reference, today)
 
 
-def check_reference(reference, *, today=None):
+def _valid_image_version(value):
+    return isinstance(value, str) and len(value) <= 128 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", value) is not None
+
+
+def check_reference(reference, *, today=None, image_version=None):
     """Aggregate public lifecycle sources; a single exact match is sufficient."""
     checked_date = today or datetime.now(timezone.utc).date()
     repository, tag = _reference_parts(reference)
     product = _product_for(repository)
-    if not product or not tag or tag == "latest":
+    if not product:
         return {"state": "unknown", "reference": reference, "detail": "No reliable product and release-cycle mapping is available."}
+    version_source = None
+    if not tag or tag.lower() in FLOATING_TAGS:
+        if _valid_image_version(image_version):
+            tag = image_version
+            version_source = "org.opencontainers.image.version"
+        else:
+            mutable = "This mutable tag" if tag else "This digest-pinned reference"
+            return {"state": "unknown", "reference": reference, "product": product, "tag": tag,
+                    "detail": f"{mutable} does not identify a release cycle. The registry digest check can still detect image updates; lifecycle support needs an exact version from the image's org.opencontainers.image.version label."}
     with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as workers:
         results = list(workers.map(lambda provider: _check_provider(provider, product, reference, tag, checked_date), PROVIDERS))
     matches = [item for item in results if item.get("state") in ("supported", "unsupported")]
     if not matches:
         return {"state": "unknown", "reference": reference, "product": product,
+                "tag": _reference_parts(reference)[1], "resolved_version": tag,
+                "version_source": version_source,
                 "sources": results, "discrepancy": False,
                 "detail": "No lifecycle source found an exact product and release match."}
     states = {item["state"] for item in matches}
@@ -420,32 +440,52 @@ def check_reference(reference, *, today=None):
             suggestions.append({"reference": reference, **suggestion})
     detail = ("Lifecycle sources disagree; an end-of-support result is treated conservatively as requiring action."
               if discrepancy else primary.get("detail", "Lifecycle status matched."))
-    return {**primary, "state": state, "sources": results, "discrepancy": discrepancy,
+    return {**primary, "state": state, "tag": _reference_parts(reference)[1], "resolved_version": tag,
+            "version_source": version_source, "sources": results, "discrepancy": discrepancy,
             "suggested_cycles": suggestions, "detail": detail}
 
 
-def check_image(reference, *, from_references=None, origin="remote", incomplete=False):
+def check_image(reference, *, from_references=None, origin="remote"):
     """Check a published image tag or all external FROM sources of a local build."""
     if origin != "local":
         return check_reference(reference)
-    refs = list(dict.fromkeys(ref for ref in (from_references or []) if isinstance(ref, str)))
-    if not refs:
+    entries, seen = [], set()
+    for entry in from_references or []:
+        image_version = None
+        if isinstance(entry, dict):
+            ref, source = entry.get("reference"), entry.get("source", "FROM")
+            image_version = entry.get("image_version")
+        else:
+            ref, source = entry, "FROM"
+        if not isinstance(ref, str) or not ref.strip():
+            continue
+        ref = ref.strip()
+        key = (ref, source)
+        if key not in seen:
+            seen.add(key)
+            entries.append({"reference": ref, "source": source, "image_version": image_version})
+    if not entries:
         return {"state": "unknown", "reference": reference,
                 "detail": "No external Dockerfile image sources are available for lifecycle verification."}
-    checks = [check_reference(ref) for ref in refs]
-    states = {item.get("state") for item in checks}
+    checks = [{"source_type": entry["source"], **check_reference(entry["reference"], image_version=entry["image_version"])} for entry in entries]
+    # COPY --from sources are included in build freshness checks, but they do
+    # not define the operating-system base of the resulting image. Keep their
+    # lifecycle results visible without letting utility/tool images decide
+    # whether the runtime base is supported.
+    base_checks = [item for item in checks if item.get("source_type") == "FROM"]
+    states = {item.get("state") for item in base_checks}
     if "unsupported" in states:
         state = "unsupported"
-    elif states == {"supported"} and not incomplete:
+    elif states == {"supported"}:
         state = "supported"
     else:
         state = "unknown"
     return {"state": state, "reference": reference, "checks": checks,
             "discrepancy": any(item.get("discrepancy") for item in checks),
-            "sources": [{"reference": item.get("reference"), **source}
+            "sources": [{"reference": item.get("reference"), "source_type": item.get("source_type"), **source}
                        for item in checks for source in item.get("sources", [])],
             "suggested_cycles": [{"reference": check.get("reference"), **suggestion}
                                  for check in checks for suggestion in check.get("suggested_cycles", [])],
-            "detail": ("At least one external build image source is out of security support." if state == "unsupported"
-                       else "All external build image sources remain in support." if state == "supported"
-                       else "One or more external build image sources could not be matched to lifecycle data.")}
+            "detail": ("At least one Dockerfile FROM base is out of security support." if state == "unsupported"
+                       else "All matched Dockerfile FROM bases remain in support." if state == "supported"
+                       else "One or more Dockerfile FROM bases could not be matched to lifecycle data.")}

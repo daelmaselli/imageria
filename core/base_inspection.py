@@ -265,6 +265,11 @@ def compare_from_reference(reference, item, platform=None):
             else:
                 raise
         local_id = local.get('Id', '') if isinstance(local, dict) else ''
+        local_config = (local.get('Config') or {}) if isinstance(local, dict) else {}
+        local_labels = local_config.get('Labels') or {}
+        local_version = local_labels.get('org.opencontainers.image.version')
+        if not isinstance(local_version, str) or len(local_version) > 128:
+            local_version = None
         if local_id and not node.DIGEST.fullmatch(local_id):
             raise ValueError('local image identity unavailable')
         if local_id and (local.get('Os') != selected_platform.get('os')
@@ -281,6 +286,7 @@ def compare_from_reference(reference, item, platform=None):
             state = 'current'
             detail = 'No local copy is available; Docker will fetch the registry image during the build.'
         return {'reference': reference, 'state': state, 'local_config': local_id,
+                'image_version': local_version,
                 'remote_config': config, 'remote_manifest': top,
                 'platform_manifest': selected, 'platform': selected_platform,
                 'local_missing': not bool(local_id), 'detail': detail}

@@ -302,15 +302,18 @@ def render_node(active, run, items, csrf_token):
             for item in lifecycle_candidates) + "</ul>") if lifecycle_candidates else ""
         lifecycle_sources = lifecycle.get("sources") or []
         lifecycle_source_html = "<h4>Source-by-source results</h4><ul>" + "".join(
-            f'<li><a href="{escape(source.get("source") or "#")}" target="_blank" rel="noopener">{escape(source.get("provider", "Lifecycle source"))}</a>: <b>{escape(source.get("state", "unknown"))}</b>'
+            f'<li>{escape(source.get("source_type", "FROM"))} <code>{escape(source.get("reference", ""))}</code> · <a href="{escape(source.get("source") or "#")}" target="_blank" rel="noopener">{escape(source.get("provider", "Lifecycle source"))}</a>: <b>{escape(source.get("state", "unknown"))}</b>'
             + (f' · {escape(source.get("support_type", "Support"))} ends {escape(source.get("support_end"))}' if source.get("support_end") else "")
             + (f' · EOL {escape(source.get("eol_date"))}' if source.get("eol_date") and source.get("eol_date") != source.get("support_end") else "")
             + (f' · {escape(source.get("detail"))}' if source.get("detail") else "") + "</li>"
             for source in lifecycle_sources) + "</ul>" if lifecycle_sources else ""
         lifecycle_discrepancy = ('<p class="warning-text"><b>Data discrepancy:</b> Lifecycle sources disagree. An end-of-support result is treated conservatively; review each source before acting.</p>'
                                  if lifecycle.get("discrepancy") else "")
+        lifecycle_resolution = (f'<p>Mutable tag <code>{escape(lifecycle.get("tag"))}</code> resolved to image version <code>{escape(lifecycle.get("resolved_version"))}</code> from <code>{escape(lifecycle.get("version_source"))}</code>.</p>'
+                               if lifecycle.get("version_source") and lifecycle.get("resolved_version") else "")
         lifecycle_html = (f'<section><h4>Release lifecycle sources</h4><p><b>{escape(lifecycle.get("state", "unknown"))}</b> · {escape(lifecycle.get("detail", ""))}</p>'
                           + lifecycle_discrepancy
+                          + lifecycle_resolution
                           + lifecycle_summary
                           + lifecycle_suggestions
                           + lifecycle_source_html

@@ -157,6 +157,11 @@ def inventory():
                 # Keep the container visible when pruning removed its image.
                 images[image_id] = {}
         image = images[image_id]
+        image_config = image.get("Config") or {}
+        image_labels = image_config.get("Labels") or {}
+        image_version = image_labels.get("org.opencontainers.image.version")
+        if not isinstance(image_version, str) or len(image_version) > 128:
+            image_version = None
         if reference not in configured_images:
             configured_images[reference] = inspect_image_reference(reference)
         configured_image = configured_images[reference]
@@ -172,6 +177,7 @@ def inventory():
                        "reference": reference,
                        "image_id": image_id, "os": image.get("Os", ""),
                        "arch": image.get("Architecture", ""), "variant": image.get("Variant", ""),
+                       "image_version": image_version,
                        "running": running if state_name != "unknown" else None,
                        "container_state": state_name,
                        "image_available": image_available,
@@ -618,9 +624,10 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                         ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache)
                     item["lifecycle"] = lifecycle_check(
                         item["reference"],
-                        from_references=[check.get("reference", "") for check in item["from_pull_check"].get("checks", [])],
-                        origin="local",
-                        incomplete=bool(item["from_pull_check"].get("unchecked") or item["from_pull_check"].get("state") == "unknown"))
+                        from_references=[{"reference": check.get("reference", ""), "source": check.get("source", "FROM"),
+                                          "image_version": check.get("image_version")}
+                                         for check in item["from_pull_check"].get("checks", [])],
+                        origin="local")
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
                     item["from_pull_check"] = {"state": "unknown", "checks": [], "unchecked": [],
@@ -637,7 +644,7 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                     cache[key] = compare_registry(item)
                 item["registry"] = cache[key]
                 item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
-                item["lifecycle"] = lifecycle_check(item["reference"], origin="remote")
+                item["lifecycle"] = lifecycle_check(item["reference"], origin="remote", image_version=item.get("image_version"))
             # When the current product release is out of support, find an
             # alternative tag. Vulnerability scanning is a separate action.
             if item["lifecycle"].get("state") == "unsupported" and origin == "remote":
