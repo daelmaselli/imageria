@@ -445,10 +445,10 @@ def check_reference(reference, *, today=None, image_version=None):
             "suggested_cycles": suggestions, "detail": detail}
 
 
-def check_image(reference, *, from_references=None, origin="remote"):
+def check_image(reference, *, from_references=None, origin="remote", image_version=None):
     """Check a published image tag or all external FROM sources of a local build."""
     if origin != "local":
-        return check_reference(reference)
+        return check_reference(reference, image_version=image_version)
     entries, seen = [], set()
     for entry in from_references or []:
         image_version = None
