@@ -173,12 +173,12 @@ class NodeInventoryTest(unittest.TestCase):
             self.assertIn('cve-pill error', summary)
             self.assertIn('cve-pill warning', summary)
             self.assertIn('Critical 3', page)
-            item['scan'] = {"state": "error", "detail": "Scansione non disponibile"}
+            item['scan'] = {"state": "error", "detail": "Scan unavailable"}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
             page = app.render_node(set())
             self.assertIn('status-dot pending', page)
-            self.assertIn('Scansione non disponibile', page)
+            self.assertIn('Scan unavailable', page)
 
     def test_local_cves_do_not_change_bollino_and_from_refresh_is_yellow(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):

@@ -241,14 +241,14 @@ class BrowserIntegrationTest(unittest.TestCase):
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
                         .then(([projects, status]) => {
                           const original = window.dashboardMessages;
-                          window.dashboardMessages = {'Error': 'Errore', 'Check source': 'Controlla sorgente', 'Checks local files without modifying them.': '<img src=x onerror=alert(1)>', 'Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).': '<img src=x> {image}: {fixed} {added} {remaining}'};
+                          window.dashboardMessages = {'Error': 'Fehler', 'Check source': 'Quelle prüfen', 'Checks local files without modifying them.': '<img src=x onerror=alert(1)>', 'Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).': '<img src=x> {image}: {fixed} {added} {remaining}'};
                           const card = document.createElement('div'); card.innerHTML = renderProjects(projects, status, 'token');
                           window.dashboardMessages = original;
                           done({text: card.textContent, images: card.querySelectorAll('img').length});
                         }).catch(error => done('ERROR: ' + error));
                     """, 'args': []})
-                    self.assertIn('Errore', localized['text'])
-                    self.assertIn('Controlla sorgente', localized['text'])
+                    self.assertIn('Fehler', localized['text'])
+                    self.assertIn('Quelle prüfen', localized['text'])
                     self.assertEqual(localized['images'], 0)
                     node = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];

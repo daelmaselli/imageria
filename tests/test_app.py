@@ -302,7 +302,7 @@ class ChecksTest(unittest.TestCase):
                 with app.db() as con:
                     con.execute("INSERT OR REPLACE INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", ("photo", candidate["image"], 1, json.dumps({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}), "[]"))
                 return True
-            with mock.patch.object(app, "DATA", root), mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config), mock.patch("app.subprocess.run", side_effect=execute), mock.patch("app.run_image_check", side_effect=scan), mock.patch("app.verify_proposal", return_value=("", "nessuna proposta")), mock.patch("app.fingerprint", return_value="b" * 40):
+            with mock.patch.object(app, "DATA", root), mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config), mock.patch("app.subprocess.run", side_effect=execute), mock.patch("app.run_image_check", side_effect=scan), mock.patch("app.verify_proposal", return_value=("", "no proposal")), mock.patch("app.fingerprint", return_value="b" * 40):
                 app.CHECK_LOCK.acquire()
                 app.build_candidate(project)
                 page = app.render()
