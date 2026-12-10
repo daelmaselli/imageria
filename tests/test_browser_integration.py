@@ -44,7 +44,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                 with app.db() as con:
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-1', json.dumps(item)))
                     local = {'id': 'container-2', 'project': 'stack', 'service': 'worker', 'name': 'stack-worker',
-                             'reference': 'local:latest', 'image_id': 'sha256:def', 'actual_origin': 'local',
+                             'reference': 'imageria-build:latest', 'image_id': 'sha256:def', 'actual_origin': 'local',
                              'source': {'kind': 'local'}, 'os': 'linux', 'arch': 'amd64',
                              'registry': {'state': 'not_applicable', 'version': 2},
                              'scan': {'state': 'complete', 'counts': {'CRITICAL': 0, 'HIGH': 0}, 'eosl': False},
@@ -71,7 +71,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                                    'compose_files': '/allowed/compose.yml'}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-4', json.dumps(unsupported)))
                     pinned = {'id': 'container-5', 'project': 'stack', 'service': 'pinned', 'name': 'stack-pinned',
-                              'reference': 'local:pinned', 'image_id': 'sha256:mno', 'actual_origin': 'local',
+                              'reference': 'imageria-build:pinned', 'image_id': 'sha256:mno', 'actual_origin': 'local',
                               'source': {'kind': 'local'}, 'registry': {'state': 'not_applicable', 'version': 2},
                               'scan': {'state': 'complete', 'counts': {'CRITICAL': 0}, 'eosl': None},
                               'base_digest': {'state': 'probable', 'materials': [{'reference': 'alpine@sha256:a', 'state': 'unknown', 'pinned': True}]},
@@ -86,7 +86,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                                 'candidate_check': {'state': 'complete', 'reference': 'image:new', 'digest': 'sha256:new', 'platform': 'linux/amd64', 'family': 'debian', 'release': '12', 'eosl': False}}
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-6', json.dumps(verified)))
                     probable = {'id': 'container-7', 'project': 'other', 'service': 'probable', 'name': 'other-probable',
-                                'reference': 'local:probable', 'image_id': 'sha256:stu', 'actual_origin': 'local',
+                                'reference': 'imageria-build:probable', 'image_id': 'sha256:stu', 'actual_origin': 'local',
                                 'source': {'kind': 'local'}, 'registry': {'state': 'not_applicable', 'version': 2},
                                 'scan': {'state': 'complete', 'counts': {'CRITICAL': 0}, 'eosl': False},
                                 'base_digest': {'state': 'probable', 'candidates': [{'tags': ['alpine:3'], 'layers': 2}]},
@@ -158,7 +158,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                         """, 'args': []})
                         screenshot_path = Path(screenshot_dir)
                         screenshot_path.mkdir(parents=True, exist_ok=True)
-                        (screenshot_path / 'dashboard-local.png').write_bytes(
+                        (screenshot_path / 'dashboard-runtime.png').write_bytes(
                             base64.b64decode(request('GET', prefix + '/screenshot')))
                         request('POST', prefix + '/execute/sync', {'script': """
                           const stack = document.querySelectorAll('#node-grid .stack')[1];
@@ -168,7 +168,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                           }
                           return true;
                         """, 'args': []})
-                        (screenshot_path / 'dashboard-local-states.png').write_bytes(
+                        (screenshot_path / 'dashboard-runtime-states.png').write_bytes(
                             base64.b64decode(request('GET', prefix + '/screenshot')))
                         request('POST', prefix + '/execute/async', {'script': """
                           const done = arguments[arguments.length - 1];
@@ -181,7 +181,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                               done(Boolean(service));
                             });
                         """, 'args': []})
-                        (screenshot_path / 'dashboard-local-progress.png').write_bytes(
+                        (screenshot_path / 'dashboard-runtime-progress.png').write_bytes(
                             base64.b64decode(request('GET', prefix + '/screenshot')))
                         request('POST', prefix + '/execute/sync', {'script': 'window.scrollTo(0, 0); return true;', 'args': []})
                         request('POST', prefix + '/execute/sync', {'script': "showTab('remote'); return true;", 'args': []})
@@ -241,7 +241,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
                         .then(([projects, status]) => {
                           const original = window.dashboardMessages;
-                          window.dashboardMessages = {'Error': 'Fehler', 'Check source': 'Quelle prüfen', 'Checks local files without modifying them.': '<img src=x onerror=alert(1)>', 'Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).': '<img src=x> {image}: {fixed} {added} {remaining}'};
+                          window.dashboardMessages = {'Error': 'Fehler', 'Check source': 'Quelle prüfen', 'Checks project files available to Imageria without modifying them.': '<img src=x onerror=alert(1)>', 'Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining} (CVE/package pairs).': '<img src=x> {image}: {fixed} {added} {remaining}'};
                           const card = document.createElement('div'); card.innerHTML = renderProjects(projects, status, 'token');
                           window.dashboardMessages = original;
                           done({text: card.textContent, images: card.querySelectorAll('img').length});

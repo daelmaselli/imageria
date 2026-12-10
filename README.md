@@ -21,15 +21,15 @@ Le schermate mostrano l’interfaccia attuale. Sono state acquisite con Firefox 
 
 Raggruppa per stack i servizi Compose presenti sul nodo Imageria e mette in evidenza immagini aggiornate, pull disponibili, release fuori supporto e verifiche incomplete. Puoi controllare tutto il nodo o un singolo stack.
 
-![Scheda Runtime: inventario delle immagini dei container sul nodo con stati e riepiloghi CVE](docs/images/dashboard-local.png)
+![Scheda Runtime: inventario delle immagini dei container sul nodo con stati e riepiloghi CVE](docs/images/dashboard-runtime.png)
 
 **Stati diversi, nella stessa scansione.** L’esempio sintetico mostra release supportate, una pull disponibile, una release fuori supporto e controlli non verificabili. I conteggi CVE restano separati dal colore principale.
 
-![Dettaglio Runtime con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-local-states.png)
+![Dettaglio Runtime con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-runtime-states.png)
 
 **Controllo in corso.** Il blu segnala un’attività ancora in esecuzione; non anticipa l’esito.
 
-![Scheda Runtime con un servizio evidenziato in blu mentre il controllo è in corso](docs/images/dashboard-local-progress.png)
+![Scheda Runtime con un servizio evidenziato in blu mentre il controllo è in corso](docs/images/dashboard-runtime-progress.png)
 
 ### Projects — ciclo di sviluppo e pubblicazione
 

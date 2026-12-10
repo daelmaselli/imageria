@@ -222,13 +222,13 @@ msgstr ""
 msgid "Check with Renovate"
 msgstr ""
 
-msgid "Checks local files without modifying them."
+msgid "Checks project files available to Imageria without modifying them."
+msgstr ""
+
+msgid "Checks the configured Git branch without downloading it. Git pull is not yet available: builds clone it into a temporary copy."
 msgstr ""
 
 msgid "Checks the image; does not publish."
-msgstr ""
-
-msgid "Checks the remote branch without downloading it. Git pull is not yet available: builds clone the branch into a temporary copy."
 msgstr ""
 
 msgid "Comparison unavailable."
@@ -255,9 +255,6 @@ msgstr ""
 msgid "Compose specifies a local build: no destination registry required."
 msgstr ""
 
-msgid "Compose stacks on the local node"
-msgstr ""
-
 msgid "Compose tag suggestions could not be verified. See the check details; if the files are mounted, check Compose resolution, Docker access and registry/network access, then retry."
 msgstr ""
 
@@ -279,7 +276,7 @@ msgstr ""
 msgid "Configure build in the YAML file."
 msgstr ""
 
-msgid "Configured for a local build"
+msgid "Configured for a build"
 msgstr ""
 
 msgid "Configured image ID:"
@@ -355,6 +352,9 @@ msgid "Distribution: {distribution} · proposal verification: {state}"
 msgstr ""
 
 msgid "Do not put passwords or tokens in this file."
+msgstr ""
+
+msgid "Docker build confirmed"
 msgstr ""
 
 msgid "Dockerfile analysis without modifications."
@@ -532,9 +532,6 @@ msgid "Loading projects…"
 msgstr ""
 
 msgid "Loading runtime inventory…"
-msgstr ""
-
-msgid "Local build confirmed by Docker"
 msgstr ""
 
 msgid "New tag suggested: open to review"
@@ -817,6 +814,9 @@ msgid "Running image:"
 msgstr ""
 
 msgid "Runtime"
+msgstr ""
+
+msgid "Runtime: Compose stacks"
 msgstr ""
 
 msgid "Save configuration"
