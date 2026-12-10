@@ -21,6 +21,7 @@ REFERENCE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$")
 MAX_CONTAINER_EXPORT_BYTES = 8 * 1024 * 1024 * 1024
 FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "master", "develop", "testing", "canary"}
 _registry_cooldowns = {}
+_registry_pull_quota_until = {}
 _registry_cooldowns_lock = threading.Lock()
 _registry_next_request = {}
 _registry_request_intervals = {}
@@ -30,10 +31,15 @@ OTHER_REGISTRY_REQUEST_INTERVAL = 1.0
 MAX_REGISTRY_REQUEST_INTERVAL = 60.0
 REGISTRY_INTERVAL_RECOVERY_SUCCESSES = 5
 REGISTRY_QUERY_RETRIES = 2
+DOCKER_HUB_PULL_QUOTA_WINDOW = 6 * 60 * 60
 
 
 class RegistryRateLimited(subprocess.SubprocessError):
     """A registry refused requests; pause probes to that host for a while."""
+
+
+class RegistryPullQuotaExceeded(RegistryRateLimited):
+    """Docker Hub's longer pull quota is exhausted; skip further probes for now."""
 
 
 def registry_host(ref):
@@ -47,6 +53,11 @@ def registry_cooldown(host):
 
 
 def note_registry_rate_limit(host, kind="registry 429"):
+    if kind == "pull quota rate limit":
+        with _registry_cooldowns_lock:
+            _registry_pull_quota_until[host] = time.monotonic() + DOCKER_HUB_PULL_QUOTA_WINDOW
+        log.warning("Registry %s pull quota exhausted; skipping further queries for up to 6 hours", host)
+        return
     with _registry_cooldowns_lock:
         _, failures = _registry_cooldowns.get(host, (0.0, 0))
         failures += 1
@@ -87,6 +98,13 @@ def wait_registry_slot(host):
     """Pause this registry's queue during cooldown, then resume at its adaptive pace."""
     bucket = registry_bucket(host)
     while True:
+        with _registry_cooldowns_lock:
+            quota_until = _registry_pull_quota_until.get(host, 0.0)
+            if quota_until and quota_until <= time.monotonic():
+                _registry_pull_quota_until.pop(host, None)
+                quota_until = 0.0
+        if quota_until:
+            raise RegistryPullQuotaExceeded("Docker Hub pull quota is exhausted.")
         remaining = registry_cooldown(host)
         if remaining > 0:
             log.warning("Registry %s rate limited; pausing requests for %.0f seconds", host, remaining)
@@ -133,7 +151,10 @@ def run_skopeo_inspect(host, args):
         except (OSError, subprocess.SubprocessError) as exc:
             if not _is_registry_rate_limit(exc):
                 raise
-            note_registry_rate_limit(host, _registry_rate_limit_kind(exc))
+            kind = _registry_rate_limit_kind(exc)
+            note_registry_rate_limit(host, kind)
+            if kind == "pull quota rate limit":
+                raise RegistryPullQuotaExceeded("Docker Hub pull quota is exhausted.") from exc
             if attempt == REGISTRY_QUERY_RETRIES:
                 raise RegistryRateLimited("Registry rate limit persisted after query retries.") from exc
             log.warning("Registry %s: retrying the same Skopeo query after cooldown (%d/%d)",
@@ -422,6 +443,8 @@ def _is_floating_reference(reference):
 
 def registry_failure(exc):
     # Never surface raw registry errors, which may contain credentials or URLs.
+    if isinstance(exc, RegistryPullQuotaExceeded):
+        return "Docker Hub pull quota is exhausted; anonymous registry comparisons are paused until the quota window resets."
     if isinstance(exc, RegistryRateLimited):
         return "Registry rate limit reached; requests to this registry are paused temporarily."
     raw = getattr(exc, "stderr", b"") or b""
