@@ -29,6 +29,7 @@ DOCKER_HUB_REQUEST_INTERVAL = 8.0
 OTHER_REGISTRY_REQUEST_INTERVAL = 1.0
 MAX_REGISTRY_REQUEST_INTERVAL = 60.0
 REGISTRY_INTERVAL_RECOVERY_SUCCESSES = 5
+REGISTRY_QUERY_RETRIES = 2
 
 
 class RegistryRateLimited(subprocess.SubprocessError):
@@ -45,7 +46,7 @@ def registry_cooldown(host):
     return max(0.0, until - time.monotonic())
 
 
-def note_registry_rate_limit(host):
+def note_registry_rate_limit(host, kind="registry 429"):
     with _registry_cooldowns_lock:
         _, failures = _registry_cooldowns.get(host, (0.0, 0))
         failures += 1
@@ -57,7 +58,7 @@ def note_registry_rate_limit(host):
         interval, _ = _registry_request_intervals.get(bucket, (baseline, 0))
         interval = min(MAX_REGISTRY_REQUEST_INTERVAL, interval + 1.0)
         _registry_request_intervals[bucket] = (interval, 0)
-    log.warning("Registry %s rate limit; next request interval is %.0f seconds", host, interval)
+    log.warning("Registry %s %s; next request interval is %.0f seconds", host, kind, interval)
 
 
 def note_registry_success(host):
@@ -111,6 +112,36 @@ def _is_registry_rate_limit(exc):
     raw = getattr(exc, "stderr", b"") or b""
     message = raw.decode("utf-8", "replace").lower() if isinstance(raw, bytes) else str(raw).lower()
     return any(word in message for word in ("too many requests", "toomanyrequests", "rate limit", "429"))
+
+
+def _registry_rate_limit_kind(exc):
+    raw = getattr(exc, "stderr", b"") or b""
+    message = raw.decode("utf-8", "replace").lower() if isinstance(raw, bytes) else str(raw).lower()
+    if "pull rate limit" in message:
+        return "pull quota rate limit"
+    if "too many requests" in message or "toomanyrequests" in message or "abuse" in message:
+        return "abuse rate limit"
+    return "registry 429 rate limit"
+
+
+def run_skopeo_inspect(host, args):
+    """Retry this exact Skopeo query after per-host cooldowns when it gets HTTP 429."""
+    for attempt in range(REGISTRY_QUERY_RETRIES + 1):
+        wait_registry_slot(host)
+        try:
+            result = subprocess.run(args, capture_output=True, timeout=90, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            if not _is_registry_rate_limit(exc):
+                raise
+            note_registry_rate_limit(host, _registry_rate_limit_kind(exc))
+            if attempt == REGISTRY_QUERY_RETRIES:
+                raise RegistryRateLimited("Registry rate limit persisted after query retries.") from exc
+            log.warning("Registry %s: retrying the same Skopeo query after cooldown (%d/%d)",
+                        host, attempt + 1, REGISTRY_QUERY_RETRIES)
+            continue
+        note_registry_success(host)
+        return result
+    raise RegistryRateLimited("Registry rate limit persisted after query retries.")
 
 
 def docker_json(args):
@@ -315,18 +346,13 @@ def inspect_remote(ref, query_cache=None):
             raise result
         return result
     host = registry_host(ref)
-    wait_registry_slot(host)
     try:
-        result = subprocess.run(["skopeo", "inspect", "--no-creds", "--raw", "docker://" + ref], capture_output=True, timeout=90, check=True)
+        result = run_skopeo_inspect(host, ["skopeo", "inspect", "--no-creds", "--raw", "docker://" + ref])
         value = (result.stdout, json.loads(result.stdout))
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-        if _is_registry_rate_limit(exc):
-            note_registry_rate_limit(host)
-            exc = RegistryRateLimited("Registry rate limit reached.")
         if query_cache is not None and not isinstance(exc, RegistryRateLimited):
             query_cache[key] = exc
         raise exc
-    note_registry_success(host)
     if query_cache is not None:
         query_cache[key] = value
     return value
@@ -373,19 +399,13 @@ def remote_image_version(repo, manifest_digest, query_cache=None):
             raise config
     else:
         host = registry_host(repo)
-        wait_registry_slot(host)
         try:
-            result = subprocess.run(
-                ["skopeo", "inspect", "--config", "--no-creds", "docker://" + repo + "@" + manifest_digest],
-                capture_output=True, timeout=90, check=True)
+            result = run_skopeo_inspect(host,
+                ["skopeo", "inspect", "--config", "--no-creds", "docker://" + repo + "@" + manifest_digest])
             config = json.loads(result.stdout)
-            note_registry_success(host)
             if query_cache is not None:
                 query_cache[key] = config
         except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-            if _is_registry_rate_limit(exc):
-                note_registry_rate_limit(host)
-                exc = RegistryRateLimited("Registry rate limit reached.")
             if query_cache is not None and not isinstance(exc, RegistryRateLimited):
                 query_cache[key] = exc
             raise exc
