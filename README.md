@@ -1,39 +1,43 @@
 # Imageria
 
 <p align="center"><strong>Le immagini container invecchiano in silenzio. Imageria ti mostra cosa è cambiato e qual è il prossimo intervento utile.</strong><br>
-Inventario, stato e proposte di manutenzione per gli stack Docker Compose e i progetti container, in una dashboard self-hosted.</p>
+Una dashboard self-hosted per seguire le immagini in esercizio e accompagnare i progetti container dalla sorgente alla pubblicazione.</p>
 
-**In breve:** confronta le immagini con i registry, segnala la fine del supporto, individua aggiornamenti delle basi e rende visibili i risultati Trivy. Ti aiuta a capire se serve una pull, una rebuild o un controllo più approfondito; le operazioni vengono avviate esplicitamente dall’utente.
+Imageria tratta due cicli distinti: **Runtime** per le immagini già usate dai container sul nodo e **Projects** per i progetti da cui preparare immagini da distribuire altrove.
 
-| 🔎 Individua | 🧭 Spiega | 🛠️ Aiuta a intervenire |
-| --- | --- | --- |
-| Immagini cambiate, release fuori supporto e proposte per le basi. | Stato per servizio, controlli incompleti e vulnerabilità in viste distinte. | Controlli mirati, build candidate, confronto Trivy e pubblicazione con conferma. |
+| **Runtime** | **Projects** |
+| --- | --- |
+| Osserva le immagini usate dai container Compose presenti sul nodo Imageria: digest, supporto e scansioni. Indica se serve una pull o una ricreazione; non le esegue. | Segue sorgenti di sviluppo, candidate, scansioni e pubblicazione al registry, da cui le immagini saranno distribuite agli ambienti di esecuzione. È un prototipo ancora parziale. |
+
+> **Projects è ancora prototipale.** Oggi offre controlli manuali, candidate e pubblicazione GHCR in casi limitati; non ha ancora la copertura né l’integrazione del ciclo Runtime. La direzione futura è applicare ai progetti, con gli adattamenti necessari, gli stessi meccanismi di verifica, rilievi e azioni usati per le immagini in esercizio.
+
+La build di un progetto viene eseguita sull’host Docker configurato da Imageria. Le immagini pubblicate sono destinate agli ambienti in cui saranno poi eseguite; Projects non monitora quei container.
 
 ## Guarda cosa fa
 
 Le schermate mostrano l’interfaccia attuale. Sono state acquisite con Firefox usando dati sintetici: non contengono inventari, credenziali o dettagli di installazioni reali.
 
-### Stack Docker Compose locali
+### Runtime — immagini dei container sul nodo
 
-Raggruppa i servizi per stack e mette in evidenza aggiornamenti, supporto e scansioni CVE. Puoi controllare tutto il nodo o un singolo stack.
+Raggruppa per stack i servizi Compose presenti sul nodo Imageria e mette in evidenza immagini aggiornate, pull disponibili, release fuori supporto e verifiche incomplete. Puoi controllare tutto il nodo o un singolo stack.
 
-![Dashboard attuale: inventario del nodo locale con stati e riepiloghi CVE](docs/images/dashboard-local.png)
+![Scheda Runtime: inventario delle immagini dei container sul nodo con stati e riepiloghi CVE](docs/images/dashboard-local.png)
 
 **Stati diversi, nella stessa scansione.** L’esempio sintetico mostra release supportate, una pull disponibile, una release fuori supporto e controlli non verificabili. I conteggi CVE restano separati dal colore principale.
 
-![Dettaglio della dashboard locale con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-local-states.png)
+![Dettaglio Runtime con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-local-states.png)
 
 **Controllo in corso.** Il blu segnala un’attività ancora in esecuzione; non anticipa l’esito.
 
-![Dashboard locale con un servizio evidenziato in blu mentre il controllo è in corso](docs/images/dashboard-local-progress.png)
+![Scheda Runtime con un servizio evidenziato in blu mentre il controllo è in corso](docs/images/dashboard-local-progress.png)
 
-### Progetti e candidate
+### Projects — ciclo di sviluppo e pubblicazione
 
-Mostra il percorso dalla verifica della sorgente alla build e alla scansione della candidata, con proposte e passaggi di pubblicazione espliciti.
+Mostra il percorso dalla verifica della sorgente alla build e alla scansione della candidata. Dopo la revisione, una pubblicazione esplicita invia l’immagine al registry, per distribuirla altrove. Il controllo dei container installati su quei sistemi non fa parte di questa scheda.
 
 ![Dashboard attuale: vista progetti e operazioni](docs/images/dashboard-projects.png)
 
-**Dettagli della candidata.** Qui si vedono l’esito Trivy, il riepilogo delle vulnerabilità e l’anteprima del passaggio di pubblicazione, che non parte senza conferma.
+**Dettagli della candidata.** Qui si vedono l’esito Trivy, il riepilogo delle vulnerabilità e l’anteprima della pubblicazione, che non parte senza conferma.
 
 ![Dettagli di una candidata: build, scansione Trivy, vulnerabilità e revisione prima della pubblicazione](docs/images/dashboard-project-details.png)
 
@@ -43,7 +47,7 @@ Imageria orchestra strumenti già noti: Docker/BuildKit costruisce, Trivy scansi
 
 Le verifiche in sola lettura non eseguono pull, modifiche ai file o riavvii. Build e pubblicazione sono operazioni separate: puoi ispezionare la candidata e i suoi risultati prima di confermare una push. Imageria non si limita alle immagini già in esecuzione né a un singolo servizio Git o registry.
 
-**Vuoi approfondire?** Continua con lo [stato delle funzionalità](#stato-attuale-del-prototipo), i [controlli degli stack locali](#stack-compose-del-nodo-locale), i [passaggi per iniziare](#avvio) oppure la [roadmap](ROADMAP.md).
+**Vuoi approfondire?** Continua con lo [stato delle funzionalità](#stato-attuale-del-prototipo), i [controlli Runtime](#runtime-stack-compose-sul-nodo), il [ciclo Projects](#projects-dal-sorgente-alla-pubblicazione), i [passaggi per iniziare](#avvio) oppure la [roadmap](ROADMAP.md).
 
 La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) riassume i confini e le verifiche. Le funzionalità previste ma non ancora disponibili sono raccolte nella [roadmap](ROADMAP.md).
 
@@ -74,26 +78,26 @@ La roadmap considera più nodi, notifiche, CLI e un client accessibile senza Jav
 | Docker Compose, dashboard HTTP e autenticazione Basic | Disponibili; solo un'istanza |
 | API HTTP | Contratto stabile v1 per inventario, configurazione, credenziali e avvio delle operazioni; la dashboard usa le API per controlli, build, configurazione, credenziali e anteprima/conferma pubblicazione quando JavaScript è disponibile; la dashboard carica configurazione, progetti e nodo locale dalle API; una pagina alternativa generata sul server resta disponibile senza JavaScript |
 | YAML modificabile da web o disco, con controllo conflitti | Disponibile come editor testuale; un file non valido sospende i controlli |
-| Controllo variazioni directory locale e branch Git HTTPS pubblico | Disponibile; il branch è confrontato con il commit della candidata riuscita; per le directory resta la baseline iniziale |
-| Scansione Trivy immagine pubblica o candidata locale | Disponibile; risultati nell'archivio locale |
-| Build manuale da Git HTTPS pubblico o directory locale e nuova scansione | Disponibile; nessun test funzionale automatico |
+| Projects: variazioni del sorgente in directory locale o branch Git HTTPS pubblico | Disponibile; il branch è confrontato con il commit della candidata riuscita; per le directory resta la baseline iniziale |
+| Projects: scansione Trivy dell'immagine configurata o candidata | Disponibile in forma prototipale; risultati nell'archivio dell'istanza Imageria |
+| Projects: build manuale da Git HTTPS pubblico o directory sorgente e nuova scansione | Disponibile in forma prototipale; eseguita sul Docker host configurato; nessun test funzionale automatico |
 | Confronto delle CVE rispetto alla precedente scansione riuscita | Disponibile per l'ultima prova, se è presente un riferimento; confronta coppie CVE/pacchetto |
 | Proposta e verifica delle correzioni dei pacchetti OS | Prototipo per Alpine, Debian, Ubuntu, Red Hat, Rocky e AlmaLinux; verifica su immagine separata, non applica il diff |
-| Push manuale GHCR | Disponibile con anteprima e conferma esplicita, della candidata scansionata; visibilità da verificare su GitHub |
+| Projects: push manuale GHCR | Disponibile in forma prototipale con anteprima e conferma esplicita della candidata scansionata; visibilità da verificare su GitHub |
 | Applicazione proposte, modifiche automatiche, commit/push Git | Non implementati |
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
-| Renovate: controllo manuale delle dipendenze del Dockerfile | Disponibile in modalità locale sperimentale, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
-| Inventario degli stack Compose locali, controlli per singolo stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato |
+| Projects: controllo manuale delle dipendenze Dockerfile con Renovate | Disponibile in modalità sperimentale sull'host Imageria, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
+| Runtime: inventario degli stack Compose del nodo, controlli per stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato |
 | Ciclo di supporto di immagini e basi | endoflife.date e end-of-life.org; basta un match esatto, le discrepanze tra match sono mostrate e un EOS segnalato prevale per prudenza |
-| Scansione CVE degli stack Compose locali | Trivy si avvia manualmente, per singolo stack o globalmente; ogni risultato è legato al digest dell'immagine e si può avviare una scansione globale delle immagini senza un risultato valido per il digest corrente; non determina il colore principale |
-| Immagini usate da build locale | Confronta tag letterali `FROM` e immagini esterne `COPY --from` con le copie locali; se il digest registry per piattaforma è diverso, consiglia la build con `--pull`. Se l'analisi di Renovate propone un tag alternativo, lo segnala per revisione. Argomenti, piattaforme o riferimenti non risolti restano incompleti. Il confronto non prova quale base abbia prodotto l'immagine in esecuzione; la provenienza SLSA resta separata, con ripiego probabilistico sugli strati locali |
+| Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente, per singolo stack o globalmente; ogni risultato è legato al digest dell'immagine e si può avviare una scansione globale delle immagini senza un risultato valido per il digest corrente; non determina il colore principale |
+| Runtime: sorgenti immagine delle build locali | Confronta tag letterali `FROM` e immagini esterne `COPY --from` con le copie locali; se il digest registry per piattaforma è diverso, consiglia la build con `--pull`. Se l'analisi di Renovate propone un tag alternativo, lo segnala per revisione. Argomenti, piattaforme o riferimenti non risolti restano incompleti. Il confronto non prova quale base abbia prodotto l'immagine in esecuzione; la provenienza SLSA resta separata, con ripiego probabilistico sugli strati locali |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
-| Build da repository Git locali e worker remoti | Non implementati |
+| Projects: build da repository Git ospitati localmente e worker remoti | Non implementati |
 
 Valori storici non validi relativi al supporto del sistema operativo vengono trattati come sconosciuti e non come una verifica riuscita.
 
-Il riepilogo dei controlli per immagini remote e build locali, dei componenti coinvolti, dei colori e dei limiti è in [NODE-CHECKS.md](NODE-CHECKS.md).
+Per il dettaglio dei controlli Runtime su immagini in esercizio e sorgenti delle build, con componenti, colori e limiti, vedi [NODE-CHECKS.md](NODE-CHECKS.md). Le funzionalità attuali di Projects, ancora prototipali, sono descritte nelle sezioni successive.
 
 Il confronto è riferito all'ultima scansione registrata e non prova che una CVE sia definitivamente risolta; può risentire dei cambiamenti nel database di Trivy. Non si può ancora approvare l'applicazione di un diff dall'interfaccia. Se si cambia sorgente o configurazione mantenendo il nome del progetto, la baseline può non essere più confrontabile e va trattata con cautela.
 
@@ -159,11 +163,11 @@ Per seguire l'attività: `docker compose logs -f imageria`. Per i test locali: `
 Una prova opzionale con Firefox e geckodriver verifica il caricamento autenticato, il salvataggio della configurazione, il ripiego senza JavaScript, l’aggiornamento delle viste e la conferma di pubblicazione simulata su dati temporanei: `IMAGERIA_BROWSER_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_browser_integration`. Non copre ancora tutti i flussi della dashboard.
 Le richieste periodiche riuscite della dashboard non vengono riportate nei log; errori e accessi normali rimangono visibili.
 
-## Azioni della dashboard
+## Projects: dal sorgente alla pubblicazione
 
 Ogni progetto presenta i passaggi in ordine: «Controlla sorgente» legge l'impronta locale o il branch remoto senza modificare file; «Controlla con Renovate» propone aggiornamenti senza applicarli; «Costruisci la nuova versione» clona o copia il sorgente, costruisce e scansiona la candidata; «Scansiona con Trivy» aggiorna la scansione senza pubblicare; «Rivedi prima della push» apre soltanto l'anteprima, dalla quale una seconda azione esplicita pubblica. Git pull e sincronizzazione di una copia persistente non sono ancora disponibili; per i repository remoti la build clona il branch in una directory temporanea. Il controllo globale verifica i sorgenti e le immagini pubbliche configurate, ma non esegue pull, Renovate, build o push. La scansione manuale usa la candidata corrente per ID immutabile, oppure l'immagine pubblica configurata quando non c'è una candidata corrente.
 
-## Build e confronto manuali
+## Projects: build e confronto manuali
 
 Un progetto Git HTTPS pubblico può dichiarare `build.context` e `build.dockerfile`, relativi alla radice del repository. Il pulsante «Costruisci la nuova versione» clona il branch in una directory temporanea, costruisce una candidata con base aggiornata e senza cache, e la scansiona con Trivy. Se esiste una scansione di riferimento riuscita, mostra vulnerabilità risolte, nuove e rimaste. L'immagine candidata rimane sul Docker host e non viene pubblicata; le candidate vecchie non vengono cancellate automaticamente. Il server Docker deve essere locale e usare `/var/run/docker.sock`.
 
@@ -173,9 +177,9 @@ Se Trivy identifica un sistema supportato e pacchetti **OS** con una versione co
 
 La verifica costruisce un'ulteriore immagine a partire dall'ID immutabile della candidata appena scansionata, esegue il comando proposto e la scansiona di nuovo. La dashboard mostra distribuzione, pacchetti, diff e confronto CVE tra le due immagini; non modifica il repository, non effettua commit, non pubblica e non esegue test funzionali. Un esito positivo significa solo che la build di prova e la scansione sono riuscite: verificare la riduzione delle CVE e l'eventuale presenza di nuove segnalazioni. Il diff suggerisce di aggiungere il comando allo stadio finale; una futura rebuild del Dockerfile completo potrebbe usare input diversi e non è garantita identica alla prova. Non c'è ancora un pulsante per applicare il diff; la pubblicazione usa la candidata originale, non quella di verifica della proposta.
 
-## Directory locali e pubblicazione GHCR
+## Projects: sorgenti directory e pubblicazione GHCR
 
-Per un progetto `source.type: directory` il percorso `source.path` è relativo a `data/projects`; `build.context` e `build.dockerfile` sono relativi alla radice del progetto. Imageria copia la directory in un'area temporanea, esclude `.git`, rifiuta link simbolici, calcola l'impronta di nomi, contenuti e permessi e controlla che non sia cambiata durante la copia. Poi costruisce e scansiona la candidata. L'impronta considera l'intera directory, anche file esclusi da `.dockerignore`.
+Qui «directory sorgente locale» indica un percorso accessibile all'host Imageria, non un'immagine già in esecuzione. Per un progetto `source.type: directory` il percorso `source.path` è relativo a `data/projects`; `build.context` e `build.dockerfile` sono relativi alla radice del progetto. Imageria copia la directory in un'area temporanea, esclude `.git`, rifiuta link simbolici, calcola l'impronta di nomi, contenuti e permessi e controlla che non sia cambiata durante la copia. Poi costruisce e scansiona la candidata. L'impronta considera l'intera directory, anche file esclusi da `.dockerignore`.
 
 Per pubblicare impostare nel progetto:
 
@@ -189,7 +193,7 @@ La destinazione è un esempio modificabile. Nella sezione «Credenziali GHCR» d
 
 Dopo la build e la scansione premere «Rivedi prima della push»: questo passaggio non pubblica. La pagina seguente mostra nome immagine, tag, ID, CVE e stato del sistema operativo; evidenzia CVE gravi e distribuzioni fuori supporto. Imageria non verifica automaticamente la visibilità GHCR: il pacchetto può essere pubblico o privato e va verificato su GitHub. Solo la successiva azione esplicita «Pubblica ora su GHCR», con conferma della visibilità, avvia la push. Una candidata già pubblicata con successo sullo stesso tag è indicata come tale e non viene ripubblicata; il controllo usa solo lo storico locale, non garantisce che il tag remoto sia ancora invariato. Il comando usa l'ID dell'immagine scansionata, non ricostruisce, e impedisce la push se il sorgente o le impostazioni di build sono cambiati. Un aggiornamento concorrente dello stesso tag da un altro processo Docker non è coordinato con Imageria. I risultati della scansione non bloccano da soli la push: l'utente li valuta nella conferma. La conferma è monouso e scade dopo dieci minuti.
 
-## Controllo Renovate
+## Projects: controllo Renovate
 
 Il pulsante «Controlla con Renovate» esegue Renovate 45.16.2 in un container temporaneo, con `--platform=local --dry-run=lookup`, limitandolo al manager Dockerfile. Viene inviata al container solo una copia del Dockerfile configurato; il container non riceve socket Docker, directory sorgente, token o credenziali GHCR. Per Git remoto viene prima clonata temporaneamente la versione del branch pubblico. I risultati sono mostrati in dashboard senza modificare il sorgente, creare branch, fare push o pubblicare immagini. La modalità locale di Renovate è sperimentale: la dashboard spiega gli avvisi riconosciuti e nomina le dipendenze non valutate; errori e output non riconosciuto non sono considerati assenza di aggiornamenti. La presenza di avvisi rende l'analisi parziale: nessuna proposta trovata riguarda soltanto quanto è stato effettivamente valutato. Il controllo può richiedere rete e scarica l'immagine Renovate al primo utilizzo. I risultati possono differire da un'installazione Renovate completa, perché configurazione del repository, dipendenze private e file diversi dal Dockerfile non vengono inclusi.
 
@@ -197,9 +201,9 @@ Per un aggiornamento di una singola istruzione `FROM` riconosciuta senza ambigui
 
 Per monitorare una immagine pubblicata, aggiungere per esempio `image: docker.io/library/alpine:3.21`; lo scanner legge dal registry, senza bisogno del socket. Il primo download del database di Trivy può richiedere tempo. La scansione Trivy per i progetti configurati resta disponibile nelle relative azioni; per gli stack Compose locali è avviata esplicitamente tramite «Scan stack CVEs» o «Scan CVEs in all stacks».
 
-## Stack Compose del nodo locale
+## Runtime: stack Compose sul nodo
 
-La dashboard è divisa in «Local» (stack del nodo) e «Remote» (progetti, configurazione e credenziali). In Local i servizi sono raggruppati per stack espandibili. Il controllo del ciclo di vita consulta endoflife.date ed end-of-life.org. Una corrispondenza esatta prodotto/ciclo da una sola fonte è sufficiente; se entrambe riconoscono lo stesso ciclo ma discordano, la dashboard mostra la discrepanza. In caso di conflitto, una fonte che segnala la fine del supporto prevale per prudenza. La fine del supporto è rossa; la sola fine vita (EOL), se il supporto non risulta terminato, resta un suggerimento informativo come una proposta Renovate. Imageria legge l'etichetta OCI `org.opencontainers.image.version` dalla configurazione dell'immagine pubblicata per la piattaforma verificata. La usa per i tag mobili e come ripiego quando nessuna fonte riconosce il tag esatto (ad esempio un tag con suffisso di packaging); un match diretto del tag ha precedenza. Se la versione non è pubblicata o non trova corrispondenza, il ciclo resta non verificato, mentre il confronto del digest continua a rilevare eventuali pull. Per le build locali verifica la freschezza e il lifecycle delle sorgenti esterne `FROM` e `COPY --from`; un EOS verificato su una qualunque di queste sorgenti rende rosso il servizio, mentre le sorgenti non verificabili sono indicate come incerte. Una pull o rebuild necessaria sullo stesso tag è gialla. Un suggerimento Renovate per un tag più nuovo non rende da solo il servizio giallo o rosso: viene evidenziato nei dettagli e resta verde se la release attuale è supportata e aggiornata.
+Runtime raccoglie i servizi Compose del nodo Imageria, raggruppati per stack. Projects è un flusso distinto: controlla i sorgenti e prepara immagini da pubblicare per l'esecuzione altrove, ma al momento è ancora prototipale. Il controllo del ciclo di vita consulta endoflife.date ed end-of-life.org. Una corrispondenza esatta prodotto/ciclo da una sola fonte è sufficiente; se entrambe riconoscono lo stesso ciclo ma discordano, la dashboard mostra la discrepanza. In caso di conflitto, una fonte che segnala la fine del supporto prevale per prudenza. La fine del supporto è rossa; la sola fine vita (EOL), se il supporto non risulta terminato, resta un suggerimento informativo come una proposta Renovate. Imageria legge l'etichetta OCI `org.opencontainers.image.version` dalla configurazione dell'immagine pubblicata per la piattaforma verificata. La usa per i tag mobili e come ripiego quando nessuna fonte riconosce il tag esatto (ad esempio un tag con suffisso di packaging); un match diretto del tag ha precedenza. Se la versione non è pubblicata o non trova corrispondenza, il ciclo resta non verificato, mentre il confronto del digest continua a rilevare eventuali pull. Per le build locali verifica la freschezza e il lifecycle delle sorgenti esterne `FROM` e `COPY --from`; un EOS verificato su una qualunque di queste sorgenti rende rosso il servizio, mentre le sorgenti non verificabili sono indicate come incerte. Una pull o rebuild necessaria sullo stesso tag è gialla. Un suggerimento Renovate per un tag più nuovo non rende da solo il servizio giallo o rosso: viene evidenziato nei dettagli e resta verde se la release attuale è supportata e aggiornata.
 
 Trivy è un controllo separato e oneroso, avviabile manualmente per uno stack o globalmente. I risultati sono legati al digest dell'immagine: dopo una modifica d'immagine una scansione precedente non viene mostrata come corrente. «Scan missing CVEs» avvia solo le scansioni mancanti o non più valide per il digest attuale, globalmente o per il singolo stack; «Scan CVEs in all stacks» forza una nuova scansione di tutti gli stack. Le CVE critiche restano evidenziate in rosso e le altre in giallo, indipendentemente dal bollino principale; il conteggio può includere la stessa CVE in più pacchetti. Il grigio indica che identità, confronto con il registry o confronto delle sorgenti di build non sono verificabili; un lifecycle non verificato viene segnalato nei dettagli e, da solo, non impedisce il verde se gli altri controlli essenziali sono completi. Il blu indica controlli in corso. Lo stack assume il peggior stato dei servizi: rosso, giallo, blu, grigio, verde. Una proposta di tag più recente resta informativa, non un'azione richiesta, se la versione corrente è supportata e aggiornata.
 
