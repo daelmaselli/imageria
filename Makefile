@@ -13,7 +13,7 @@ help:
 	  'make up                    Build and recreate the local Compose service' \
 	  'make commit FILES="..." MSG="fix: ..."' \
 	  'make push                  Push the current branch to its upstream' \
-	  'make dev-image-push        Build and push ghcr.io/...:dev-<commit>' \
+	  'make dev-image-push        Build and push :dev-<commit> and the moving :devel tag' \
 	  'make dev-publish FILES="..." MSG="fix: ..."  Commit, push source and publish dev image'
 
 build:
