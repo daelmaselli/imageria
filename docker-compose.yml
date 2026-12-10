@@ -3,6 +3,10 @@ services:
     image: ghcr.io/daelmaselli/imageria:latest
     build:
       context: .
+      args:
+        IMAGERIA_VERSION: ${IMAGERIA_VERSION:-0.0.0-dev}
+        IMAGERIA_REVISION: ${IMAGERIA_REVISION:-unknown}
+        IMAGERIA_DIRTY: ${IMAGERIA_DIRTY:-unknown}
       platforms:
         - linux/amd64
         - linux/arm64

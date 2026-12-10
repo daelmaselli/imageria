@@ -11,6 +11,7 @@ import yaml
 from api import api
 from core import core_configuration
 from core import core_operations
+from core import core_version
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -115,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
                 active = [{"target": name, "operation": kind}
                           for name, kind in sorted(self.context.ACTIVE)]
             self.json_response({"checking": self.context.CHECK_LOCK.locked(), "active": active})
+            return
+        if urlparse(self.path).path == "/api/v1/version":
+            self.json_response(core_version.build_info())
             return
         path = urlparse(self.path).path
         if path == "/api/v1" or path.startswith("/api/v1/"):

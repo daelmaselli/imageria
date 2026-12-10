@@ -136,6 +136,29 @@
         ]
       }
     },
+    "/version": {
+      "get": {
+        "summary": "Get the running application build metadata",
+        "responses": {
+          "200": {
+            "description": "Version, source revision, and dirty working-tree status used for the running build",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["version", "revision", "dirty"],
+                  "properties": {
+                    "version": {"type": "string"},
+                    "revision": {"type": "string"},
+                    "dirty": {"type": ["boolean", "null"], "description": "Whether the build included uncommitted changes; null when unknown."}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "summary": "Get configured projects and saved results",
