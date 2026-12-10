@@ -36,6 +36,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                 item = {'id': 'container-1', 'project': 'stack', 'service': 'web', 'name': 'stack-web',
                         'reference': 'nginx:stable', 'image_id': 'sha256:abc', 'actual_origin': 'remote',
                         'source': {'kind': 'remote'}, 'os': 'linux', 'arch': 'amd64',
+                        'lifecycle': {'state': 'supported', 'product': 'nginx', 'cycle': 'stable'},
                         'registry': {'state': 'changed', 'version': 2, 'detail': 'New digest'},
                         'scan': {'state': 'complete', 'counts': {'CRITICAL': 1, 'HIGH': 2}, 'eosl': False,
                                  'findings': [{'id': 'CVE-1', 'severity': 'CRITICAL', 'package': 'pkg'}]},
@@ -53,7 +54,8 @@ class BrowserIntegrationTest(unittest.TestCase):
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-2', json.dumps(local)))
                     interrupted = {'id': 'container-3', 'project': 'other', 'service': 'db', 'name': 'other-db',
                                    'reference': 'db:old', 'image_id': 'sha256:ghi', 'actual_origin': 'unknown',
-                                   'source': {'kind': 'checking'}, 'registry': {'state': 'ok', 'version': 1},
+                                   'source': {'kind': 'checking'}, 'lifecycle': {'state': 'running'},
+                                   'registry': {'state': 'running', 'version': 1},
                                    'scan': {'state': 'running'}, 'compose_tag': {'state': 'running'},
                                    'previous': {'scan': {'state': 'complete', 'counts': {'HIGH': 2}},
                                                 'compose_tag': {'state': 'updates', 'updates': [{'old': 'db:1', 'new': 'db:2'}]}}}
@@ -62,6 +64,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                                    'reference': 'old:tag', 'image_id': 'sha256:jkl', 'actual_origin': 'remote',
                                    'source': {'kind': 'remote', 'detail': 'Compose unavailable'},
                                    'registry': {'state': 'ok', 'version': 2},
+                                   'lifecycle': {'state': 'unsupported', 'product': 'Debian', 'cycle': '10', 'support_end': '2024-06-30'},
                                    'scan': {'state': 'complete', 'counts': {'CRITICAL': 0, 'HIGH': 0},
                                             'family': 'debian', 'release': '10', 'eosl': True},
                                    'compose_tag': {'state': 'partial', 'scope': 'running', 'updates': [{'old': 'old:tag', 'new': 'old:new'}], 'warnings': ['partial']},
@@ -157,9 +160,36 @@ class BrowserIntegrationTest(unittest.TestCase):
                         screenshot_path.mkdir(parents=True, exist_ok=True)
                         (screenshot_path / 'dashboard-local.png').write_bytes(
                             base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/sync', {'script': """
+                          const stack = document.querySelectorAll('#node-grid .stack')[1];
+                          if (stack) {
+                            stack.open = true;
+                            window.scrollTo(0, Math.max(0, stack.getBoundingClientRect().top + window.scrollY - 450));
+                          }
+                          return true;
+                        """, 'args': []})
+                        (screenshot_path / 'dashboard-local-states.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          Promise.all([fetch('/api/v1/stacks?details=true').then(r => r.json()), fetch('/api/v1/status').then(r => r.json())])
+                            .then(([model, status]) => {
+                              const service = model.stacks.flatMap(stack => stack.services).find(item => item.name === 'candidate');
+                              if (service) service.status = 'running';
+                              document.querySelector('#node-grid').innerHTML = renderNode(model, status, 'synthetic');
+                              window.scrollTo(0, 0);
+                              done(Boolean(service));
+                            });
+                        """, 'args': []})
+                        (screenshot_path / 'dashboard-local-progress.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/sync', {'script': 'window.scrollTo(0, 0); return true;', 'args': []})
                         request('POST', prefix + '/execute/sync', {'script': "showTab('remote'); return true;", 'args': []})
                         time.sleep(.5)
                         (screenshot_path / 'dashboard-projects.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/sync', {'script': 'window.scrollTo(0, 780); return true;', 'args': []})
+                        (screenshot_path / 'dashboard-project-details.png').write_bytes(
                             base64.b64decode(request('GET', prefix + '/screenshot')))
                     with mock.patch('dashboard.dashboard_i18n.shell_messages', return_value={'_language': 'it', 'Projects': 'Progetti'}):
                         translated = request('POST', prefix + '/execute/async', {'script': """

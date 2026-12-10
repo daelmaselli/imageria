@@ -66,11 +66,10 @@ def unmarked_view_text(source):
 
 
 def unregistered_view_literals(source, entries):
-    """Flag prose literals absent from the catalog; stored diagnostics stay verbatim."""
-    historical = {'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.'}
+    """Flag prose literals absent from the translation catalog."""
     literals = re.findall(r"'([^'\n]*)'", source)
     return sorted({text for text in literals
-                   if text not in entries and text not in historical
+                   if text not in entries
                    and re.match(r'^[A-Za-z]', text)
                    and re.search(r'[A-Za-z]{2}\s+[A-Za-z]{2}', text)
                    and re.fullmatch(r'[A-Za-z0-9\s.,;:!?·—()/\-]+', text)

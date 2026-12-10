@@ -75,7 +75,6 @@ function renderProjects(model, status, csrf) {
     const ren = p.renovate;
     let renState = active(name, 'renovate') ? 'In progress' : ren?.state === 'running' ? 'Interrupted' : ({complete:'Complete',partial:'Partial',error:'Error'}[ren?.state] || 'Pending');
     let renDetail = ren?.details || dashboardText('Analyze the Dockerfile with Renovate without modifying it.');
-    if (renDetail === 'Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.') renDetail += dashboardText(' Run the check again to see causes and available previews.');
     if (ren?.revision && current && ren.revision !== current) renDetail += dashboardText(' Result refers to an earlier source.');
     let updates = '';
     if (ren?.updates) updates = ren.updates.length ? `<ul>${ren.updates.map(u => `<li>${esc(u.dependency)}: ${esc(u.current)} → ${esc(u.new || u.digest)} (${esc(dashboardText(u.kind))})${u.diff ? `<details><summary>${esc(dashboardText('Show proposed change — not applied'))}</summary><pre>${esc(u.diff)}</pre></details>` : `<p>${esc(dashboardText('No preview is available for this proposal: inspect the Dockerfile manually.'))}</p>`}</li>`).join('')}</ul>` : `<p>${esc(dashboardText(ren.state === 'partial' ? 'No updates suggested for evaluated dependencies; some checks are incomplete.' : 'No updates suggested for evaluated dependencies.'))}</p>`;

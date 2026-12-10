@@ -1,22 +1,60 @@
 # Imageria
 
-Imageria è un coordinatore self-hosted per la manutenzione delle immagini container: collega sorgenti, controlli, build e registry indipendenti. Git, Trivy e Docker/BuildKit restano gli strumenti che eseguono il lavoro; Imageria conserva lo stato, spiega perché agire e presenta i passaggi in una dashboard. Non è limitato a immagini in esecuzione o a un singolo servizio Git/registry.
+<p align="center"><strong>Le immagini container invecchiano in silenzio. Imageria ti mostra cosa è cambiato e qual è il prossimo intervento utile.</strong><br>
+Inventario, stato e proposte di manutenzione per gli stack Docker Compose e i progetti container, in una dashboard self-hosted.</p>
 
-La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) riassume i confini e le verifiche. Le funzionalità previste ma non ancora disponibili sono raccolte nella [roadmap](ROADMAP.md).
+**In breve:** confronta le immagini con i registry, segnala la fine del supporto, individua aggiornamenti delle basi e rende visibili i risultati Trivy. Ti aiuta a capire se serve una pull, una rebuild o un controllo più approfondito; le operazioni vengono avviate esplicitamente dall’utente.
 
-## Anteprima
+| 🔎 Individua | 🧭 Spiega | 🛠️ Aiuta a intervenire |
+| --- | --- | --- |
+| Immagini cambiate, release fuori supporto e proposte per le basi. | Stato per servizio, controlli incompleti e vulnerabilità in viste distinte. | Controlli mirati, build candidate, confronto Trivy e pubblicazione con conferma. |
 
-**Dashboard attuale — nodo locale.** Schermata acquisita con Firefox usando solo dati sintetici del test, senza informazioni dell’installazione o credenziali reali.
+## Guarda cosa fa
+
+Le schermate mostrano l’interfaccia attuale. Sono state acquisite con Firefox usando dati sintetici: non contengono inventari, credenziali o dettagli di installazioni reali.
+
+### Stack Docker Compose locali
+
+Raggruppa i servizi per stack e mette in evidenza aggiornamenti, supporto e scansioni CVE. Puoi controllare tutto il nodo o un singolo stack.
 
 ![Dashboard attuale: inventario del nodo locale con stati e riepiloghi CVE](docs/images/dashboard-local.png)
 
-**Dashboard attuale — progetti.** Controlli, build, scansione e confronto della candidata.
+**Stati diversi, nella stessa scansione.** L’esempio sintetico mostra release supportate, una pull disponibile, una release fuori supporto e controlli non verificabili. I conteggi CVE restano separati dal colore principale.
+
+![Dettaglio della dashboard locale con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-local-states.png)
+
+**Controllo in corso.** Il blu segnala un’attività ancora in esecuzione; non anticipa l’esito.
+
+![Dashboard locale con un servizio evidenziato in blu mentre il controllo è in corso](docs/images/dashboard-local-progress.png)
+
+### Progetti e candidate
+
+Mostra il percorso dalla verifica della sorgente alla build e alla scansione della candidata, con proposte e passaggi di pubblicazione espliciti.
 
 ![Dashboard attuale: vista progetti e operazioni](docs/images/dashboard-projects.png)
 
-**Mockup della direzione prevista.** Rappresenta le iniziative della [roadmap](ROADMAP.md): più nodi, notifiche, CLI e client accessibile senza JavaScript. È un concept, non una schermata di funzionalità già disponibili.
+**Dettagli della candidata.** Qui si vedono l’esito Trivy, il riepilogo delle vulnerabilità e l’anteprima del passaggio di pubblicazione, che non parte senza conferma.
+
+![Dettagli di una candidata: build, scansione Trivy, vulnerabilità e revisione prima della pubblicazione](docs/images/dashboard-project-details.png)
+
+## Un flusso chiaro, senza automazioni a sorpresa
+
+Imageria orchestra strumenti già noti: Docker/BuildKit costruisce, Trivy scansiona e i registry forniscono i digest. La dashboard conserva i risultati e distingue un problema reale da un controllo incompleto. Un errore non viene presentato come esito positivo.
+
+Le verifiche in sola lettura non eseguono pull, modifiche ai file o riavvii. Build e pubblicazione sono operazioni separate: puoi ispezionare la candidata e i suoi risultati prima di confermare una push. Imageria non si limita alle immagini già in esecuzione né a un singolo servizio Git o registry.
+
+**Vuoi approfondire?** Continua con lo [stato delle funzionalità](#stato-attuale-del-prototipo), i [controlli degli stack locali](#stack-compose-del-nodo-locale), i [passaggi per iniziare](#avvio) oppure la [roadmap](ROADMAP.md).
+
+La separazione fra core, API e dashboard è completata; [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) riassume i confini e le verifiche. Le funzionalità previste ma non ancora disponibili sono raccolte nella [roadmap](ROADMAP.md).
+
+<details>
+<summary>Direzione futura (concept, non implementato)</summary>
+
+La roadmap considera più nodi, notifiche, CLI e un client accessibile senza JavaScript. L’immagine seguente è un mockup concettuale, non una schermata di funzionalità disponibili.
 
 ![Mockup concettuale della futura dashboard Imageria, con più nodi, notifiche, CLI e client senza JavaScript](docs/images/roadmap-concept.png)
+
+</details>
 
 ## Principi e obiettivi
 

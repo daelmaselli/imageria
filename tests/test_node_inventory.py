@@ -204,7 +204,7 @@ class NodeInventoryTest(unittest.TestCase):
             page = app.render_node(set())
             self.assertNotIn('status-dot error', page)
             self.assertIn('Newer base tag suggested', page)
-            self.assertNotIn('proposta non è confermata per questo servizio', page)
+            self.assertNotIn('proposal is not confirmed for this service', page)
             item['base_digest'] = {"state": "changed"}
             with app.db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))

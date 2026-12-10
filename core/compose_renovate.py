@@ -106,7 +106,7 @@ def parse_output(output, images):
         if record.get('msg') == 'packageFiles with updates' and isinstance(record.get('config'), dict):
             packages = record['config']
         if isinstance(record.get('level'), int) and record['level'] >= 40:
-            warnings.append('Renovate ha segnalato un avviso: l’analisi potrebbe essere incompleta.')
+            warnings.append('Renovate reported a warning; the analysis may be incomplete.')
     if not isinstance(packages, dict) or not isinstance(packages.get('docker-compose'), list):
         raise ValueError('Renovate returned no recognizable Compose results.')
     found = {}

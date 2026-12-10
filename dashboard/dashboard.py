@@ -187,8 +187,6 @@ def render(view, message="", watch_check=False):
         renovation = renovations.get(name)
         renovation_state = "In progress" if (name, "renovate") in active else ("Interrupted" if renovation and renovation[0] == "running" else {"complete": "Complete", "partial": "Partial", "error": "Error"}.get(renovation[0], "Pending") if renovation else "Pending")
         renovation_details = renovation[2] if renovation else "Analyze the Dockerfile with Renovate without modifying it."
-        if renovation and renovation_details == "Analisi parziale: Renovate ha segnalato avvisi o dipendenze non valutate.":
-            renovation_details += " Run the check again to see causes and available previews."
         updates_html = ""
         if renovation and renovation[1]:
             updates = json.loads(renovation[1])
