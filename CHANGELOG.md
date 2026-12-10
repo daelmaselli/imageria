@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/daelmaselli/imageria/compare/v0.1.0...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* **devel:** publish moving devel image tag ([6fd8c29](https://github.com/daelmaselli/imageria/commit/6fd8c2934708e910652653a9341dda98cf943261))
+
+
+### Bug Fixes
+
+* **registry:** lower Docker Hub request interval ([08f278c](https://github.com/daelmaselli/imageria/commit/08f278cf67042c982e8be3841dbd1c21446fa7c8))
+* **ui:** remove stale local and remote labels ([43b2640](https://github.com/daelmaselli/imageria/commit/43b26407d82c9ff8d901dacd9128e1e72646c0a6))
+
 ## [0.1.0](https://github.com/daelmaselli/imageria/compare/v0.0.1...v0.1.0) (2026-12-10)
 
 
