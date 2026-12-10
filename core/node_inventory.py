@@ -811,12 +811,6 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
             if origin == "remote" or (origin == "unknown" and sources[source_key].get("kind") == "remote"):
                 group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
                 groups.setdefault(group_key, []).append(item)
-        for group_key, group_items in groups.items():
-            log.info("%s: checking Compose tags with Renovate for %d services", group_key[0], len(group_items))
-            # The worker receives only image references, never the source files.
-            tag_checks[group_key] = compose_renovate.check_stack(group_items, runner=cached_renovate)
-            outcomes = tag_checks[group_key].values()
-            log.info("%s: Renovate Compose check complete: %d proposals, %d incomplete checks", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
         for item in items:
             source_key = (item.get("compose_dir"), item.get("compose_files"), item["service"])
             source = dict(sources[source_key])
@@ -842,18 +836,9 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                 source = {"kind": "remote", "detail": "Docker identifies the running image as pulled from a registry."}
             item["source"] = source
             item["actual_origin"] = origin
-            group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
-            item["compose_tag"] = (tag_checks.get(group_key, {}).get(item["id"]) or
-                                   {"state": "not_applicable" if origin == "local" else "unknown", "detail": "Compose files unavailable or image origin unverified."})
+            item["compose_tag"] = {"state": "not_applicable" if origin == "local" else "running"}
             if source.get("kind") == "local":
                 item["registry"] = {"state": "not_applicable", "detail": "Locally built image; no destination registry required.", "version": 2}
-                path = source.get("dockerfile")
-                if path:
-                    if path not in renovations:
-                        renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate unavailable."}
-                    item["renovate"] = renovations[path]
-                else:
-                    item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile inaccessible: Renovate cannot check it."}
                 if origin in ("local", "unknown"):
                     item["base_digest"] = base_inspection.inspect_local_base(item, registry_queries)
                     item["base_digest"]["declared_bases"] = source.get("declared_bases", [])
@@ -862,17 +847,10 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                         source.get("from_unchecked", []) if source.get("dockerfile") else
                         ['The Compose Dockerfile is unavailable.'], cache=from_pull_cache,
                         query_cache=registry_queries)
-                    item["lifecycle"] = lifecycle_check(
-                        item["reference"],
-                        from_references=[{"reference": check.get("reference", ""), "source": check.get("source", "FROM"),
-                                          "image_version": check.get("image_version")}
-                                         for check in item["from_pull_check"].get("checks", [])],
-                        origin="local")
                 else:
                     item["base_digest"] = {"state": "unknown", "detail": "Compose configures a build, but Docker does not confirm the running image origin."}
                     item["from_pull_check"] = {"state": "unknown", "checks": [], "unchecked": [],
                                                 "detail": "Docker does not confirm that the running image came from the configured build."}
-                    item["lifecycle"] = {"state": "unknown", "detail": "The running image origin could not be verified."}
             else:
                 if origin == "remote" and (not item.get("repo_digests") or not item.get("descriptor")):
                     pull_identity = base_inspection.docker_pull_identity(item)
@@ -883,21 +861,60 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                 if key not in cache:
                     cache[key] = compare_registry(item, registry_queries)
                 item["registry"] = cache[key]
-                item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
+
+        log.info("Local node: registry inspections complete; lifecycle checks started")
+        # Complete every lifecycle check after all Skopeo inspections finish.
+        for item in items:
+            source = item["source"]
+            origin = item["actual_origin"]
+            if source.get("kind") == "local":
+                if origin in ("local", "unknown"):
+                    item["lifecycle"] = lifecycle_check(
+                        item["reference"],
+                        from_references=[{"reference": check.get("reference", ""), "source": check.get("source", "FROM"),
+                                          "image_version": check.get("image_version")}
+                                         for check in item["from_pull_check"].get("checks", [])],
+                        origin="local")
+                else:
+                    item["lifecycle"] = {"state": "unknown", "detail": "The running image origin could not be verified."}
+            else:
                 image_version = item.get("image_version")
                 if not image_version and item["registry"].get("state") == "ok":
                     image_version = item["registry"].get("image_version")
                 item["lifecycle"] = lifecycle_check(item["reference"], origin="remote", image_version=image_version)
-            # When the current product release is out of support, find an
-            # alternative tag. Vulnerability scanning is a separate action.
-            if item["lifecycle"].get("state") == "unsupported" and origin == "remote":
-                tag = item["compose_tag"]
-                if tag.get("state") == "unknown":
-                    if item["reference"] not in runtime_tag_checks:
-                        log.info("%s/%s: finding alternative tags for an unsupported system", item["project"], item["service"])
-                        runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
-                    tag = item["compose_tag"] = runtime_tag_checks[item["reference"]]
-                updates = tag.get("updates") or []
+
+        log.info("Local node: lifecycle checks complete; Renovate checks started")
+        # Renovate is advisory and runs only after registry and lifecycle checks.
+        for group_key, group_items in groups.items():
+            log.info("%s: checking Compose tags with Renovate for %d services", group_key[0], len(group_items))
+            # The worker receives only image references, never the source files.
+            tag_checks[group_key] = compose_renovate.check_stack(group_items, runner=cached_renovate)
+            outcomes = tag_checks[group_key].values()
+            log.info("%s: Renovate Compose check complete: %d proposals, %d incomplete checks", group_key[0], sum(len(x.get("updates") or []) for x in outcomes), sum(x.get("state") in ("unknown", "partial") for x in outcomes))
+
+        for item in items:
+            source = item["source"]
+            origin = item["actual_origin"]
+            group_key = (item["project"], item.get("compose_dir"), item.get("compose_files"))
+            item["compose_tag"] = (tag_checks.get(group_key, {}).get(item["id"]) or
+                                   {"state": "not_applicable" if origin == "local" else "unknown", "detail": "Compose files unavailable or image origin unverified."})
+            if source.get("kind") == "local":
+                path = source.get("dockerfile")
+                if path:
+                    if path not in renovations:
+                        renovations[path] = renovate_local(source, renovate) if renovate else {"state": "unknown", "detail": "Renovate unavailable."}
+                    item["renovate"] = renovations[path]
+                else:
+                    item["renovate"] = {"state": "unknown", "detail": source.get("detail") or "Dockerfile inaccessible: Renovate cannot check it."}
+            else:
+                item["renovate"] = {"state": "not_applicable" if source.get("kind") == "remote" else "unknown"}
+            # When the current product release is out of support, try a
+            # runtime tag lookup only if Compose Renovate had no result.
+            if item["lifecycle"].get("state") == "unsupported" and origin == "remote" and item["compose_tag"].get("state") == "unknown":
+                if item["reference"] not in runtime_tag_checks:
+                    log.info("%s/%s: finding alternative tags for an unsupported system", item["project"], item["service"])
+                    runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
+                item["compose_tag"] = runtime_tag_checks[item["reference"]]
             log_check_warnings(item)
             item["checked"] = time.time()
             tag_state = item["compose_tag"].get("state")
@@ -905,6 +922,7 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                 item.pop("previous", None)
             with db() as con:
                 con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), item["id"]))
+        log.info("Local node: Renovate checks complete")
         with db() as con:
             detail = ("All stack checks finished" if stack is None else "Stack " + stack + " check finished") + "; inventory reflects the time of detection."
             con.execute("INSERT OR REPLACE INTO node_run VALUES (1, ?, ?, ?)", ("complete", detail, time.time()))
