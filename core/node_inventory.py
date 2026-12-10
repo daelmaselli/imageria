@@ -23,9 +23,12 @@ FLOATING_TAGS = {"latest", "stable", "rolling", "edge", "nightly", "main", "mast
 _registry_cooldowns = {}
 _registry_cooldowns_lock = threading.Lock()
 _registry_next_request = {}
+_registry_request_intervals = {}
 _registry_interval_lock = threading.Lock()
 DOCKER_HUB_REQUEST_INTERVAL = 8.0
 OTHER_REGISTRY_REQUEST_INTERVAL = 1.0
+MAX_REGISTRY_REQUEST_INTERVAL = 60.0
+REGISTRY_INTERVAL_RECOVERY_SUCCESSES = 5
 
 
 class RegistryRateLimited(subprocess.SubprocessError):
@@ -48,24 +51,58 @@ def note_registry_rate_limit(host):
         failures += 1
         delay = min(900, 60 * (2 ** min(failures - 1, 4)))
         _registry_cooldowns[host] = (time.monotonic() + delay, failures)
+    bucket = registry_bucket(host)
+    with _registry_interval_lock:
+        baseline = registry_base_interval(bucket)
+        interval, _ = _registry_request_intervals.get(bucket, (baseline, 0))
+        interval = min(MAX_REGISTRY_REQUEST_INTERVAL, interval + 1.0)
+        _registry_request_intervals[bucket] = (interval, 0)
+    log.warning("Registry %s rate limit; next request interval is %.0f seconds", host, interval)
 
 
 def note_registry_success(host):
     with _registry_cooldowns_lock:
         _registry_cooldowns.pop(host, None)
+    bucket = registry_bucket(host)
+    with _registry_interval_lock:
+        baseline = registry_base_interval(bucket)
+        interval, successes = _registry_request_intervals.get(bucket, (baseline, 0))
+        successes += 1
+        if successes >= REGISTRY_INTERVAL_RECOVERY_SUCCESSES:
+            interval = max(baseline, interval - 1.0)
+            successes = 0
+        _registry_request_intervals[bucket] = (interval, successes)
+
+
+def registry_bucket(host):
+    return "dockerhub" if host in ("docker.io", "index.docker.io", "registry-1.docker.io") else host
+
+
+def registry_base_interval(bucket):
+    return DOCKER_HUB_REQUEST_INTERVAL if bucket == "dockerhub" else OTHER_REGISTRY_REQUEST_INTERVAL
 
 
 def wait_registry_slot(host):
-    """Pace uncached registry requests per host while allowing other work to proceed."""
-    bucket = "dockerhub" if host in ("docker.io", "index.docker.io", "registry-1.docker.io") else host
-    interval = DOCKER_HUB_REQUEST_INTERVAL if bucket == "dockerhub" else OTHER_REGISTRY_REQUEST_INTERVAL
-    with _registry_interval_lock:
-        now = time.monotonic()
-        slot = max(now, _registry_next_request.get(bucket, now))
-        _registry_next_request[bucket] = slot + interval
-    delay = slot - now
-    if delay > 0:
-        time.sleep(delay)
+    """Pause this registry's queue during cooldown, then resume at its adaptive pace."""
+    bucket = registry_bucket(host)
+    while True:
+        remaining = registry_cooldown(host)
+        if remaining > 0:
+            log.warning("Registry %s rate limited; pausing requests for %.0f seconds", host, remaining)
+            time.sleep(remaining)
+            continue
+        with _registry_interval_lock:
+            interval = _registry_request_intervals.get(bucket, (registry_base_interval(bucket), 0))[0]
+            now = time.monotonic()
+            slot = max(now, _registry_next_request.get(bucket, now))
+            _registry_next_request[bucket] = slot + interval
+        delay = slot - now
+        if delay > 0:
+            time.sleep(delay)
+        # A concurrent request may have started a cooldown while we waited
+        # for our normal per-host interval. Recheck before touching the host.
+        if registry_cooldown(host) <= 0:
+            return
 
 
 def _is_registry_rate_limit(exc):
@@ -278,9 +315,6 @@ def inspect_remote(ref, query_cache=None):
             raise result
         return result
     host = registry_host(ref)
-    remaining = registry_cooldown(host)
-    if remaining:
-        raise RegistryRateLimited("Registry rate limit cooldown is active.")
     wait_registry_slot(host)
     try:
         result = subprocess.run(["skopeo", "inspect", "--no-creds", "--raw", "docker://" + ref], capture_output=True, timeout=90, check=True)
@@ -289,7 +323,7 @@ def inspect_remote(ref, query_cache=None):
         if _is_registry_rate_limit(exc):
             note_registry_rate_limit(host)
             exc = RegistryRateLimited("Registry rate limit reached.")
-        if query_cache is not None:
+        if query_cache is not None and not isinstance(exc, RegistryRateLimited):
             query_cache[key] = exc
         raise exc
     note_registry_success(host)
@@ -339,9 +373,6 @@ def remote_image_version(repo, manifest_digest, query_cache=None):
             raise config
     else:
         host = registry_host(repo)
-        remaining = registry_cooldown(host)
-        if remaining:
-            raise RegistryRateLimited("Registry rate limit cooldown is active.")
         wait_registry_slot(host)
         try:
             result = subprocess.run(
@@ -355,7 +386,7 @@ def remote_image_version(repo, manifest_digest, query_cache=None):
             if _is_registry_rate_limit(exc):
                 note_registry_rate_limit(host)
                 exc = RegistryRateLimited("Registry rate limit reached.")
-            if query_cache is not None:
+            if query_cache is not None and not isinstance(exc, RegistryRateLimited):
                 query_cache[key] = exc
             raise exc
     labels = ((config.get("config") or {}).get("Labels") or {}) if isinstance(config, dict) else {}
@@ -384,6 +415,42 @@ def registry_failure(exc):
     if isinstance(exc, subprocess.TimeoutExpired) or any(word in message for word in ("no such host", "connection refused", "network is unreachable", "i/o timeout")):
         return "Registry unreachable or request timed out; check network and address."
     return "Comparison unavailable; check registry, platform and prior manifest availability."
+
+
+def log_check_warnings(item):
+    """Log incomplete per-service checks so global runs are diagnosable in container logs."""
+    identity = f"{item.get('project', 'unknown')}/{item.get('service', 'unknown')}"
+    checks = (
+        ("registry", item.get("registry")),
+        ("lifecycle", item.get("lifecycle")),
+        ("Trivy", item.get("scan")),
+        ("Renovate", item.get("renovate")),
+        ("Compose tag lookup", item.get("compose_tag")),
+        ("build input registry", item.get("from_pull_check")),
+        ("base registry", item.get("base_digest")),
+    )
+    for label, result in checks:
+        if not isinstance(result, dict):
+            continue
+        state = result.get("state", "")
+        if state not in ("unknown", "error", "partial"):
+            continue
+        detail = result.get("detail") or result.get("error")
+        if label == "Renovate" and result.get("warnings"):
+            detail = "; ".join(str(warning) for warning in result["warnings"][:3])
+        if label == "build input registry":
+            incomplete = result.get("unchecked") or [
+                check for check in result.get("checks", [])
+                if check.get("state") in ("unknown", "error", "partial")
+            ]
+            if incomplete:
+                detail = "; ".join(
+                    f"{entry.get('reference', 'image')}: {entry.get('detail') or entry.get('state', 'unknown')}"
+                    for entry in incomplete[:3]
+                )
+        if not detail:
+            detail = "check did not produce a verified result"
+        log.warning("%s: %s check %s: %s", identity, label, state, str(detail)[:500])
 
 
 def compare_registry(item, query_cache=None):
@@ -831,6 +898,7 @@ def perform(db, lifecycle_check, stack=None, renovate=None):
                         runtime_tag_checks[item["reference"]] = compose_renovate.check_running_image(item["reference"])
                     tag = item["compose_tag"] = runtime_tag_checks[item["reference"]]
                 updates = tag.get("updates") or []
+            log_check_warnings(item)
             item["checked"] = time.time()
             tag_state = item["compose_tag"].get("state")
             if item["registry"].get("state") in ("ok", "changed", "not_applicable") and item["lifecycle"].get("state") in ("supported", "unsupported") and tag_state in ("complete", "updates", "not_applicable"):
@@ -862,6 +930,8 @@ def scan_existing(db, scan_image, stack=None, missing_only=False):
             return True
     results = {}
     for ident, item in selected:
+        identity = f"{item.get('project', 'unknown')}/{item.get('service', 'unknown')}"
+        log.info("%s: Trivy vulnerability scan started", identity)
         item["scan"] = {"state": "running", "image_digest": item.get("image_id"),
                         "detail": "Trivy vulnerability scan in progress."}
         with db() as con:
@@ -875,6 +945,12 @@ def scan_existing(db, scan_image, stack=None, missing_only=False):
             # from the same image, so only cache scans of the immutable image.
             if item["scan"].get("method") != "container_rootfs":
                 results[cache_key] = item["scan"]
+        if item["scan"].get("state") in ("unknown", "error", "partial"):
+            log.warning("%s: Trivy vulnerability scan %s: %s", identity,
+                        item["scan"].get("state"),
+                        item["scan"].get("detail") or "result incomplete")
+        else:
+            log.info("%s: Trivy vulnerability scan complete", identity)
         item["scan_checked"] = time.time()
         with db() as con:
             con.execute("UPDATE node_containers SET data=? WHERE id=?", (json.dumps(item), ident))
