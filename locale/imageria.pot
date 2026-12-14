@@ -69,6 +69,9 @@ msgstr ""
 msgid "A newer maintained lifecycle cycle is suggested: {cycle}{latest}. Review it like a Renovate proposal; verify the image tag and compatibility before updating."
 msgstr ""
 
+msgid "Acknowledge"
+msgstr ""
+
 msgid "Action available"
 msgstr ""
 
@@ -168,6 +171,9 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Cancelled"
+msgstr ""
+
 msgid "Candidate check {reference}: {system}, {state}. The scan covers the digest shown in the details and does not verify service compatibility."
 msgstr ""
 
@@ -241,6 +247,9 @@ msgid "Comparison with {image}: fixed {fixed}, new {added}, remaining {remaining
 msgstr ""
 
 msgid "Complete"
+msgstr ""
+
+msgid "Complete the email settings in the YAML configuration first."
 msgstr ""
 
 msgid "Completed checks did not identify updates or vulnerabilities."
@@ -330,6 +339,9 @@ msgstr ""
 msgid "Credential name"
 msgstr ""
 
+msgid "Current action"
+msgstr ""
+
 msgid "Current image"
 msgstr ""
 
@@ -337,6 +349,9 @@ msgid "Dashboard sections"
 msgstr ""
 
 msgid "Data discrepancy"
+msgstr ""
+
+msgid "Delivered"
 msgstr ""
 
 msgid "Destination"
@@ -369,6 +384,27 @@ msgstr ""
 msgid "Each project must have a valid alphanumeric name."
 msgstr ""
 
+msgid "Email delivery failed. Check the report status and server logs."
+msgstr ""
+
+msgid "Email notifications are configured in the YAML below. Reports are sent by this node and include its current actions."
+msgstr ""
+
+msgid "Email notifications are disabled."
+msgstr ""
+
+msgid "Email notifications are enabled."
+msgstr ""
+
+msgid "Email settings are complete."
+msgstr ""
+
+msgid "Email settings are incomplete in the YAML configuration."
+msgstr ""
+
+msgid "Enable them in the YAML configuration."
+msgstr ""
+
 msgid "Error"
 msgstr ""
 
@@ -384,7 +420,13 @@ msgstr ""
 msgid "Essential checks incomplete or operating system support undetermined."
 msgstr ""
 
+msgid "Example email configuration"
+msgstr ""
+
 msgid "FROM versions · Renovate"
+msgstr ""
+
+msgid "Failed"
 msgstr ""
 
 msgid "Fallback scan of the exported container filesystem. Mounted volumes and original image layers are not included; files may change during export and image provenance is unavailable."
@@ -405,7 +447,7 @@ msgstr ""
 msgid "GHCR credentials"
 msgstr ""
 
-msgid "GHCR publication requires confirmation. Private repositories and notifications are not yet available."
+msgid "GHCR publication requires confirmation. Private repositories are not yet available."
 msgstr ""
 
 msgid "GHCR visibility is not verified: the package may be public or private. Check its settings on GitHub before continuing. Publishing can update the remote tag."
@@ -528,6 +570,9 @@ msgstr ""
 msgid "Loading configuration…"
 msgstr ""
 
+msgid "Loading notification status…"
+msgstr ""
+
 msgid "Loading projects…"
 msgstr ""
 
@@ -555,6 +600,9 @@ msgstr ""
 msgid "No CVEs detected"
 msgstr ""
 
+msgid "No SMTP credential is saved."
+msgstr ""
+
 msgid "No action identified"
 msgstr ""
 
@@ -565,6 +613,12 @@ msgid "No build performed."
 msgstr ""
 
 msgid "No changes · baseline: {baseline}"
+msgstr ""
+
+msgid "No current actions are waiting for acknowledgement."
+msgstr ""
+
+msgid "No email reports have been sent yet."
 msgstr ""
 
 msgid "No image is available for this scan."
@@ -619,6 +673,9 @@ msgid "Not yet detected. Checks are manual."
 msgstr ""
 
 msgid "Nothing has been published yet."
+msgstr ""
+
+msgid "Notifications"
 msgstr ""
 
 msgid "OK"
@@ -684,6 +741,9 @@ msgstr ""
 msgid "Previous scan for the same image: {state}, {count} findings."
 msgstr ""
 
+msgid "Private repositories are not yet available."
+msgstr ""
+
 msgid "Product: {product} · release: {cycle} is EOL, but some level of support remains; no end date published."
 msgstr ""
 
@@ -732,13 +792,25 @@ msgstr ""
 msgid "Pull available: open for details"
 msgstr ""
 
+msgid "Pull images"
+msgstr ""
+
 msgid "Pull or rebuild needed with the current tag."
+msgstr ""
+
+msgid "Rebuild local images with --pull"
+msgstr ""
+
+msgid "Recent email reports"
 msgstr ""
 
 msgid "Recorded bases are current. The checks did not identify a required build."
 msgstr ""
 
 msgid "Recorded bases are current. The checks did not identify a required build; Trivy findings remain available in the summary and details."
+msgstr ""
+
+msgid "Recreate services"
 msgstr ""
 
 msgid "Red"
@@ -768,6 +840,9 @@ msgstr ""
 msgid "Remote state unknown"
 msgstr ""
 
+msgid "Remove SMTP credential"
+msgstr ""
+
 msgid "Renovate analyzes only image references; no files are modified."
 msgstr ""
 
@@ -787,6 +862,21 @@ msgid "Renovate suggests an alternative tag based on the running reference. Comp
 msgstr ""
 
 msgid "Renovate suggests changes, but a FROM change could not be confirmed: see the details."
+msgstr ""
+
+msgid "Repeat or complete checks"
+msgstr ""
+
+msgid "Replace or review unsupported images"
+msgstr ""
+
+msgid "Report"
+msgstr ""
+
+msgid "Retry delivery"
+msgstr ""
+
+msgid "Retrying"
 msgstr ""
 
 msgid "Review before push"
@@ -817,6 +907,33 @@ msgid "Runtime"
 msgstr ""
 
 msgid "Runtime: Compose stacks"
+msgstr ""
+
+msgid "SMTP connection could not be verified."
+msgstr ""
+
+msgid "SMTP connection verified; no email was sent."
+msgstr ""
+
+msgid "SMTP credential is required by this configuration."
+msgstr ""
+
+msgid "SMTP credential is saved."
+msgstr ""
+
+msgid "SMTP credential removed."
+msgstr ""
+
+msgid "SMTP credential saved."
+msgstr ""
+
+msgid "SMTP password"
+msgstr ""
+
+msgid "SMTP username"
+msgstr ""
+
+msgid "Save SMTP credential"
 msgstr ""
 
 msgid "Save configuration"
@@ -853,6 +970,12 @@ msgid "Scan with Trivy"
 msgstr ""
 
 msgid "Scanned image"
+msgstr ""
+
+msgid "Send test email"
+msgstr ""
+
+msgid "Sending"
 msgstr ""
 
 msgid "Service"
@@ -930,6 +1053,9 @@ msgstr ""
 msgid "Tag compared with registry"
 msgstr ""
 
+msgid "Test email sent."
+msgstr ""
+
 msgid "The Compose-based tag check did not complete; this proposal covers the running reference and may not identify a file change.{paths} See the check details and retry."
 msgstr ""
 
@@ -991,6 +1117,9 @@ msgid "The image used by the running container is unavailable locally; the confi
 msgstr ""
 
 msgid "The local tag does not identify the confirmed candidate."
+msgstr ""
+
+msgid "The notification request failed."
 msgstr ""
 
 msgid "The operating system"
@@ -1074,6 +1203,12 @@ msgstr ""
 msgid "There is not enough information to recommend a reliable action."
 msgstr ""
 
+msgid "This action changed. Refresh the report and review it again."
+msgstr ""
+
+msgid "This action is no longer current."
+msgstr ""
+
 msgid "This candidate was already published to this tag."
 msgstr ""
 
@@ -1084,6 +1219,9 @@ msgid "This candidate was published to this tag; current registry state is unver
 msgstr ""
 
 msgid "This check does not pull, run Renovate, build or push. Use the individual action buttons for those operations."
+msgstr ""
+
+msgid "This report is not ready for retry."
 msgstr ""
 
 msgid "To scan, build a candidate first or configure a public image."
@@ -1105,6 +1243,9 @@ msgid "Trivy scan in progress."
 msgstr ""
 
 msgid "Trivy scans vulnerabilities separately; inventory results are unchanged."
+msgstr ""
+
+msgid "Unacknowledge"
 msgstr ""
 
 msgid "Unavailable"
@@ -1135,6 +1276,9 @@ msgid "Verification candidate: {image}"
 msgstr ""
 
 msgid "Verified candidate digest: {digest} · platform: {platform}. A scan does not verify service compatibility or behavior."
+msgstr ""
+
+msgid "Verify email connection"
 msgstr ""
 
 msgid "Version loading…"

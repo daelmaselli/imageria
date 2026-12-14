@@ -8,6 +8,12 @@ Ogni nodo Imageria è autonomo: controlla il proprio host, conserva i propri dat
 
 Le notifiche e gli attuatori sono interfacce distinte. Un provider comunica un evento all'esterno; un `ActionHandler` esegue un'operazione sul nodo. La consegna di una notifica non autorizza mai una pull, un rebuild, una ricreazione Compose o una modifica alla configurazione.
 
+## Stato dell'implementazione
+
+È disponibile un primo flusso per Runtime: il nodo rileva azioni dopo un inventario completato, aggrega i cambiamenti, invia report email tramite SMTP, registra consegne e retry, supporta acknowledge e promemoria. Operazioni `failed` e `interrupted` delle ultime 24 ore entrano nella sezione delle novità. La dashboard e le API permettono di configurare la credenziale email, verificare la connessione, inviare una prova, vedere lo stato e ritentare consegne fallite.
+
+Il report Runtime è basato sui dati attuali del nodo e non sul modello futuro `Finding`; i finding di Projects e i risultati CVE non sono ancora sorgenti di notifica. Il provider email si collega direttamente a SMTP: non usa automaticamente il comando sSMTP dell'host. La consegna è almeno una volta e può generare duplicati se il server accetta una mail ma la connessione cade prima della conferma.
+
 ## Eventi
 
 Il core produce eventi applicativi stabili, indipendenti dal formato del messaggio del provider. Ogni evento ha un identificativo, il nodo d'origine, il tipo, il soggetto (se presente), l'istante, un riepilogo leggibile e un riferimento alla prova o all'operazione. I payload non contengono segreti, credenziali, percorsi locali o log grezzi.
@@ -106,21 +112,19 @@ La dashboard, come gli altri client, usa le API. Mostra le policy attive, lo sta
 
 ## Fasi suggerite
 
-1. Stabilizzare la sorgente degli eventi e le condizioni per rilievi e operazioni, incluse le regole per esiti `partial`, `failed` e `interrupted`, e definire fingerprint stabili per i finding.
-2. Aggiungere schema persistente per finding, acknowledge e promemoria, outbox, deduplicazione, finestre per nodo, snapshot dei report e worker con retry; nessun provider ancora.
-3. Implementare un provider e la gestione protetta della sua credenziale; il webhook è la proposta iniziale, subordinata alla scelta del canale.
-4. Esporre API documentate e aggiungere configurazione, cronologia ed errori nella dashboard del singolo nodo.
+1. **Completata per Runtime:** definire le azioni correnti, gli eventi di transizione e i fingerprint; un controllo fallito non risolve rilievi precedenti.
+2. **Completata per Runtime:** persistere acknowledge, finestre, snapshot dei report, outbox e retry con worker separato.
+3. **Completata per email SMTP:** supportare TLS, autenticazione facoltativa, test di connessione e test di invio; credenziali protette in `data/secrets/`.
+4. **Completata per il primo provider:** esporre API documentate e configurazione, stato, acknowledge e consegne nella dashboard del nodo.
 5. Integrazione della vista multi-nodo quando il relativo client sarà progettato: ogni richiesta continua a essere eseguita sul nodo proprietario.
 6. Collegare le notifiche ai finding normalizzati e agli ActionHandler quando quei contratti saranno implementati; nessuna action parte da una notifica.
 
 Ogni fase deve poter essere rilasciata separatamente. La prima versione resta manuale e locale al nodo; digest a orari fissi indipendenti dalle criticità, schedulazioni avanzate, plugin esterni e automazioni sono decisioni successive.
 
-## Decisioni da confermare prima dell'implementazione
+## Decisioni per le estensioni future
 
-- Primo canale: webhook, email o servizio specifico.
-- Destinazioni webhook private: disabilitate per impostazione predefinita oppure consentite con eccezione esplicita.
-- Durata iniziale della finestra e categorie che possono inviare subito.
-- Cadenza predefinita dei promemoria per finding non acknowledge e comportamento dei finding acknowledge nei report aggregati.
-- Eventi e impatti abilitati per impostazione predefinita.
-- Retention desiderata per eventi e consegne.
-- Se includere la conferma di eventi di risoluzione già nella prima versione.
+- Canali aggiuntivi e relativo contratto di provider built-in.
+- Sorgenti e policy per Projects, CVE e finding normalizzati.
+- Categorie che possono saltare la normale finestra di raccolta.
+- Retention configurabile per eventi e report consegnati.
+- Integrazione facoltativa con un relay di sistema come sSMTP, senza montare segreti host nel container.

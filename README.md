@@ -54,7 +54,7 @@ Il nodo espone le funzionalità tramite API documentate, utilizzabili anche da c
 <details>
 <summary>Direzione futura (concept, non implementato)</summary>
 
-La roadmap considera più nodi, notifiche, CLI e un client accessibile senza JavaScript. L’immagine seguente è un mockup concettuale, non una schermata di funzionalità disponibili.
+La roadmap considera più nodi, canali di notifica aggiuntivi, CLI e un client accessibile senza JavaScript. L’immagine seguente è un mockup concettuale, non una schermata di funzionalità disponibili.
 
 ![Mockup concettuale della futura dashboard Imageria, con più nodi, notifiche, CLI e client senza JavaScript](docs/images/roadmap-concept.png)
 
@@ -92,7 +92,9 @@ La roadmap considera più nodi, notifiche, CLI e un client accessibile senza Jav
 | Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente, per singolo stack o globalmente; ogni risultato è legato al digest dell'immagine e si può avviare una scansione globale delle immagini senza un risultato valido per il digest corrente; non determina il colore principale |
 | Runtime: sorgenti immagine delle build locali | Confronta tag letterali `FROM` e immagini esterne `COPY --from` con le copie locali; se il digest registry per piattaforma è diverso, consiglia la build con `--pull`. Se l'analisi di Renovate propone un tag alternativo, lo segnala per revisione. Argomenti, piattaforme o riferimenti non risolti restano incompleti. Il confronto non prova quale base abbia prodotto l'immagine in esecuzione; la provenienza SLSA resta separata, con ripiego probabilistico sugli strati locali |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
-| Configurazione guidata, storico completo, notifiche, politiche automatiche | Non implementati |
+| Notifiche Runtime via email | Disponibili se abilitate; report completi per nodo, raccolta eventi, promemoria aggregati, acknowledge e retry delle consegne. Provider SMTP diretto, non integrazione automatica con il comando sSMTP dell'host |
+| Notifiche dei finding Projects, provider aggiuntivi e politiche automatiche | Non implementati |
+| Configurazione guidata completa e storico completo | Non implementati |
 | Projects: build da repository Git ospitati localmente e worker remoti | Non implementati |
 
 Valori storici non validi relativi al supporto del sistema operativo vengono trattati come sconosciuti e non come una verifica riuscita.
@@ -100,6 +102,35 @@ Valori storici non validi relativi al supporto del sistema operativo vengono tra
 Per il dettaglio dei controlli Runtime su immagini in esercizio e sorgenti delle build, con componenti, colori e limiti, vedi [NODE-CHECKS.md](NODE-CHECKS.md). Le funzionalità attuali di Projects, ancora prototipali, sono descritte nelle sezioni successive.
 
 Il confronto è riferito all'ultima scansione registrata e non prova che una CVE sia definitivamente risolta; può risentire dei cambiamenti nel database di Trivy. Non si può ancora approvare l'applicazione di un diff dall'interfaccia. Se si cambia sorgente o configurazione mantenendo il nome del progetto, la baseline può non essere più confrontabile e va trattata con cautela.
+
+## Notifiche Runtime via email
+
+Ogni nodo invia i propri report tramite SMTP quando le notifiche sono abilitate. Il report è autosufficiente: include le azioni correnti ordinate per intervento e le novità recenti. Pull, ricreazioni, rebuild con `--pull`, immagini fuori supporto e verifiche incomplete sono raggruppati per servizio. Le operazioni fallite o interrotte vengono segnalate tra le novità. Un controllo Runtime fallito non risolve le condizioni già registrate.
+
+Per abilitarle, aggiungi alla configurazione YAML un blocco come questo, sostituendo i valori di esempio:
+
+```yaml
+notifications:
+  enabled: true
+  provider: email
+  node_name: nodo-produzione
+  window_minutes: 5
+  reminder_hours: 24
+  email:
+    host: smtp.example.invalid
+    port: 587
+    security: starttls # starttls, ssl oppure none per un relay fidato
+    sender: imageria@example.invalid
+    recipients:
+      - operatore@example.invalid
+    auth_required: true
+```
+
+Con `auth_required: true`, salva username e password SMTP dal pannello **Notifications** nella scheda Runtime. I segreti sono conservati in `data/secrets/` con permessi limitati, non cifrati; proteggi il volume e i backup. Per un relay senza autenticazione imposta `auth_required: false`; la modalità `none` non cifra il traffico e non accetta credenziali. Il provider SMTP si collega direttamente dal container: sSMTP sull'host non è usato automaticamente, perché è un client di invio e non un server SMTP in ascolto. Un relay dell'host deve essere esposto in modo controllato e raggiungibile dal container.
+
+Una finestra di raccolta di cinque minuti e promemoria ogni 24 ore sono i valori iniziali; `reminder_hours: 0` disabilita i promemoria. L'acknowledge prende in carico una condizione senza risolverla e la silenzia finché il suo stato significativo non cambia. I finding acknowledge restano visibili nel pannello e nei report prodotti da altri eventi, ma non generano promemoria autonomi. La dashboard consente di verificare la connessione SMTP, inviare un'email di prova e riprovare una consegna fallita.
+
+Sono disponibili `GET /api/v1/notifications`, `POST /api/v1/notification-credentials`, `POST /api/v1/notification-verify`, `POST /api/v1/notification-test`, `POST /api/v1/notifications/acknowledgements` e `POST /api/v1/notifications/retry`. Dettagli, limiti e garanzia di consegna sono nel [progetto delle notifiche](NOTIFICATIONS-DESIGN.md). Le notifiche non avviano pull, rebuild o ricreazioni.
 
 ## Struttura del progetto
 
@@ -135,7 +166,7 @@ Il workflow GitHub Release Please aggiorna `VERSION` e `CHANGELOG.md` in una PR 
 
 Per lo sviluppo, `make build` costruisce localmente il tag `devel` dal checkout usando l'override `docker-compose.dev.yml`; `make up` ricostruisce l'immagine e avvia il servizio con il Compose comune. `make push` usa Buildx per costruire e pubblicare su GHCR il tag `devel` per `linux/amd64` e `linux/arm64`; ricostruisce dal checkout corrente e non riutilizza l'immagine locale. `make git-push` invia invece il branch Git. `make dev-publish FILES="..." MSG="fix: ..."` committa i file indicati, ricostruisce in locale, fa push del branch e poi pubblica l'immagine multipiattaforma `devel`. Questi target richiedono l'autenticazione GHCR già configurata e non modificano `latest` né creano una release. La versione, il commit e l'eventuale stato modificato compaiono nella dashboard e in `GET /api/v1/version`. Un checkout pulito su un tag mostra la versione del tag; gli altri checkout sono marcati come build `-dev`, con commit e stato dirty. Il rilascio ufficiale parte dalla PR generata su GitHub, non da una build locale. Vedi [devel/README.md](devel/README.md).
 
-Come direzione futura, Imageria valuta plugin per aggiungere controlli (`CheckPlugin`), produrre rilievi (`Finding`) e collegarli ad azioni (`Action` e `ActionHandler`). I plugin dichiareranno i requisiti host, come l'accesso al socket Docker o ai file Compose. Questo modello è in progettazione e non è ancora implementato; il flusso previsto è descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md). Anche le notifiche sono ancora da implementare: [NOTIFICATIONS-DESIGN.md](NOTIFICATIONS-DESIGN.md) descrive eventi, consegna locale al nodo, API e fasi proposte.
+Come direzione futura, Imageria valuta plugin per aggiungere controlli (`CheckPlugin`), produrre rilievi (`Finding`) e collegarli ad azioni (`Action` e `ActionHandler`). I plugin dichiareranno i requisiti host, come l'accesso al socket Docker o ai file Compose. Questo modello è in progettazione e non è ancora implementato; il flusso previsto è descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md). Le notifiche Runtime via email sono disponibili; provider aggiuntivi e notifiche dei finding Projects restano da implementare. Il progetto è descritto in [NOTIFICATIONS-DESIGN.md](NOTIFICATIONS-DESIGN.md).
 
 La dashboard è disponibile sulla porta pubblicata `8098` del server Docker, se il nome host risolve e la porta è raggiungibile. Al primo avvio genera la password in `data/dashboard-password` (permessi 600); il nome utente è `imageria`. Per leggere la password: `cat data/dashboard-password`. L'accesso usa autenticazione HTTP Basic: senza HTTPS la password viaggia in chiaro; usa una rete fidata oppure configura un proxy HTTPS prima di esporla su reti non fidate.
 
@@ -146,6 +177,8 @@ L’API è versionata nel percorso `/api/v1` e segue il contratto stabile 1.0: i
 `GET /api/v1/configuration` restituisce il contenuto YAML e una revisione; `POST` allo stesso percorso accetta `content` e `revision`, valida il file e rifiuta con 409 una revisione superata. La configurazione non deve contenere segreti.
 
 `POST /api/v1/credentials` salva una credenziale GHCR tramite i campi JSON `name`, `username` e `token`. La risposta non restituisce il token. Come per la dashboard, usare HTTPS o un tunnel protetto quando si inviano credenziali.
+
+Per le notifiche, `GET /api/v1/notifications` mostra le criticità Runtime correnti, gli acknowledge, gli eventi e lo stato delle consegne senza restituire credenziali SMTP. `POST /api/v1/notification-credentials` accetta `username` e `password`; `{ "delete": true }` rimuove la credenziale. `POST /api/v1/notification-verify` verifica connessione e autenticazione senza inviare posta; `POST /api/v1/notification-test` invia una mail di prova esplicitamente richiesta. Acknowledge/unacknowledge richiede `finding_id`, `fingerprint` e `acknowledged`; il fingerprint superato viene rifiutato con 409. `POST /api/v1/notifications/retry` accetta `report_id` per ritentare una consegna fallita. Anche queste richieste usano autenticazione Basic e richiedono HTTPS o un tunnel protetto.
 
 `GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione, inclusi confronto delle scansioni, proposta di correzione, ultima candidata riuscita e ciclo di vita del sistema. Include un riepilogo della configurazione utile ai client senza percorsi sorgente o nomi delle credenziali e una vista con campi nominati della precedente candidata riuscita; conserva anche la rappresentazione precedente per compatibilità. La dashboard usa la vista con campi nominati quando disponibile. Un controllo senza risultati è `null`, non un esito positivo.
 

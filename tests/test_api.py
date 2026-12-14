@@ -12,6 +12,7 @@ from api import api
 import app
 from core import core_operations
 from core import core_configuration
+from core import core_credentials
 
 
 class InventoryApiTest(unittest.TestCase):
@@ -140,6 +141,15 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         self.assertIn(b"/api/v1/project-operations", handler.wfile.getvalue())
 
+    def test_dashboard_notifications_script_is_served_after_authentication(self):
+        handler = object.__new__(app.Handler)
+        handler.path, handler.wfile = "/dashboard-notifications.js", io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.do_GET()
+        handler.send_response.assert_called_once_with(200)
+        self.assertIn(b"/api/v1/notifications/acknowledgements", handler.wfile.getvalue())
+
     def test_openapi_is_served_and_describes_available_operations(self):
         handler = object.__new__(app.Handler)
         handler.path = "/api/v1/openapi.json"
@@ -152,7 +162,7 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         spec = json.loads(handler.wfile.getvalue())
         self.assertEqual(spec["servers"][0]["url"], "/api/v1")
-        for path in ("/stacks", "/projects", "/node-checks", "/project-checks", "/project-operations", "/publication-previews", "/publications", "/configuration", "/credentials", "/status"):
+        for path in ("/stacks", "/projects", "/node-checks", "/project-checks", "/project-operations", "/publication-previews", "/publications", "/configuration", "/credentials", "/notifications", "/notification-credentials", "/notification-verify", "/notification-test", "/notifications/acknowledgements", "/notifications/retry", "/status"):
             self.assertIn(path, spec["paths"])
         self.assertIn("basicAuth", spec["components"]["securitySchemes"])
 
@@ -172,6 +182,37 @@ class InventoryApiTest(unittest.TestCase):
         save.assert_called_once_with("registry", "alice", "sensitive-token")
         handler.send_response.assert_called_once_with(200)
         self.assertNotIn(b"sensitive-token", handler.wfile.getvalue())
+
+    def test_notification_credentials_api_does_not_return_secret(self):
+        body = json.dumps({"username": "mailer", "password": "sensitive-password"}).encode()
+        handler = object.__new__(app.Handler)
+        handler.path = "/api/v1/notification-credentials"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(app, "save_notification_credential") as save:
+            handler.do_POST()
+        save.assert_called_once_with("mailer", "sensitive-password")
+        handler.send_response.assert_called_once_with(200)
+        self.assertNotIn(b"sensitive-password", handler.wfile.getvalue())
+
+    def test_notification_status_never_exposes_saved_smtp_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            secrets_dir = root / "secrets"
+            core_credentials.save_notification_credential(secrets_dir, "mailer", "private-password")
+            handler = object.__new__(app.Handler)
+            handler.path, handler.wfile = "/api/v1/notifications", io.BytesIO()
+            handler.authenticate = mock.Mock(return_value=True)
+            handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+            with mock.patch.multiple(app, DB=root / "state.db", SECRETS_DIR=secrets_dir), \
+                 mock.patch.object(app, "read_config", return_value="projects: []\n"):
+                handler.do_GET()
+            result = handler.wfile.getvalue()
+            self.assertIn(b'"credential_configured": true', result)
+            self.assertNotIn(b"private-password", result)
+            self.assertNotIn(b"mailer", result)
 
     def test_configuration_api_reports_validation_errors(self):
         data = {"content": "projects: invalid", "revision": "original"}

@@ -10,7 +10,7 @@ from unittest import mock
 import warnings
 
 from api import api
-from core import core_configuration, core_operations
+from core import core_configuration, core_operations, core_notifications
 import app
 
 
@@ -81,24 +81,35 @@ class ApiContractTest(unittest.TestCase):
                 ('GET', '/configuration', None, '/configuration', 200),
                 ('GET', '/operations', None, '/operations', 200),
                 ('GET', '/operations/example', None, '/operations/{id}', 200),
+                ('GET', '/notifications', None, '/notifications', 200),
                 ('POST', '/node-checks', {}, '/node-checks', 202),
                 ('POST', '/project-checks', {}, '/project-checks', 202),
                 ('POST', '/project-operations', {'project': 'site', 'operation': 'source'}, '/project-operations', 202),
                 ('POST', '/publication-previews', {'project': 'site'}, '/publication-previews', 200),
                 ('POST', '/publications', {'ticket': 'ticket', 'visibility_confirmed': True}, '/publications', 202),
                 ('POST', '/credentials', {'name': 'registry', 'username': 'user', 'token': 'secret'}, '/credentials', 200),
+                ('POST', '/notification-credentials', {'username': 'mailer', 'password': 'secret'}, '/notification-credentials', 200),
+                ('POST', '/notification-verify', {}, '/notification-verify', 200),
+                ('POST', '/notification-test', {}, '/notification-test', 200),
+                ('POST', '/notifications/acknowledgements', {'finding_id': 'a' * 64, 'fingerprint': 'b' * 64, 'acknowledged': True}, '/notifications/acknowledgements', 200),
+                ('POST', '/notifications/retry', {'report_id': 'c' * 32}, '/notifications/retry', 202),
                 ('POST', '/configuration', {'content': raw, 'revision': core_configuration.revision(raw)}, '/configuration', 200),
             ]
             with mock.patch.multiple(app, DB=root / 'state.db', CONFIG=config, PROJECTS=root / 'projects',
-                                     CHECK_LOCK=threading.Lock(), ACTIVE=set()), \
+                                     SECRETS_DIR=root / 'secrets', CHECK_LOCK=threading.Lock(), ACTIVE=set()), \
                  mock.patch.object(core_operations, 'start_node_check', return_value='op'), \
                  mock.patch.object(core_operations, 'start_all_project_checks', return_value='op'), \
                  mock.patch.object(app, 'start_project_operation', return_value='op'), \
                  mock.patch.object(app, 'prepare_publication', return_value=('ticket', project, candidate)), \
                  mock.patch.object(app, 'confirm_publication', return_value='op'), \
-                 mock.patch.object(app, 'save_credential'):
+                 mock.patch.object(app, 'save_credential'), \
+                 mock.patch.object(app, 'save_notification_credential'), \
+                 mock.patch.object(core_notifications, 'send_test'), \
+                 mock.patch.object(core_notifications, 'verify_connection'):
                 with app.db() as con:
                     con.execute("INSERT INTO operations VALUES (?, ?, ?, ?, ?, ?)", ('example', 'source', 'site', 'finished', 1, 2))
+                    con.execute("INSERT INTO notification_findings VALUES (?, ?, ?, 1, NULL, NULL, ?)", ('a' * 64, 'b' * 64, json.dumps({'id': 'a' * 64, 'project': 'site', 'service': 'web', 'action': 'pull', 'images': [], 'reasons': [], 'evidence': []}), 1))
+                    con.execute("INSERT INTO notification_outbox VALUES (?, ?, ?, ?, ?, 'failed', 8, ?, ?)", ('c' * 32, 1, 1, '{}', 'report', 1, 'failure'))
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore', DeprecationWarning)
                     resolver = jsonschema.RefResolver.from_schema(schema_doc)

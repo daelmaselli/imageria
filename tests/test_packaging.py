@@ -30,7 +30,7 @@ from unittest import mock
 sys.path.insert(0, '.')
 import app
 from dashboard import dashboard_i18n
-for path in ('/', '/api/v1/openapi.json', '/dashboard-node.js', '/dashboard-projects.js', '/dashboard-actions.js', '/dashboard-boot.js'):
+for path in ('/', '/api/v1/openapi.json', '/dashboard-node.js', '/dashboard-projects.js', '/dashboard-actions.js', '/dashboard-notifications.js', '/dashboard-boot.js'):
     handler = object.__new__(app.Handler)
     handler.path, handler.wfile = path, io.BytesIO()
     handler.authenticate = mock.Mock(return_value=True)

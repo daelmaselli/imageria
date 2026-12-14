@@ -1,6 +1,6 @@
 # Imageria product roadmap
 
-This document records intended product capabilities, not implemented features.
+This document records remaining product capabilities; implemented scope is identified in each section.
 Finish the core, API and dashboard separation in [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) before starting these initiatives.
 
 ## Command-line client
@@ -13,9 +13,9 @@ Consider a separate API client usable without JavaScript after the core, API and
 
 ## Notifications
 
-Provide configurable notifications for relevant events and operation outcomes, with independent delivery providers and per-project or per-operation policies. Report delivery failures without confusing them with the underlying check or build result, and keep credentials out of configuration and logs. Select channels and delivery guarantees during design.
+Runtime email notifications are implemented for the local node: action-oriented full reports, event batching, acknowledge, reminders, SMTP credential storage, delivery history, and retry. The current provider uses direct SMTP with optional authentication. Remaining work includes notification sources for Projects, additional built-in providers, and finer per-project or per-operation policies.
 
-The initial design is in [NOTIFICATIONS-DESIGN.md](NOTIFICATIONS-DESIGN.md). Notifications are owned and sent by each node; the browser dashboard is an API client, not an always-on sender. Provider choice and event defaults remain open before implementation.
+The design and current limits are in [NOTIFICATIONS-DESIGN.md](NOTIFICATIONS-DESIGN.md). Notifications are owned and sent by each node; the browser dashboard is an API client, not an always-on sender.
 
 ## Multiple nodes and a unified dashboard
 

@@ -11,6 +11,7 @@ import yaml
 from api import api
 from core import core_configuration
 from core import core_operations
+from core import core_notifications
 from core import core_version
 
 
@@ -117,6 +118,15 @@ class Handler(BaseHTTPRequestHandler):
                           for name, kind in sorted(self.context.ACTIVE)]
             self.json_response({"checking": self.context.CHECK_LOCK.locked(), "active": active})
             return
+        if urlparse(self.path).path == "/api/v1/notifications":
+            try:
+                document = self.context.validate(self.context.read_config())
+                self.json_response(core_notifications.status(self.context.db, document, self.context.SECRETS_DIR))
+            except (OSError, ValueError, yaml.YAMLError):
+                self.json_response({"error": {"code": "notification_status_unavailable"}}, 503)
+            except sqlite3.Error:
+                self.json_response({"error": {"code": "storage_unavailable"}}, 503)
+            return
         if urlparse(self.path).path == "/api/v1/version":
             self.json_response(core_version.build_info())
             return
@@ -144,13 +154,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_error(403)
             return
-        if self.path in ("/api/v1/node-checks", "/api/v1/node-scans", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials"):
+        api_path = urlparse(self.path).path
+        if api_path in ("/api/v1/node-checks", "/api/v1/node-scans", "/api/v1/project-checks", "/api/v1/project-operations", "/api/v1/publication-previews", "/api/v1/publications", "/api/v1/configuration", "/api/v1/credentials", "/api/v1/notification-credentials", "/api/v1/notification-verify", "/api/v1/notification-test", "/api/v1/notifications/acknowledgements", "/api/v1/notifications/retry"):
             try:
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
                 except ValueError as exc:
                     raise ValueError("invalid_request") from exc
-                limit = 1048576 if self.path == "/api/v1/configuration" else 16384
+                limit = 1048576 if api_path == "/api/v1/configuration" else 16384
                 if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json" or not 0 < length <= limit:
                     raise ValueError("invalid_request")
                 try:
@@ -159,15 +170,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("invalid_request") from exc
                 if not isinstance(data, dict):
                     raise ValueError("invalid_request")
-                if self.path == "/api/v1/project-checks":
+                if api_path == "/api/v1/project-checks":
                     if data:
                         raise ValueError("invalid_request")
                     operation_id = core_operations.start_all_project_checks(self.context.db, self.context.CHECK_LOCK, self.context.check_all)
-                elif self.path == "/api/v1/node-checks":
+                elif api_path == "/api/v1/node-checks":
                     if set(data) - {"stack"} or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"])):
                         raise ValueError("invalid_request")
                     operation_id = core_operations.start_node_check(self.context.db, self.context.CHECK_LOCK, self.context.run_node_check, data.get("stack"))
-                elif self.path == "/api/v1/node-scans":
+                elif api_path == "/api/v1/node-scans":
                     if (set(data) - {"stack", "missing_only"}
                             or ("stack" in data and (not isinstance(data["stack"], str) or not data["stack"]))
                             or ("missing_only" in data and type(data["missing_only"]) is not bool)):
@@ -175,46 +186,83 @@ class Handler(BaseHTTPRequestHandler):
                     operation_id = core_operations.start_node_vulnerability_check(
                         self.context.db, self.context.CHECK_LOCK, self.context.run_node_vulnerability_check,
                         data.get("stack"), data.get("missing_only", False))
-                elif self.path == "/api/v1/project-operations":
+                elif api_path == "/api/v1/project-operations":
                     if set(data) != {"project", "operation"} or not all(isinstance(data[k], str) and data[k] for k in data):
                         raise ValueError("invalid_request")
                     operation_id = self.context.start_project_operation(data["project"], data["operation"])
-                elif self.path == "/api/v1/publication-previews":
+                elif api_path == "/api/v1/publication-previews":
                     if set(data) != {"project"} or not isinstance(data["project"], str) or not data["project"]:
                         raise ValueError("invalid_request")
                     ticket, project, candidate = self.context.prepare_publication(data["project"])
                     status, result = 200, {"ticket": ticket, "project": project["name"], "destination": project["publish"]["image"], "candidate": candidate, "expires_in": 600}
-                elif self.path == "/api/v1/publications":
+                elif api_path == "/api/v1/publications":
                     if set(data) != {"ticket", "visibility_confirmed"} or not isinstance(data["ticket"], str) or data["visibility_confirmed"] is not True:
                         raise ValueError("invalid_request")
                     operation_id = self.context.confirm_publication(data["ticket"], True)
-                elif self.path == "/api/v1/configuration":
+                elif api_path == "/api/v1/configuration":
                     if set(data) != {"content", "revision"} or not all(isinstance(data[k], str) for k in data):
                         raise ValueError("invalid_request")
                     core_configuration.save_locked(data["content"], data["revision"], self.context.validate, self.context.LOCK, self.context.read_config, self.context.CONFIG)
                     status, result = 200, {"revision": core_configuration.revision(data["content"])}
-                else:
+                elif api_path == "/api/v1/credentials":
                     if set(data) != {"name", "username", "token"} or not all(isinstance(data[k], str) for k in data):
                         raise ValueError("invalid_request")
                     self.context.save_credential(data["name"], data["username"], data["token"])
                     status, result = 200, {"state": "saved"}
-                if self.path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials"):
+                elif api_path == "/api/v1/notification-credentials":
+                    if data == {"delete": True}:
+                        self.context.delete_notification_credential()
+                        status, result = 200, {"state": "deleted"}
+                    elif set(data) == {"username", "password"} and all(isinstance(data[k], str) for k in data):
+                        self.context.save_notification_credential(data["username"], data["password"])
+                        status, result = 200, {"state": "saved"}
+                    else:
+                        raise ValueError("invalid_request")
+                elif api_path == "/api/v1/notification-test":
+                    if data:
+                        raise ValueError("invalid_request")
+                    document = self.context.validate(self.context.read_config())
+                    core_notifications.send_test(document, self.context.SECRETS_DIR)
+                    status, result = 200, {"state": "sent"}
+                elif api_path == "/api/v1/notification-verify":
+                    if data:
+                        raise ValueError("invalid_request")
+                    document = self.context.validate(self.context.read_config())
+                    core_notifications.verify_connection(document, self.context.SECRETS_DIR)
+                    status, result = 200, {"state": "verified"}
+                elif api_path == "/api/v1/notifications/acknowledgements":
+                    if set(data) != {"finding_id", "fingerprint", "acknowledged"}:
+                        raise ValueError("invalid_request")
+                    result = core_notifications.acknowledge(self.context.db, data["finding_id"], data["fingerprint"], data["acknowledged"])
+                    status = 200
+                elif api_path == "/api/v1/notifications/retry":
+                    if set(data) != {"report_id"}:
+                        raise ValueError("invalid_request")
+                    result = core_notifications.retry(self.context.db, data["report_id"])
+                    status = 202
+                if api_path not in ("/api/v1/publication-previews", "/api/v1/configuration", "/api/v1/credentials", "/api/v1/notification-credentials", "/api/v1/notification-test", "/api/v1/notification-verify", "/api/v1/notifications/acknowledgements", "/api/v1/notifications/retry"):
                     status, result = 202, {"state": "started"}
                     result["operation_id"] = operation_id
             except core_configuration.ConfigurationConflict:
                 status, result = 409, {"error": {"code": "configuration_conflict"}}
             except core_operations.OperationError as exc:
                 status, result = (409 if exc.code in ("operation_in_progress", "image_not_available") else 400 if exc.code == "invalid_operation" else 404), {"error": {"code": exc.code}}
+            except core_notifications.NotificationError as exc:
+                status_map = {"finding_changed": 409, "finding_not_found": 404, "report_not_retryable": 409,
+                              "email_credential_missing": 400, "email_not_configured": 400,
+                              "email_delivery_failed": 502, "email_connection_failed": 502}
+                status = status_map.get(exc.code, 400)
+                result = {"error": {"code": exc.code}}
             except (ValueError, UnicodeError) as exc:
                 code = "invalid_request" if str(exc) == "invalid_request" or isinstance(exc, UnicodeError) else "operation_not_available"
                 error = {"code": code}
-                if self.path in ("/api/v1/configuration", "/api/v1/credentials") and code != "invalid_request":
-                    error = {"code": "invalid_configuration" if self.path.endswith("configuration") else "invalid_credential", "message": str(exc)}
-                elif self.path in ("/api/v1/publication-previews", "/api/v1/publications") and code != "invalid_request":
+                if api_path in ("/api/v1/configuration", "/api/v1/credentials", "/api/v1/notification-credentials") and code != "invalid_request":
+                    error = {"code": "invalid_configuration" if api_path.endswith("configuration") else "invalid_credential", "message": str(exc)}
+                elif api_path in ("/api/v1/publication-previews", "/api/v1/publications") and code != "invalid_request":
                     error["message"] = str(exc)
                 status, result = 400, {"error": error}
             except yaml.YAMLError:
-                status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if self.path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
+                status, result = (400, {"error": {"code": "invalid_configuration", "message": "Invalid YAML syntax."}}) if api_path == "/api/v1/configuration" else (503, {"error": {"code": "configuration_unavailable"}})
             except sqlite3.Error:
                 status, result = 503, {"error": {"code": "storage_unavailable"}}
             except OSError:

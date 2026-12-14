@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 import yaml
+from core import core_notifications
 
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
@@ -37,6 +38,7 @@ def validate(raw, projects_root):
     doc = yaml.safe_load(raw)
     if not isinstance(doc, dict) or not isinstance(doc.get("projects"), list):
         raise ValueError("Configuration must contain a projects list.")
+    core_notifications.validate_config(doc.get("notifications"))
     names = set()
     for p in doc["projects"]:
         if not isinstance(p, dict) or not isinstance(p.get("name"), str) or not NAME.fullmatch(p["name"]):

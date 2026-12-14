@@ -22,6 +22,11 @@ def database(path):
         connection.execute("CREATE TABLE IF NOT EXISTS node_containers (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
         connection.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT, state TEXT NOT NULL, started REAL NOT NULL, finished REAL)")
         connection.execute("CREATE TABLE IF NOT EXISTS node_run (id INTEGER PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, updated REAL NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS notification_findings (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, data TEXT NOT NULL, active INTEGER NOT NULL, acknowledged_fingerprint TEXT, acknowledged_at REAL, updated REAL NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS notification_events (id TEXT PRIMARY KEY, finding_id TEXT, kind TEXT NOT NULL, data TEXT NOT NULL, created REAL NOT NULL, report_id TEXT)")
+        connection.execute("CREATE TABLE IF NOT EXISTS notification_operations (operation_id TEXT PRIMARY KEY, observed REAL NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS notification_outbox (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, created REAL NOT NULL, snapshot TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, next_attempt REAL NOT NULL, last_error TEXT)")
+        connection.execute("CREATE TABLE IF NOT EXISTS notification_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         with connection:
             yield connection
     finally:

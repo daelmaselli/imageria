@@ -34,6 +34,7 @@ from core import core_publication
 from core import core_build
 from core import core_trials
 from core import core_workers
+from core import core_notifications
 from api import http_transport
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
@@ -114,6 +115,14 @@ def reference_scan(project):
 
 def save_credential(name, username, token):
     return core_credentials.save_credential(SECRETS_DIR, name, username, token)
+
+
+def save_notification_credential(username, password):
+    return core_credentials.save_notification_credential(SECRETS_DIR, username, password)
+
+
+def delete_notification_credential():
+    return core_credentials.delete_notification_credential(SECRETS_DIR)
 
 
 def publish_candidate(project, expected_id, destination, credential, release_lock=True):
@@ -213,6 +222,15 @@ def scheduler():
         time.sleep(30)
 
 
+def notification_scheduler():
+    while True:
+        try:
+            core_notifications.tick(db, read_config, validate, SECRETS_DIR, log)
+        except Exception:
+            log.exception("Notification worker failed")
+        time.sleep(30)
+
+
 class Handler(dashboard_transport.DashboardAssets, http_transport.Handler):
     context = sys.modules[__name__]
 
@@ -234,4 +252,5 @@ if __name__ == "__main__":
         pass
     core_operations.interrupt_running(db)
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=notification_scheduler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
