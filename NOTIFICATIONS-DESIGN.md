@@ -69,11 +69,15 @@ Le policy sono valutate dal nodo che possiede il risultato. Una dashboard multi-
 
 ## Provider e primo canale
 
-Il core definisce un'interfaccia piccola per i provider: validazione della configurazione non segreta, verifica della credenziale, invio di un messaggio strutturato e classificazione dell'esito (consegnato, temporaneo, permanente). Il provider formatta l'evento per il proprio canale; non legge direttamente il database e non decide quali eventi inviare.
+Il core definisce un'interfaccia piccola per i provider: identificatore stabile, schema della configurazione non segreta, validazione, verifica della connessione e invio di un report strutturato con classificazione dell'esito (consegnato, temporaneo, permanente). Il provider traduce il report nel formato del proprio canale; non legge direttamente il database e non decide quali eventi includere, quando inviare o come fare retry.
+
+La prima implementazione usa moduli Python versionati insieme a Imageria, raccolti in `core/notifications/providers/` e registrati esplicitamente dal core. Per esempio, un modulo per ntfy e uno per webhook possono implementare lo stesso contratto senza duplicare outbox, policy, batching o acknowledge. La configurazione seleziona l'identificatore del provider registrato. Aggiungere un file alla directory non deve attivare codice al volo e non richiede una directory di script montata sul nodo.
+
+Non propongo script shell caricati da una cartella dati: devono ricevere credenziali, possono eseguire comandi con gli stessi privilegi del processo Imageria e hanno contratti fragili per timeout, output, retry e diagnostica. In futuro si può valutare un protocollo per provider esterni, con manifest e scambio JSON, ma un processo separato non è automaticamente isolato: installazione, privilegi, accesso ai segreti e destinazioni di rete richiedono un modello di fiducia esplicito. La prima versione usa provider built-in fidati.
 
 Per il primo prototipo è adatto un webhook configurabile, perché consente di integrare servizi diversi senza legare il core a un singolo vendor. Richiede validazione stretta di URL e protocollo, verifica TLS, protezione contro destinazioni localhost/link-local/private non autorizzate, limiti di redirect e timeout, e redazione di token e URL sensibili nei log. La possibilità di usare endpoint interni deve essere un'opzione esplicita. Prima di implementare questo canale, va confermato che il webhook sia il canale desiderato; l'interfaccia del provider resta utilizzabile anche con email o servizi specifici.
 
-Il registry dei provider iniziale è statico e composto da integrazioni fidate, in linea con il modello dei plugin built-in. Caricare codice arbitrario di terzi non fa parte di questo lavoro.
+Il registry dei provider iniziale è statico e composto da integrazioni fidate, in linea con il modello dei plugin built-in per check e action. Caricare codice arbitrario di terzi non fa parte di questo lavoro.
 
 ## Coda e consegna
 
