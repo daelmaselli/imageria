@@ -12,7 +12,7 @@ help:
 	  'make build                 Build the local image with development metadata' \
 	  'make up                    Build and recreate the local Compose service' \
 	  'make commit FILES="..." MSG="fix: ..."' \
-	  'make push                  Push the locally built :devel image to GHCR' \
+	  'make push                  Build and publish multi-platform :devel to GHCR' \
 	  'make git-push              Push the current Git branch to its upstream' \
 	  'make dev-publish FILES="..." MSG="fix: ..."  Commit, build, push source and publish :devel'
 
@@ -32,7 +32,7 @@ git-push:
 	git push
 
 push:
-	docker push "$(IMAGE):devel"
+	./devel/publish-dev.sh "$(IMAGE)"
 
 dev-publish: commit build
 	@test -z "$$(git status --porcelain)" || { echo 'Commit or discard all other working-tree changes before publishing.' >&2; exit 2; }
