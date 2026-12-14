@@ -28,7 +28,18 @@ La prima versione non invia una notifica per ogni operazione riuscita. L'operato
 
 Per impostazione predefinita, più eventi dello stesso nodo vengono raccolti in un unico report. La finestra parte dal primo evento; gli eventi successivi si aggiungono al report senza spostare indefinitamente la scadenza. Una durata iniziale di cinque minuti è una proposta da verificare nell'uso reale, configurabile per nodo. Un limite massimo alla finestra assicura che un flusso continuo di eventi produca comunque un invio.
 
-Il report mostra prima lo stato corrente complessivo del nodo e raggruppa i rilievi attivi per stack/progetto, impatto e tipo. Riassume poi le transizioni avvenute nella finestra: nuovi rilievi, modifiche e risoluzioni. Se una condizione si apre e si risolve prima dell'invio, non appare fra i problemi attuali ma resta nel riepilogo delle transizioni. Eventi ripetuti per lo stesso finding vengono accorpati e il report usa la sua evidenza più recente; non genera una riga per ogni controllo o aggiornamento.
+Il report ha come punto di vista l'intervento richiesto. In apertura presenta lo stato corrente del nodo e le sezioni ordinate per prossima azione, per esempio:
+
+- **Pull da eseguire**: stack/servizi e immagine configurata per cui il registry conferma un digest più recente.
+- **Servizi da ricreare**: servizi per cui la versione desiderata è già locale ma il container usa ancora l'immagine precedente. La pull non viene ripetuta come azione richiesta.
+- **Immagini locali da ricostruire con `--pull`**: build per cui è cambiato un input immagine verificato.
+- **Immagini EOL/EOS da sostituire o valutare**: release fuori supporto, con EOS esplicito evidenziato separatamente secondo le regole lifecycle correnti.
+- **Verifiche da ripetere o completare**: controlli falliti, parziali o non verificati, con la causa leggibile; non vengono presentati come aggiornamenti confermati.
+- **Da esaminare**: rilievi informativi, CVE o altri risultati per cui Imageria non può indicare con certezza un intervento automatico.
+
+Ogni voce indica stack/servizio, immagine o progetto coinvolto, motivo verificato, impatto e provenienza del dato. Il report non confonde pull e ricreazione, né trasforma EOL/EOS o CVE in una proposta di aggiornamento arbitraria. Se un'azione non è ancora supportata da un attuatore, mostra comunque il passo manuale consigliato e dichiara che l'esecuzione non è disponibile. Le azioni eseguibili e le proposte restano distinte.
+
+In coda al riepilogo operativo, il report riassume le transizioni avvenute nella finestra: nuovi rilievi, modifiche e risoluzioni. Se una condizione si apre e si risolve prima dell'invio, non appare fra i problemi correnti ma resta nel riepilogo delle transizioni. Eventi ripetuti per lo stesso finding vengono accorpati e il report usa la sua evidenza più recente; non genera una riga per ogni controllo o aggiornamento.
 
 Al momento dell'invio il nodo crea e persiste uno snapshot del report. Così un retry invia lo stesso contenuto anche se nel frattempo lo stato cambia; un report successivo descriverà lo stato aggiornato. Al riavvio, le finestre pendenti vengono riprese. Le API mostrano sia il periodo coperto sia l'istante dello snapshot, per chiarire che il report descrive lo stato al momento indicato.
 
