@@ -24,11 +24,21 @@ Eventi iniziali proposti:
 
 La prima versione non invia una notifica per ogni operazione riuscita. L'operatore può abilitare eventi di completamento espliciti in seguito, per tipo di operazione, se utili al proprio flusso.
 
+## Raggruppamento e finestra di raccolta
+
+Per impostazione predefinita, più eventi dello stesso nodo vengono raccolti in un unico report. La finestra parte dal primo evento; gli eventi successivi si aggiungono al report senza spostare indefinitamente la scadenza. Una durata iniziale di cinque minuti è una proposta da verificare nell'uso reale, configurabile per nodo. Un limite massimo alla finestra assicura che un flusso continuo di eventi produca comunque un invio.
+
+Il report mostra prima lo stato corrente complessivo del nodo e raggruppa i rilievi attivi per stack/progetto, impatto e tipo. Riassume poi le transizioni avvenute nella finestra: nuovi rilievi, modifiche e risoluzioni. Se una condizione si apre e si risolve prima dell'invio, non appare fra i problemi attuali ma resta nel riepilogo delle transizioni. Eventi ripetuti per lo stesso finding vengono accorpati e il report usa la sua evidenza più recente; non genera una riga per ogni controllo o aggiornamento.
+
+Al momento dell'invio il nodo crea e persiste uno snapshot del report. Così un retry invia lo stesso contenuto anche se nel frattempo lo stato cambia; un report successivo descriverà lo stato aggiornato. Al riavvio, le finestre pendenti vengono riprese. Le API mostrano sia il periodo coperto sia l'istante dello snapshot, per chiarire che il report descrive lo stato al momento indicato.
+
+Eventi ad alta urgenza possono avere una policy di invio immediato, disattivata finché le categorie non sono definite. Anche gli invii immediati dovrebbero avere un breve raggruppamento per nodo, per accorpare condizioni emerse nello stesso controllo. La policy deve rendere chiaro quali eventi saltano la finestra ordinaria.
+
 Oggi Imageria non ha ancora un archivio canonico del ciclo di vita dei finding. La prima implementazione deve derivare eventi solo da risultati già persistiti e sufficienti a dimostrare la transizione, mantenendo i limiti specifici dei controlli attuali. La futura migrazione al modello `Finding` descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md) dovrà conservare gli identificativi e lo storico degli eventi. Un esito incompleto non può essere trasformato in un rilievo risolto.
 
 ## Configurazione e destinatari
 
-La configurazione delle regole appartiene al nodo e può selezionare categorie, impatto minimo, stack/progetto e tipi di operazione. I valori iniziali sono conservativi: rilievi nuovi o riattivati e operazioni fallite/interrotte; risoluzioni e modifiche sono configurabili. Frequenza, digest e promemoria ripetuti sono rinviati per evitare di introdurre rumore prima di avere esperienza d'uso.
+La configurazione delle regole appartiene al nodo e può selezionare categorie, impatto minimo, stack/progetto e tipi di operazione. I valori iniziali sono conservativi: rilievi nuovi o riattivati e operazioni fallite/interrotte; risoluzioni e modifiche sono configurabili. Il raggruppamento per nodo è la modalità iniziale; la durata della finestra è configurabile. Digest periodici e promemoria ripetuti restano rinviati.
 
 La configurazione funzionale resta YAML, editabile anche a mano e tramite dashboard. I segreti dei provider non entrano nel YAML. Serve un archivio locale per credenziali dei provider, con accesso limitato; si può valutare se estendere quello usato oggi per GHCR. API e interfaccia mostrano solo nome e stato della credenziale, mai il valore. Le credenziali sono indipendenti da quelle del registry.
 
@@ -44,7 +54,7 @@ Il registry dei provider iniziale è statico e composto da integrazioni fidate, 
 
 ## Coda e consegna
 
-Eventi e tentativi di consegna sono persistiti nel database locale in una coda outbox. La creazione dell'evento è transazionale con l'aggiornamento dello stato che lo ha generato. Un worker locale elabora la coda senza tenere occupato il worker dei controlli. Riavvio e indisponibilità del provider non devono perdere eventi già registrati.
+Eventi, finestre di raccolta, snapshot dei report e tentativi di consegna sono persistiti nel database locale in una coda outbox. La creazione dell'evento è transazionale con l'aggiornamento dello stato che lo ha generato. Un worker locale elabora le finestre e la coda senza tenere occupato il worker dei controlli. Riavvio e indisponibilità del provider non devono perdere eventi o report già registrati.
 
 La garanzia realistica è consegna *at least once*: dopo un timeout non sempre è possibile sapere se il destinatario abbia ricevuto il messaggio. Ogni consegna usa un ID evento stabile e, se il provider lo supporta, una chiave di idempotenza. Un duplicato raro è possibile e va riconosciuto come tale nell'interfaccia. Non si promette consegna exactly-once.
 
@@ -69,7 +79,7 @@ La dashboard, come gli altri client, usa le API. Mostra le policy attive, lo sta
 ## Fasi suggerite
 
 1. Stabilizzare la sorgente degli eventi e le condizioni per rilievi e operazioni, incluse le regole per esiti `partial`, `failed` e `interrupted`.
-2. Aggiungere schema persistente, outbox, deduplicazione e worker con retry; nessun provider ancora.
+2. Aggiungere schema persistente, outbox, deduplicazione per finding, finestre per nodo, snapshot dei report e worker con retry; nessun provider ancora.
 3. Implementare un provider e la gestione protetta della sua credenziale; il webhook è la proposta iniziale, subordinata alla scelta del canale.
 4. Esporre API documentate e aggiungere configurazione, cronologia ed errori nella dashboard del singolo nodo.
 5. Integrazione della vista multi-nodo quando il relativo client sarà progettato: ogni richiesta continua a essere eseguita sul nodo proprietario.
@@ -81,6 +91,7 @@ Ogni fase deve poter essere rilasciata separatamente. La prima versione resta ma
 
 - Primo canale: webhook, email o servizio specifico.
 - Destinazioni webhook private: disabilitate per impostazione predefinita oppure consentite con eccezione esplicita.
+- Durata iniziale della finestra e categorie che possono inviare subito.
 - Eventi e impatti abilitati per impostazione predefinita.
 - Retention desiderata per eventi e consegne.
 - Se includere la conferma di eventi di risoluzione già nella prima versione.
