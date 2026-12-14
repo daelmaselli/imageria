@@ -1,0 +1,86 @@
+# Progetto delle notifiche
+
+## Obiettivo e confini
+
+Le notifiche avvisano l'operatore di cambiamenti verificati e dell'esito delle operazioni. Non sostituiscono la dashboard, non eseguono azioni e non cambiano l'esito dei controlli.
+
+Ogni nodo Imageria è autonomo: controlla il proprio host, conserva i propri dati e invia le proprie notifiche. In un'installazione singola il nodo fa entrambe le cose. Una futura dashboard multi-nodo resta un client che interroga le API di più nodi; non è un coordinatore necessario per l'invio. Il browser non invia notifiche perché la pagina può essere chiusa e il client non è sempre attivo.
+
+Le notifiche e gli attuatori sono interfacce distinte. Un provider comunica un evento all'esterno; un `ActionHandler` esegue un'operazione sul nodo. La consegna di una notifica non autorizza mai una pull, un rebuild, una ricreazione Compose o una modifica alla configurazione.
+
+## Eventi
+
+Il core produce eventi applicativi stabili, indipendenti dal formato del messaggio del provider. Ogni evento ha un identificativo, il nodo d'origine, il tipo, il soggetto (se presente), l'istante, un riepilogo leggibile e un riferimento alla prova o all'operazione. I payload non contengono segreti, credenziali, percorsi locali o log grezzi.
+
+Eventi iniziali proposti:
+
+| Evento | Quando si genera | Nota |
+| --- | --- | --- |
+| Rilievo aperto o riattivato | Un controllo completo conferma una condizione prima assente o risolta | Invio solo al cambiamento di stato, non a ogni controllo |
+| Rilievo modificato | Cambiano impatto o evidenze rilevanti secondo una regola esplicita | Evitare notifiche per timestamp o dettagli volatili |
+| Rilievo risolto | Un controllo completo conferma che la condizione non sussiste più | Una scansione fallita o parziale non risolve rilievi |
+| Operazione fallita o interrotta | Un'operazione registrata termina in `failed` o viene marcata `interrupted` | `finished` da solo non prova che i sottocontrolli siano riusciti |
+| Operazione conclusa con problemi | Il worker termina, ma i risultati associati contengono controlli falliti o incompleti | Distinto dalla conclusione pulita e dalla consegna della notifica |
+
+La prima versione non invia una notifica per ogni operazione riuscita. L'operatore può abilitare eventi di completamento espliciti in seguito, per tipo di operazione, se utili al proprio flusso.
+
+Oggi Imageria non ha ancora un archivio canonico del ciclo di vita dei finding. La prima implementazione deve derivare eventi solo da risultati già persistiti e sufficienti a dimostrare la transizione, mantenendo i limiti specifici dei controlli attuali. La futura migrazione al modello `Finding` descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md) dovrà conservare gli identificativi e lo storico degli eventi. Un esito incompleto non può essere trasformato in un rilievo risolto.
+
+## Configurazione e destinatari
+
+La configurazione delle regole appartiene al nodo e può selezionare categorie, impatto minimo, stack/progetto e tipi di operazione. I valori iniziali sono conservativi: rilievi nuovi o riattivati e operazioni fallite/interrotte; risoluzioni e modifiche sono configurabili. Frequenza, digest e promemoria ripetuti sono rinviati per evitare di introdurre rumore prima di avere esperienza d'uso.
+
+La configurazione funzionale resta YAML, editabile anche a mano e tramite dashboard. I segreti dei provider non entrano nel YAML. Serve un archivio locale per credenziali dei provider, con accesso limitato; si può valutare se estendere quello usato oggi per GHCR. API e interfaccia mostrano solo nome e stato della credenziale, mai il valore. Le credenziali sono indipendenti da quelle del registry.
+
+Le policy sono valutate dal nodo che possiede il risultato. Una dashboard multi-nodo potrà mostrare e modificare le impostazioni di ciascun nodo tramite le rispettive API, con conferma per il salvataggio su ciascun nodo. Non esiste una policy globale implicita e la dashboard non custodisce le credenziali dei provider.
+
+## Provider e primo canale
+
+Il core definisce un'interfaccia piccola per i provider: validazione della configurazione non segreta, verifica della credenziale, invio di un messaggio strutturato e classificazione dell'esito (consegnato, temporaneo, permanente). Il provider formatta l'evento per il proprio canale; non legge direttamente il database e non decide quali eventi inviare.
+
+Per il primo prototipo è adatto un webhook configurabile, perché consente di integrare servizi diversi senza legare il core a un singolo vendor. Richiede validazione stretta di URL e protocollo, verifica TLS, protezione contro destinazioni localhost/link-local/private non autorizzate, limiti di redirect e timeout, e redazione di token e URL sensibili nei log. La possibilità di usare endpoint interni deve essere un'opzione esplicita. Prima di implementare questo canale, va confermato che il webhook sia il canale desiderato; l'interfaccia del provider resta utilizzabile anche con email o servizi specifici.
+
+Il registry dei provider iniziale è statico e composto da integrazioni fidate, in linea con il modello dei plugin built-in. Caricare codice arbitrario di terzi non fa parte di questo lavoro.
+
+## Coda e consegna
+
+Eventi e tentativi di consegna sono persistiti nel database locale in una coda outbox. La creazione dell'evento è transazionale con l'aggiornamento dello stato che lo ha generato. Un worker locale elabora la coda senza tenere occupato il worker dei controlli. Riavvio e indisponibilità del provider non devono perdere eventi già registrati.
+
+La garanzia realistica è consegna *at least once*: dopo un timeout non sempre è possibile sapere se il destinatario abbia ricevuto il messaggio. Ogni consegna usa un ID evento stabile e, se il provider lo supporta, una chiave di idempotenza. Un duplicato raro è possibile e va riconosciuto come tale nell'interfaccia. Non si promette consegna exactly-once.
+
+Gli errori temporanei sono ritentati con backoff esponenziale e jitter, con limite e stato consultabile; gli errori permanenti restano visibili senza retry automatico continuo. La consegna fallita non modifica lo stato del finding né dell'operazione. Gli eventi non vengono cancellati silenziosamente quando la coda è piena: il sistema applica limiti documentati, segnala la condizione e conserva l'esito del tentativo.
+
+Stati minimi di consegna: `pending`, `sending`, `delivered`, `retrying`, `failed`, `cancelled`. La cronologia mostra evento, destinatario/provider, tentativi, timestamp e diagnostica sanificata. La retention è configurabile o limitata per numero/età; il limite non deve eliminare eventi pendenti.
+
+## API e dashboard
+
+Le API v1 si estendono solo in modo additivo. La prima implementazione espone almeno:
+
+- lettura e aggiornamento della configurazione non segreta e della revisione;
+- gestione separata delle credenziali del provider, senza restituire il segreto;
+- verifica di configurazione e credenziali senza inviare eventi reali;
+- lettura paginata di eventi e stato delle consegne;
+- retry esplicito di una consegna fallita, con protezione contro invii concorrenti.
+
+Il test di connessione è distinto dall'invio di una notifica di prova. La notifica di prova è un'azione esplicita e indica chiaramente il destinatario. L'API e la dashboard non espongono payload grezzi del provider, segreti o dettagli interni.
+
+La dashboard, come gli altri client, usa le API. Mostra le policy attive, lo stato della credenziale e le consegne fallite, e consente di ispezionare e ritentare una consegna. L'errore del provider è presentato accanto alla notifica, non come errore del controllo che l'ha generata.
+
+## Fasi suggerite
+
+1. Stabilizzare la sorgente degli eventi e le condizioni per rilievi e operazioni, incluse le regole per esiti `partial`, `failed` e `interrupted`.
+2. Aggiungere schema persistente, outbox, deduplicazione e worker con retry; nessun provider ancora.
+3. Implementare un provider e la gestione protetta della sua credenziale; il webhook è la proposta iniziale, subordinata alla scelta del canale.
+4. Esporre API documentate e aggiungere configurazione, cronologia ed errori nella dashboard del singolo nodo.
+5. Integrazione della vista multi-nodo quando il relativo client sarà progettato: ogni richiesta continua a essere eseguita sul nodo proprietario.
+6. Collegare le notifiche ai finding normalizzati e agli ActionHandler quando quei contratti saranno implementati; nessuna action parte da una notifica.
+
+Ogni fase deve poter essere rilasciata separatamente. La prima versione resta manuale e locale al nodo; digest, schedulazioni avanzate, plugin esterni e automazioni sono decisioni successive.
+
+## Decisioni da confermare prima dell'implementazione
+
+- Primo canale: webhook, email o servizio specifico.
+- Destinazioni webhook private: disabilitate per impostazione predefinita oppure consentite con eccezione esplicita.
+- Eventi e impatti abilitati per impostazione predefinita.
+- Retention desiderata per eventi e consegne.
+- Se includere la conferma di eventi di risoluzione già nella prima versione.
