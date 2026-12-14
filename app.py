@@ -1,6 +1,5 @@
-import hashlib
 import sys
-import html
+import hashlib
 import json
 import base64
 import hmac
@@ -20,8 +19,6 @@ from urllib.parse import parse_qs, urlparse
 import yaml
 from core import node_inventory
 from api import api
-from dashboard import dashboard_node
-from dashboard import dashboard_controller
 from dashboard import dashboard_transport
 from core import core_operations
 from core import core_configuration
@@ -51,7 +48,6 @@ ACTIVE_LOCK = threading.Lock()
 ACTIVE = set()
 PUBLISH_TICKETS = {}
 TICKET_LOCK = threading.Lock()
-CSRF_KEY = secrets.token_bytes(32)
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("imageria")
@@ -114,10 +110,6 @@ def verify_proposal(project, image, dockerfile_text, filename, findings):
 
 def reference_scan(project):
     return core_trials.reference_scan(project, db)
-
-
-def csrf_token():
-    return hmac.new(CSRF_KEY, b"imageria-publish-v1", hashlib.sha256).hexdigest()
 
 
 def save_credential(name, username, token):
@@ -212,13 +204,6 @@ def confirm_publication(ticket, visibility_confirmed):
         check_lock=CHECK_LOCK, active=set_active, db=db, publish_candidate=publish_candidate)
 
 
-def render_node(active):
-    return dashboard_controller.render_node(sys.modules[__name__], active)
-
-node_next_steps = dashboard_node.node_next_steps
-confirmed_from_updates = dashboard_node.confirmed_from_updates
-
-
 def scheduler():
     while True:
         try:
@@ -227,13 +212,6 @@ def scheduler():
             log.exception("Scheduler error: %s", exc)
         time.sleep(30)
 
-
-def escape(value):
-    return html.escape(str(value), quote=True)
-
-
-def render(message="", watch_check=False):
-    return dashboard_controller.render(sys.modules[__name__], message, watch_check)
 
 class Handler(dashboard_transport.DashboardAssets, http_transport.Handler):
     context = sys.modules[__name__]

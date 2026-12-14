@@ -9,7 +9,7 @@ Provide a CLI that uses the documented API as an independent client. It should c
 
 ## Client without JavaScript
 
-Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. No server-rendered fallback is currently provided.
+Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. The default dashboard requires JavaScript.
 
 ## Notifications
 

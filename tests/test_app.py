@@ -166,79 +166,8 @@ class ChecksTest(unittest.TestCase):
                 with app.db() as con:
                     self.assertEqual(con.execute("SELECT state FROM publications").fetchone()[0], "error")
 
-    def test_dashboard_uses_built_commit_and_keeps_previous_results_after_failure(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            root = Path(tmp)
-            config = root / "config.yaml"
-            config.write_text('projects:\n- name: photo\n  source:\n    type: git_remote\n    url: https://example.com/a.git\n  build: {}\n')
-            before, after = "a" * 40, "b" * 40
-            counts = json.dumps({"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0})
-            findings = json.dumps([{"id": "CVE-1", "severity": "HIGH", "package": "lib", "installed": "1", "fixed": "2"}])
-            with mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config):
-                with app.db() as con:
-                    con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, NULL)", ("photo", after, before, 1))
-                    con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("photo", "ready", "old:tag", before, "Scan complete", 1))
-                    con.execute("INSERT INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", ("photo", "old:tag", 1, counts, findings))
-                page = app.render()
-                self.assertIn("Changes available", page)
-                self.assertIn("Update needed", page)
-                self.assertIn("Previous candidate result", page)
-                self.assertIn("Build the new version", page)
-                app.remember_success("photo")
-                app.save_build("photo", "error", "failed:tag", after, "Build fallita")
-                with app.db() as con:
-                    con.execute("UPDATE image_checks SET image=?, counts=NULL, findings=NULL, error=? WHERE name=?", ("failed:tag", "Error Trivy", "photo"))
-                page = app.render()
-                self.assertIn("Build fallita", page)
-                self.assertIn("old:tag", page)
-                self.assertIn("CVE-1", page)
-                self.assertIn("Last successful candidate", page)
-                with app.db() as con:
-                    con.execute("UPDATE checks SET fingerprint=? WHERE name=?", (before, "photo"))
-                    con.execute("UPDATE builds SET state=?, image=?, commit_id=?, details=? WHERE name=?", ("ready", "old:tag", before, "Completata", "photo"))
-                    con.execute("UPDATE image_checks SET image=?, counts=?, findings=?, error=NULL WHERE name=?", ("old:tag", counts, findings, "photo"))
-                page = app.render()
-                self.assertIn("Remote commit and last candidate", page)
-                self.assertNotIn("Changes available", page)
 
-    def test_unknown_remote_never_claims_candidate_is_current(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            root = Path(tmp)
-            config = root / "config.yaml"
-            config.write_text('projects:\n- name: p\n  source:\n    type: git_remote\n    url: https://example.com/a.git\n  build: {}\n')
-            with mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config):
-                with app.db() as con:
-                    con.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?)", ("p", "a" * 40, "a" * 40, 1, "offline"))
-                    con.execute("INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?)", ("p", "ready", "image:tag", "a" * 40, "ok", 1))
-                page = app.render()
-                self.assertIn("Remote state unknown", page)
-                self.assertNotIn("Remote commit and last candidate", page)
 
-    def test_build_rechecks_remote_after_clone(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            root = Path(tmp)
-            config = root / "config.yaml"
-            config.write_text('projects:\n- name: photo\n  source:\n    type: git_remote\n    url: https://example.com/a.git\n  build: {}\n')
-            project = app.validate(config.read_text())["projects"][0]
-            def execute(args, **kwargs):
-                result = mock.Mock()
-                if args[:2] == ["git", "clone"]:
-                    source = Path(args[-1])
-                    source.mkdir()
-                    (source / "Dockerfile").write_text("FROM scratch\n")
-                result.stdout = "sha256:" + "c" * 64 if args[:3] == ["docker", "image", "inspect"] else "a" * 40
-                return result
-            def scan(candidate, source):
-                with app.db() as con:
-                    con.execute("INSERT OR REPLACE INTO image_checks VALUES (?, ?, ?, ?, ?, NULL)", ("photo", candidate["image"], 1, json.dumps({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}), "[]"))
-                return True
-            with mock.patch.object(app, "DATA", root), mock.patch.object(app, "DB", root / "state.db"), mock.patch.object(app, "CONFIG", config), mock.patch("app.subprocess.run", side_effect=execute), mock.patch("app.run_image_check", side_effect=scan), mock.patch("app.verify_proposal", return_value=("", "no proposal")), mock.patch("app.fingerprint", return_value="b" * 40):
-                app.CHECK_LOCK.acquire()
-                app.build_candidate(project)
-                page = app.render()
-                self.assertIn("Changes available", page)
-                self.assertIn("aaaaaaaaaaaa", page)
-                self.assertIn("bbbbbbbbbbbb", page)
 
     def test_only_successful_poll_requests_are_hidden_from_access_log(self):
         handler = object.__new__(app.Handler)

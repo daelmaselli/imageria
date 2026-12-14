@@ -118,8 +118,7 @@ class InventoryApiTest(unittest.TestCase):
         handler.path, handler.wfile = "/", io.BytesIO()
         handler.authenticate = mock.Mock(return_value=True)
         handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
-        with mock.patch.object(app, "render", side_effect=AssertionError("unexpected rendering")):
-            handler.do_GET()
+        handler.do_GET()
         handler.send_response.assert_called_once_with(200)
         page = handler.wfile.getvalue()
         self.assertIn(b'/dashboard-boot.js', page)
@@ -377,19 +376,6 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(site["build"]["source_revision"], "rev")
             self.assertNotIn("/private/source", json.dumps(result))
 
-    def test_dashboard_uses_named_candidate_snapshot(self):
-        from dashboard import dashboard
-        snapshot = {"build": ["ready", "image", "rev", "built", 1],
-                    "scan": ["image", 1, '{"HIGH": 1}', '[]', None],
-                    "trial": None, "repair": None, "lifecycle": ["image", 0]}
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
-            with app.db() as con:
-                con.execute("INSERT INTO last_success VALUES (?, ?)", ("site", json.dumps(snapshot)))
-            response = api.list_projects([{"name": "site"}], app.db)
-            response["projects"][0]["last_success"]["snapshot"]["build"][1] = "legacy-only"
-            saved = dashboard.project_results_view(response)[5]["site"]
-            self.assertEqual(saved["build"][1], "image")
-            self.assertEqual(json.loads(saved["scan"][2]), {"HIGH": 1})
 
     def test_snapshot_details_decode_legacy_results_and_preserve_original(self):
         snapshot = {"build": ["ready", "image", "rev", "built", 1],
@@ -409,19 +395,6 @@ class InventoryApiTest(unittest.TestCase):
             snapshot["scan"][2] = "broken"
             self.assertIsNone(api.snapshot_details(snapshot)["scan"]["counts"])
 
-    def test_dashboard_receives_sanitized_project_model(self):
-        from dashboard import dashboard_controller
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "projects").mkdir()
-            config = root / "config.yaml"
-            config.write_text("projects:\n  - name: site\n    source:\n      type: directory\n      path: private-path\n    build: {}\n")
-            with mock.patch.multiple(app, DB=root / "state.db", CONFIG=config, PROJECTS=root / "projects"), \
-                 mock.patch.object(dashboard_controller.dashboard, "render", return_value="page") as render:
-                self.assertEqual(app.render(), "page")
-            project = render.call_args.args[0][1][0]
-            self.assertEqual(project["source"], {"type": "directory"})
-            self.assertNotIn("private-path", json.dumps(project))
 
     def test_project_configuration_summary_excludes_private_source_and_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -463,16 +436,6 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(api.list_stacks(app.db, active=True)["stacks"][0]["services"][0]["status"], "running")
             self.assertEqual(api.list_stacks(app.db)["stacks"][0]["services"][0]["status"], "incomplete")
 
-    def test_old_or_interrupted_inventory_does_not_report_live_results(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
-            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "source": {"kind": "checking"}, "registry": {"state": "changed"}, "scan": {"state": "running"}}
-            with app.db() as con:
-                con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))
-            service = api.list_stacks(app.db)["stacks"][0]["services"][0]
-            self.assertEqual(service["registry_state"], "unknown")
-            self.assertEqual(service["scan_state"], "error")
-            self.assertEqual(service["status"], "incomplete")
-            self.assertIn('status-dot pending', app.render_node(set()))
 
     def test_inventory_exposes_update_evidence_without_source_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -486,22 +449,6 @@ class InventoryApiTest(unittest.TestCase):
             self.assertEqual(service["tag_proposals"][0]["new"], "image:2")
             self.assertNotIn("/secret/path", json.dumps(data))
 
-    def test_detailed_inventory_preserves_dashboard_and_limits_paths_by_default(self):
-        from dashboard import dashboard_node
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
-            item = {"id": "one", "project": "site", "service": "web", "name": "web", "reference": "image", "image_id": "sha256:1", "actual_origin": "remote", "compose_files": "/private/compose.yml", "source": {"kind": "remote", "dockerfile": "/private/unused"}, "registry": {"state": "ok", "version": 2}, "scan": {"state": "complete", "eosl": True, "family": "alpine", "release": "3.1", "counts": {}}, "compose_tag": {"state": "unknown", "scope": "running"}, "configured_reference_state": "unknown"}
-            run = ("complete", "done", 123)
-            with app.db() as con:
-                con.execute("INSERT INTO node_containers VALUES (?, ?)", ("one", json.dumps(item)))
-                con.execute("INSERT INTO node_run VALUES (1, ?, ?, ?)", run)
-            ordinary = json.dumps(api.list_stacks(app.db))
-            detailed = api.list_stacks(app.db, include_details=True)
-            self.assertNotIn("/private/compose.yml", ordinary)
-            self.assertIn("/private/compose.yml", json.dumps(detailed))
-            self.assertNotIn("/private/unused", json.dumps(detailed))
-            adapted_run, adapted = dashboard_node.inventory_view(detailed)
-            self.assertEqual(dashboard_node.render_node(set(), run, [item], app.csrf_token),
-                             dashboard_node.render_node(set(), adapted_run, adapted, app.csrf_token))
 
     def test_api_storage_errors_and_invalid_json_are_structured(self):
         for path, target in (("/api/v1/operations/123", "get_operation"),
@@ -528,27 +475,6 @@ class InventoryApiTest(unittest.TestCase):
         handler.do_POST()
         self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "invalid_request")
 
-    def test_malformed_support_flags_remain_unknown_without_changing_saved_data(self):
-        item = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web',
-                'reference': 'image:tag', 'image_id': 'sha256:abc', 'actual_origin': 'remote',
-                'source': {'kind': 'remote'}, 'registry': {'state': 'ok', 'version': 2},
-                'scan': {'state': 'complete', 'counts': {'HIGH': 1}, 'eosl': 'false'},
-                'compose_tag': {'state': 'complete'}}
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
-            with app.db() as con:
-                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
-                con.execute('INSERT INTO scan_lifecycle VALUES (?, ?, ?)', ('site', 'image:tag', 'false'))
-            service = api.list_stacks(app.db, include_details=True)['stacks'][0]['services'][0]
-            self.assertEqual(service['status'], 'incomplete')
-            self.assertIsNone(service['operating_system']['end_of_support'])
-            self.assertIsNone(service['details']['scan']['eosl'])
-            page = app.render_node(set())
-            self.assertIn('status-dot pending', page)
-            self.assertNotIn('System out of support', page)
-            self.assertIsNone(api.list_projects([{'name': 'site'}], app.db)['projects'][0]['lifecycle']['end_of_support'])
-            self.assertIsNone(api.snapshot_details({'lifecycle': ['image:tag', 'false']})['lifecycle']['end_of_support'])
-            with app.db() as con:
-                self.assertEqual(json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0]), item)
 
     def test_malformed_inventory_returns_structured_error_without_disclosing_data(self):
         base = {'id': 'id', 'project': 'site', 'service': 'web', 'name': 'web',

@@ -164,15 +164,6 @@ class BaseInspectionTest(unittest.TestCase):
         with mock.patch.object(base, 'docker_api', return_value={'Identity': {'Pull': [{}], 'Build': [{}]}}):
             self.assertEqual(base.docker_origin(self.item()), 'unknown')
 
-    def test_dashboard_marks_probable_as_incomplete(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
-            item = dict(self.item(), project='p', service='web', name='web', reference='local:latest', source={'kind': 'local'}, registry={'state': 'not_applicable'}, renovate={'state': 'ok'}, base_digest={'state': 'probable', 'detail': 'Solo probabile', 'candidates': [{'tags': ['php:8'], 'layers': 4}]}, scan={'state': 'complete', 'counts': {}, 'eosl': False})
-            with app.db() as con:
-                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container', json.dumps(item)))
-            page = app.render_node(set())
-            self.assertIn('Likely base', page)
-            self.assertIn('php:8', page)
-            self.assertIn('status-dot pending', page)
 
 
 if __name__ == '__main__':

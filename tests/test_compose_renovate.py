@@ -136,19 +136,6 @@ class ComposeRenovateTest(unittest.TestCase):
         self.assertEqual(bad['state'], 'unknown')
         runner.assert_called_once()
 
-    def test_eol_candidate_appears_in_primary_guidance_without_false_file_claim(self):
-        scan = {'state': 'complete', 'counts': {}, 'family': 'alpine', 'release': '3.21.3', 'eosl': True}
-        tag = {'state': 'partial', 'scope': 'running', 'updates': [{'old': 'nginx:1.27-alpine', 'new': 'nginx:1.31-alpine'}]}
-        candidate = {'state': 'complete', 'reference': 'nginx:1.31-alpine', 'family': 'alpine', 'release': '3.24.4', 'eosl': False}
-        page = app.node_next_steps(False, 'ok', scan, {}, {}, tag, candidate=candidate, compose_files='/root/docker/test/compose.yaml')
-        self.assertIn('alpine 3.21.3 as out of support', page)
-        self.assertIn('distribution inside', page)
-        self.assertIn('nginx:1.27-alpine → nginx:1.31-alpine', page)
-        self.assertIn('alpine 3.24.4, supported according to Trivy', page)
-        self.assertIn('does not verify service compatibility', page)
-        self.assertIn('Compose file and configured reference were not verified', cr.check_running_image('nginx:1.27-alpine', lambda _: {'nginx:1.27-alpine': {'state': 'complete'}})['detail'])
-        self.assertIn('/root/docker/test/compose.yaml', page)
-        self.assertNotIn('suggests a different tag in Compose', page)
 
     def test_candidate_remote_scan_pins_digest_and_platform(self):
         item = {'os': 'linux', 'arch': 'amd64', 'variant': ''}
@@ -200,21 +187,6 @@ class ComposeRenovateTest(unittest.TestCase):
         self.assertFalse(cr.valid_image('user:secret@registry.example/image:1'))
         self.assertTrue(cr.valid_image('registry.example/image:1@sha256:' + 'a' * 64))
 
-    def test_tag_proposal_is_advisory_and_complete_clean_can_be_green(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
-            item = {'id': 'id', 'project': 'p', 'service': 'web', 'name': 'web', 'reference': 'alpine:3.17', 'image_id': 'sha256:' + 'a' * 64, 'source': {'kind': 'remote'}, 'registry': {'state': 'ok', 'version': 2}, 'scan': {'state': 'complete', 'counts': {}, 'eosl': False}, 'compose_tag': {'state': 'updates', 'file': 'compose.yaml', 'configured': 'alpine:3.17', 'updates': [{'old': 'alpine:3.17', 'new': 'alpine:3.25', 'kind': 'minor'}]}}
-            with app.db() as con:
-                con.execute('INSERT INTO node_containers VALUES (?, ?)', ('id', json.dumps(item)))
-            page = app.render_node(set())
-            self.assertIn('status-dot ok', page)
-            self.assertIn('tag-suggestion', page)
-            self.assertIn('Review suggested updates', page)
-            self.assertIn('Proposed changes — not applied', page)
-            self.assertIn('alpine:3.25', page)
-            item['compose_tag'] = {'state': 'complete', 'updates': []}
-            with app.db() as con:
-                con.execute('UPDATE node_containers SET data=? WHERE id=?', (json.dumps(item), 'id'))
-            self.assertIn('status-dot ok', app.render_node(set()))
 
 
 if __name__ == '__main__':
