@@ -41,15 +41,27 @@ Ogni voce indica stack/servizio, immagine o progetto coinvolto, motivo verificat
 
 In coda al riepilogo operativo, il report riassume le transizioni avvenute nella finestra: nuovi rilievi, modifiche e risoluzioni. Se una condizione si apre e si risolve prima dell'invio, non appare fra i problemi correnti ma resta nel riepilogo delle transizioni. Eventi ripetuti per lo stesso finding vengono accorpati e il report usa la sua evidenza più recente; non genera una riga per ogni controllo o aggiornamento.
 
+Ogni invio combina quindi due viste: le novità dall'ultimo report e lo stato operativo corrente. Il quadro corrente è un'unica fotografia ordinata per azione, non una sequenza di messaggi per finding. Una risoluzione compare tra le novità e scompare dalle azioni ancora pendenti. Le condizioni già acknowledge possono essere mostrate nel report complessivo come «prese in carico», ma non generano da sole nuovi avvisi o promemoria.
+
 Al momento dell'invio il nodo crea e persiste uno snapshot del report. Così un retry invia lo stesso contenuto anche se nel frattempo lo stato cambia; un report successivo descriverà lo stato aggiornato. Al riavvio, le finestre pendenti vengono riprese. Le API mostrano sia il periodo coperto sia l'istante dello snapshot, per chiarire che il report descrive lo stato al momento indicato.
 
 Eventi ad alta urgenza possono avere una policy di invio immediato, disattivata finché le categorie non sono definite. Anche gli invii immediati dovrebbero avere un breve raggruppamento per nodo, per accorpare condizioni emerse nello stesso controllo. La policy deve rendere chiaro quali eventi saltano la finestra ordinaria.
+
+## Acknowledge e promemoria
+
+L'acknowledge prende in carico un singolo finding attivo, senza risolverlo e senza eseguire un'azione. Registra quando e da quale client/identità è stato fatto; un commento è facoltativo. Si applica alla versione significativa dello stato, identificata da un fingerprint che include soggetto, impatto, condizione ed eventuale azione consigliata, ma esclude timestamp e dettagli volatili.
+
+Finché quello stato resta invariato, l'acknowledge silenzia gli avvisi e i promemoria specifici per il finding. Se la condizione cambia in modo sostanziale (per esempio aumenta l'impatto, cambia l'intervento richiesto o cambia il soggetto), l'acknowledge precedente non vale più e la novità viene segnalata. Se il finding si risolve, l'acknowledge si chiude con esso; una successiva riapertura richiede una nuova presa in carico. Controlli falliti o parziali non cambiano il fingerprint e non rimuovono l'acknowledge.
+
+I finding non acknowledge e ancora attivi possono generare un promemoria aggregato. Una cadenza iniziale di 24 ore dall'ultimo report è la proposta predefinita, configurabile per nodo e disattivabile; ogni promemoria raccoglie tutti gli elementi ancora pendenti in un unico report. Il timer si applica al report del nodo, non a ogni singolo finding. Nuove condizioni o cambiamenti significativi entrano nella sezione novità e ripartono dalla normale finestra di raccolta, mentre il promemoria successivo resta consolidato. L'acknowledge di un elemento non azzera né nasconde gli altri.
+
+L'API espone lettura dello stato di acknowledge e un'operazione esplicita per acknowledge/unacknowledge, con controllo di revisione o fingerprint per evitare di prendere in carico una condizione che nel frattempo è cambiata. La dashboard offre l'azione accanto al finding e rende visibile il suo stato «in carico»; i client di terze parti usano lo stesso contratto. L'acknowledge è distinto dal retry di una consegna e dalla risoluzione verificata dal check.
 
 Oggi Imageria non ha ancora un archivio canonico del ciclo di vita dei finding. La prima implementazione deve derivare eventi solo da risultati già persistiti e sufficienti a dimostrare la transizione, mantenendo i limiti specifici dei controlli attuali. La futura migrazione al modello `Finding` descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md) dovrà conservare gli identificativi e lo storico degli eventi. Un esito incompleto non può essere trasformato in un rilievo risolto.
 
 ## Configurazione e destinatari
 
-La configurazione delle regole appartiene al nodo e può selezionare categorie, impatto minimo, stack/progetto e tipi di operazione. I valori iniziali sono conservativi: rilievi nuovi o riattivati e operazioni fallite/interrotte; risoluzioni e modifiche sono configurabili. Il raggruppamento per nodo è la modalità iniziale; la durata della finestra è configurabile. Digest periodici e promemoria ripetuti restano rinviati.
+La configurazione delle regole appartiene al nodo e può selezionare categorie, impatto minimo, stack/progetto e tipi di operazione. I valori iniziali sono conservativi: rilievi nuovi o riattivati e operazioni fallite/interrotte; risoluzioni e modifiche sono configurabili. Il raggruppamento per nodo è la modalità iniziale; la durata della finestra e la cadenza dei promemoria aggregati sono configurabili. Digest a orari fissi, indipendenti dalla presenza di criticità pendenti, restano rinviati.
 
 La configurazione funzionale resta YAML, editabile anche a mano e tramite dashboard. I segreti dei provider non entrano nel YAML. Serve un archivio locale per credenziali dei provider, con accesso limitato; si può valutare se estendere quello usato oggi per GHCR. API e interfaccia mostrano solo nome e stato della credenziale, mai il valore. Le credenziali sono indipendenti da quelle del registry.
 
@@ -81,6 +93,7 @@ Le API v1 si estendono solo in modo additivo. La prima implementazione espone al
 - gestione separata delle credenziali del provider, senza restituire il segreto;
 - verifica di configurazione e credenziali senza inviare eventi reali;
 - lettura paginata di eventi e stato delle consegne;
+- lettura e aggiornamento dello stato di acknowledge per i finding;
 - retry esplicito di una consegna fallita, con protezione contro invii concorrenti.
 
 Il test di connessione è distinto dall'invio di una notifica di prova. La notifica di prova è un'azione esplicita e indica chiaramente il destinatario. L'API e la dashboard non espongono payload grezzi del provider, segreti o dettagli interni.
@@ -89,20 +102,21 @@ La dashboard, come gli altri client, usa le API. Mostra le policy attive, lo sta
 
 ## Fasi suggerite
 
-1. Stabilizzare la sorgente degli eventi e le condizioni per rilievi e operazioni, incluse le regole per esiti `partial`, `failed` e `interrupted`.
-2. Aggiungere schema persistente, outbox, deduplicazione per finding, finestre per nodo, snapshot dei report e worker con retry; nessun provider ancora.
+1. Stabilizzare la sorgente degli eventi e le condizioni per rilievi e operazioni, incluse le regole per esiti `partial`, `failed` e `interrupted`, e definire fingerprint stabili per i finding.
+2. Aggiungere schema persistente per finding, acknowledge e promemoria, outbox, deduplicazione, finestre per nodo, snapshot dei report e worker con retry; nessun provider ancora.
 3. Implementare un provider e la gestione protetta della sua credenziale; il webhook è la proposta iniziale, subordinata alla scelta del canale.
 4. Esporre API documentate e aggiungere configurazione, cronologia ed errori nella dashboard del singolo nodo.
 5. Integrazione della vista multi-nodo quando il relativo client sarà progettato: ogni richiesta continua a essere eseguita sul nodo proprietario.
 6. Collegare le notifiche ai finding normalizzati e agli ActionHandler quando quei contratti saranno implementati; nessuna action parte da una notifica.
 
-Ogni fase deve poter essere rilasciata separatamente. La prima versione resta manuale e locale al nodo; digest, schedulazioni avanzate, plugin esterni e automazioni sono decisioni successive.
+Ogni fase deve poter essere rilasciata separatamente. La prima versione resta manuale e locale al nodo; digest a orari fissi indipendenti dalle criticità, schedulazioni avanzate, plugin esterni e automazioni sono decisioni successive.
 
 ## Decisioni da confermare prima dell'implementazione
 
 - Primo canale: webhook, email o servizio specifico.
 - Destinazioni webhook private: disabilitate per impostazione predefinita oppure consentite con eccezione esplicita.
 - Durata iniziale della finestra e categorie che possono inviare subito.
+- Cadenza predefinita dei promemoria per finding non acknowledge e comportamento dei finding acknowledge nei report aggregati.
 - Eventi e impatti abilitati per impostazione predefinita.
 - Retention desiderata per eventi e consegne.
 - Se includere la conferma di eventi di risoluzione già nella prima versione.
