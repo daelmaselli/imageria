@@ -1,5 +1,4 @@
-/* Render project cards from the public API. The server-rendered cards remain
-   available as a fallback until the first successful API response. */
+/* Render project cards from the public API. */
 function renderProjects(model, status, csrf) {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active = (name, kind) => status.active.some(item => item.target === name && item.operation === kind);

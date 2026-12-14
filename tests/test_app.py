@@ -24,44 +24,6 @@ class ChecksTest(unittest.TestCase):
                 scan.assert_called_once_with({"name": "p", "image": "candidate:tag"}, source="docker", scan_ref=image_id)
                 self.assertFalse(app.CHECK_LOCK.locked())
 
-    def test_confirmation_displays_risks_and_unknown_visibility(self):
-        handler = object.__new__(app.Handler)
-        handler.send_response = mock.Mock()
-        handler.send_header = mock.Mock()
-        handler.end_headers = mock.Mock()
-        handler.wfile = io.BytesIO()
-        handler.confirmation("ticket", {"name": "samba", "publish": {"image": "ghcr.io/a/b:latest"}}, {"image": "candidate:tag", "image_id": "sha256:" + "a" * 64, "revision": "rev", "eosl": True, "counts": {"CRITICAL": 1, "HIGH": 2}})
-        page = handler.wfile.getvalue().decode()
-        self.assertIn("Nothing has been published yet", page)
-        self.assertIn("out of support", page)
-        self.assertIn("Critical: 1", page)
-        self.assertIn("GHCR visibility is not verified", page)
-        self.assertIn('action="/publish"', page)
-
-    def test_preview_cannot_publish_or_start_worker(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
-            root = Path(tmp)
-            config = root / "config.yaml"
-            config.write_text('projects:\n- name: p\n  source:\n    type: directory\n    path: p\n  build: {}\n  publish:\n    image: ghcr.io/alice/p:latest\n    credential: ghcr\n')
-            secret_dir = root / "secrets"
-            secret_dir.mkdir()
-            (secret_dir / "ghcr.json").write_text("{}")
-            data = urllib.parse.urlencode({"csrf": app.csrf_token(), "name": "p"}).encode()
-            handler = object.__new__(app.Handler)
-            handler.path = "/publish-preview"
-            handler.headers = {"Content-Length": str(len(data))}
-            handler.rfile = io.BytesIO(data)
-            handler.authenticate = mock.Mock(return_value=True)
-            handler.confirmation = mock.Mock()
-            handler.page = mock.Mock()
-            candidate = {"image": "candidate:tag", "image_id": "sha256:" + "a" * 64, "revision": "rev", "counts": {}, "eosl": True}
-            with mock.patch.object(app, "CONFIG", config), mock.patch.object(app, "SECRETS_DIR", secret_dir), mock.patch("app.candidate_for_publish", return_value=candidate), mock.patch("app.already_published", return_value=False), mock.patch("app.fingerprint", return_value="rev"), mock.patch("app.publish_candidate") as publish, mock.patch("app.threading.Thread") as thread:
-                handler.do_POST()
-            handler.confirmation.assert_called_once()
-            handler.page.assert_not_called()
-            publish.assert_not_called()
-            thread.assert_not_called()
-
     def test_completed_publish_is_scoped_to_tag_and_image_id(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
             with mock.patch.object(app, "DB", Path(tmp) / "state.db"):
@@ -70,25 +32,6 @@ class ChecksTest(unittest.TestCase):
                 self.assertTrue(app.already_published("p", "ghcr.io/a/b:latest", "sha256:one"))
                 self.assertFalse(app.already_published("p", "ghcr.io/a/b:latest", "sha256:two"))
                 self.assertFalse(app.already_published("p", "ghcr.io/a/b:other", "sha256:one"))
-
-    def test_second_confirmation_cannot_repeat_completed_push(self):
-        project = {"name": "p", "source": {"type": "directory", "path": "p"}, "build": {}, "publish": {"image": "ghcr.io/a/b:latest", "credential": "ghcr"}}
-        candidate = {"image_id": "sha256:" + "a" * 64}
-        ticket = "test-ticket"
-        body = urllib.parse.urlencode({"csrf": app.csrf_token(), "ticket": ticket, "visibility_confirmed": "yes"}).encode()
-        handler = object.__new__(app.Handler)
-        handler.path = "/publish"
-        handler.headers = {"Content-Length": str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        handler.authenticate = mock.Mock(return_value=True)
-        handler.page = mock.Mock()
-        with app.TICKET_LOCK:
-            app.PUBLISH_TICKETS[ticket] = {"project": project, "candidate": candidate, "expires": app.time.time() + 60}
-        with mock.patch("app.read_config", return_value="ignored"), mock.patch("app.validate", return_value={"projects": [project]}), mock.patch("app.candidate_for_publish", return_value=candidate), mock.patch("app.already_published", return_value=True), mock.patch("app.threading.Thread") as thread:
-            handler.do_POST()
-        thread.assert_not_called()
-        self.assertIn("already published", handler.page.call_args.args[0])
-        self.assertFalse(app.CHECK_LOCK.locked())
 
     def test_parse_renovate_results_and_incomplete_output(self):
         record = {"level": 20, "msg": "packageFiles with updates", "config": {"dockerfile": [{"deps": [{"depName": "alpine", "currentValue": "3.17", "replaceString": "alpine:3.17", "updates": [{"newValue": "3.24", "updateType": "minor"}]}, {"depName": "samba", "skipReason": "unspecified-version", "updates": []}]}]}}
@@ -130,19 +73,6 @@ class ChecksTest(unittest.TestCase):
                     state, updates = con.execute("SELECT state, updates FROM renovate_checks").fetchone()
                 self.assertEqual(state, "complete")
                 self.assertEqual(json.loads(updates)[0]["new"], "3.24")
-
-    def test_push_cannot_start_without_explicit_private_confirmation(self):
-        handler = object.__new__(app.Handler)
-        body = urllib.parse.urlencode({"csrf": app.csrf_token(), "ticket": "not-confirmed"}).encode()
-        handler.path = "/publish"
-        handler.headers = {"Content-Length": str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        handler.authenticate = mock.Mock(return_value=True)
-        handler.page = mock.Mock()
-        with mock.patch("app.threading.Thread") as thread:
-            handler.do_POST()
-        thread.assert_not_called()
-        self.assertIn("Confirm that package visibility was checked", handler.page.call_args.args[0])
 
     def test_changed_build_configuration_cannot_publish(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:

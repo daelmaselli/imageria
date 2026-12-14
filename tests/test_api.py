@@ -84,24 +84,23 @@ class InventoryApiTest(unittest.TestCase):
         self.assertEqual(json.loads(handler.wfile.getvalue())["error"]["code"], "origin_rejected")
         start.assert_not_called()
 
-    def test_fallback_forms_require_session_token_before_writes(self):
-        for path in ("/check", "/build", "/config"):
-            for body in (b"name=site", b"csrf=%C3%A0"):
-                with self.subTest(path=path, body=body):
-                    handler = object.__new__(app.Handler)
-                    handler.path = path
-                    handler.headers = {"Content-Length": str(len(body))}
-                    handler.rfile = io.BytesIO(body)
-                    handler.authenticate = mock.Mock(return_value=True)
-                    handler.page = mock.Mock()
-                    with mock.patch.object(core_operations, "start_all_project_checks") as start, \
-                         mock.patch.object(app, "start_project_operation") as project, \
-                         mock.patch.object(core_configuration, "save_locked") as save:
-                        handler.do_POST()
-                    handler.page.assert_called_once_with(mock.ANY, 400)
-                    start.assert_not_called()
-                    project.assert_not_called()
-                    save.assert_not_called()
+    def test_removed_legacy_routes_do_not_execute_operations(self):
+        for path in ("/check", "/build", "/config", "/credentials", "/publish", "/node-check", "/node-scan"):
+            with self.subTest(path=path):
+                handler = object.__new__(app.Handler)
+                handler.path, handler.headers = path, {}
+                handler.authenticate = mock.Mock(return_value=True)
+                handler.send_error = mock.Mock()
+                with mock.patch.object(core_operations, "start_all_project_checks") as start:
+                    handler.do_POST()
+                handler.send_error.assert_called_once_with(404)
+                start.assert_not_called()
+        handler = object.__new__(app.Handler)
+        handler.path = "/legacy"
+        handler.authenticate = mock.Mock(return_value=True)
+        handler.send_error = mock.Mock()
+        handler.do_GET()
+        handler.send_error.assert_called_once_with(404)
 
     def test_dashboard_translations_require_authentication(self):
         handler = object.__new__(app.Handler)
@@ -124,7 +123,7 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         page = handler.wfile.getvalue()
         self.assertIn(b'/dashboard-boot.js', page)
-        self.assertIn(b'url=/legacy', page)
+        self.assertNotIn(b'url=/legacy', page)
         self.assertNotIn(b'/?poll=1', page)
 
     def test_dashboard_actions_script_requires_authentication_and_is_served(self):

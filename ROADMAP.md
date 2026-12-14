@@ -9,7 +9,7 @@ Provide a CLI that uses the documented API as an independent client. It should c
 
 ## Client without JavaScript
 
-Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. The current server-rendered fallback is an existing compatibility path, not a complete independent client.
+Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. No server-rendered fallback is currently provided.
 
 ## Notifications
 
@@ -18,3 +18,5 @@ Provide configurable notifications for relevant events and operation outcomes, w
 ## Multiple nodes and a unified dashboard
 
 Manage and inspect multiple Imageria nodes through one dashboard, with clear node identity, per-node status and results, and an overview comparable to a cluster. Define secure enrollment, authentication, authorization, disconnection handling and ownership of configuration and operations before implementation. This does not imply container orchestration or automatic deployment; those require separate decisions.
+
+The default web dashboard is an API client served by each node. A future unified view may connect to several independent nodes through their documented APIs; node ownership, authentication and transport remain to be designed. High availability and peer clustering are not current goals.

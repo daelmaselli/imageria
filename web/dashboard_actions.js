@@ -1,5 +1,4 @@
-/* Dashboard forms use the public API when JavaScript is available. The
-   existing form endpoints remain a fallback for browsers without scripts. */
+/* Dashboard forms submit through the public API. */
 function dashboardText(message) {
   const messages = window.dashboardMessages;
   const translated = messages && Object.hasOwn(messages, message) ? messages[message] : null;

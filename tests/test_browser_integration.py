@@ -200,17 +200,6 @@ class BrowserIntegrationTest(unittest.TestCase):
                     request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1]; loadShellTranslations().then(() => done(true));
                     """, 'args': []})
-                    parity = request('POST', prefix + '/execute/async', {'script': """
-                      const done = arguments[arguments.length - 1];
-                      Promise.all(['/legacy', '/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url)))
-                        .then(async ([page, inventory, status]) => {
-                          const legacy = new DOMParser().parseFromString(await page.text(), 'text/html').getElementById('node-grid');
-                          const modern = document.createElement('div'); modern.innerHTML = renderNode(await inventory.json(), await status.json(), 'token');
-                          const norm = node => node.textContent.replace(/,/g, '').replace(/\\s+/g, ' ').trim();
-                          done({legacy: norm(legacy), modern: norm(modern)});
-                        }).catch(error => done({error: String(error)}));
-                    """, 'args': []})
-                    self.assertEqual(parity['legacy'], parity['modern'])
                     localized_node = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
@@ -225,17 +214,6 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('1 critiche', localized_node['text'])
                     self.assertIn('Base aggiornata', localized_node['text'])
                     self.assertEqual(localized_node['images'], 0)
-                    project_parity = request('POST', prefix + '/execute/async', {'script': """
-                      const done = arguments[arguments.length - 1];
-                      Promise.all(['/legacy', '/api/v1/projects', '/api/v1/status'].map(url => fetch(url)))
-                        .then(async ([page, projects, status]) => {
-                          const legacy = new DOMParser().parseFromString(await page.text(), 'text/html').getElementById('project-grid');
-                          const modern = document.createElement('div'); modern.innerHTML = renderProjects(await projects.json(), await status.json(), 'token');
-                          const norm = node => node.textContent.replace(/\\s+/g, ' ').trim();
-                          done({legacy: norm(legacy), modern: norm(modern)});
-                        }).catch(error => done({error: String(error)}));
-                    """, 'args': []})
-                    self.assertEqual(project_parity['legacy'], project_parity['modern'])
                     localized = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
@@ -520,27 +498,6 @@ class BrowserIntegrationTest(unittest.TestCase):
                         if time.monotonic() > deadline:
                             self.fail('browser did not save configuration: ' + str(request('POST', prefix + '/execute/sync', {'script': 'return {alert:window.__alert, ready:document.readyState, value:document.querySelector(\"textarea\").value};', 'args': []})))
                         time.sleep(.1)
-                    request('DELETE', prefix)
-                    session = request('POST', '/session', {'capabilities': {'alwaysMatch': {
-                        'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless'],
-                                                                          'prefs': {'javascript.enabled': False}}}}})['sessionId']
-                    prefix = '/session/' + session
-                    request('POST', prefix + '/url', {'url': f'http://imageria:test-password@127.0.0.1:{server.server_port}/'})
-                    deadline = time.monotonic() + 10
-                    while '/legacy' not in request('GET', prefix + '/url'):
-                        if time.monotonic() > deadline:
-                            self.fail('no-script fallback did not load')
-                        time.sleep(.1)
-                    fallback = request('GET', prefix + '/source')
-                    self.assertIn('name="csrf"', fallback)
-                    self.assertIn('Configuration', fallback)
-                    element_key = 'element-6066-11e4-a52e-4f735466cecf'
-                    field = request('POST', prefix + '/element', {'using': 'css selector', 'value': 'form[action="/config"] textarea'})[element_key]
-                    request('POST', prefix + '/element/' + field + '/clear', {})
-                    request('POST', prefix + '/element/' + field + '/value', {'text': 'projects: []\n# no script\n'})
-                    button = request('POST', prefix + '/element', {'using': 'css selector', 'value': 'form[action="/config"] button'})[element_key]
-                    request('POST', prefix + '/element/' + button + '/click', {})
-                    self.assertIn('no script', (root / 'config.yaml').read_text())
                 finally:
                     if session:
                         try:
