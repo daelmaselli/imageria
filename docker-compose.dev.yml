@@ -1,0 +1,9 @@
+# Used explicitly by `make build`; deployment nodes use docker-compose.yml only.
+services:
+  imageria:
+    build:
+      context: .
+      args:
+        IMAGERIA_VERSION: ${IMAGERIA_VERSION:-0.0.0-dev}
+        IMAGERIA_REVISION: ${IMAGERIA_REVISION:-unknown}
+        IMAGERIA_DIRTY: ${IMAGERIA_DIRTY:-unknown}

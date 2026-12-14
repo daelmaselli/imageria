@@ -5,21 +5,21 @@ FILES ?=
 MSG ?=
 ARGS ?=
 
-.PHONY: help build up commit push dev-image-push dev-publish
+.PHONY: help build up commit push git-push dev-publish
 
 help:
 	@printf '%s\n' \
 	  'make build                 Build the local image with development metadata' \
 	  'make up                    Build and recreate the local Compose service' \
 	  'make commit FILES="..." MSG="fix: ..."' \
-	  'make push                  Push the current branch to its upstream' \
-	  'make dev-image-push        Build and push :dev-<commit> and the moving :devel tag' \
-	  'make dev-publish FILES="..." MSG="fix: ..."  Commit, push source and publish dev image'
+	  'make push                  Push the locally built :devel image to GHCR' \
+	  'make git-push              Push the current Git branch to its upstream' \
+	  'make dev-publish FILES="..." MSG="fix: ..."  Commit, build, push source and publish :devel'
 
 build:
 	./devel/build.sh $(ARGS)
 
-up:
+up: build
 	./devel/up.sh $(ARGS)
 
 commit:
@@ -28,13 +28,13 @@ commit:
 	git add -- $(FILES)
 	git commit -m "$(MSG)"
 
-push:
+git-push:
 	git push
 
-dev-image-push:
-	./devel/publish-dev.sh "$(IMAGE)"
+push:
+	docker push "$(IMAGE):devel"
 
-dev-publish: commit
+dev-publish: commit build
 	@test -z "$$(git status --porcelain)" || { echo 'Commit or discard all other working-tree changes before publishing.' >&2; exit 2; }
-	$(MAKE) push
-	$(MAKE) dev-image-push IMAGE="$(IMAGE)"
+	$(MAKE) git-push
+	$(MAKE) push IMAGE="$(IMAGE)"
