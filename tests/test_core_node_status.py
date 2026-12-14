@@ -69,7 +69,8 @@ class NodeStatusTest(unittest.TestCase):
             with self.subTest(value=value):
                 result = assess(item, {'state': 'ok'}, {'state': 'complete', 'eosl': value},
                                 {'kind': 'remote'}, {'state': 'unknown'}, {'state': 'complete'})
-                self.assertEqual(result['status'], 'incomplete')
+                self.assertEqual(result['lifecycle_state'], 'unknown')
+                self.assertEqual(result['status'], 'ok')
 
     def test_local_from_tag_check_controls_pull_recommendation_separately_from_provenance(self):
         item = {'actual_origin': 'local', 'from_pull_check': {'state': 'current'}, 'renovate': {'state': 'ok'}}

@@ -128,17 +128,17 @@ class BaseInspectionTest(unittest.TestCase):
         item = dict(self.item(), project='p', service='web', name='web', reference='nginx:latest', repo_digests=[])
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'remote'}), mock.patch.object(node, 'compare_registry', return_value={'state': 'unknown'}), mock.patch.object(base, 'inspect_local_base') as inspect:
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)))
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked', 'incomplete': []}))
                 inspect.assert_not_called()
             with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(node, 'compare_registry', return_value={'state': 'unknown'}), mock.patch.object(base, 'inspect_local_base') as inspect:
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)))
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked', 'incomplete': []}))
                 inspect.assert_not_called()
 
     def test_build_identity_enables_check_without_compose_files(self):
         item = dict(self.item(), project='p', service='web', name='web', reference='local:latest', repo_digests=[])
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(base, 'docker_origin', return_value='local'), mock.patch.object(base, 'inspect_local_base', return_value={'state': 'probable'}) as inspect:
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)))
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked', 'incomplete': []}))
                 inspect.assert_called_once()
             with app.db() as con:
                 record = json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0])
@@ -150,7 +150,7 @@ class BaseInspectionTest(unittest.TestCase):
         item = dict(self.item(), project='p', service='web', name='web', reference='nginx:latest', repo_digests=[])
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'local', 'dockerfile': '/x'}), mock.patch.object(base, 'docker_origin', return_value='remote'), mock.patch.object(base, 'inspect_local_base') as inspect, mock.patch.object(node, 'compare_registry', return_value={'state': 'unknown'}):
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)))
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked', 'incomplete': []}))
                 inspect.assert_not_called()
             with app.db() as con:
                 record = json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0])

@@ -30,7 +30,7 @@ class TranslationCatalogTest(unittest.TestCase):
 
     def test_view_audit_detects_unregistered_prose_and_ignores_registered_text(self):
         source = "const label = 'A new label'; const detail = 'Run the check again to see causes and available previews.';"
-        self.assertEqual(extract_translations.unregistered_view_literals(source, set()), ['A new label'])
+        self.assertEqual(extract_translations.unregistered_view_literals(source, set()), ['A new label', 'Run the check again to see causes and available previews.'])
         self.assertEqual(extract_translations.unregistered_view_literals(source, {'A new label', 'Run the check again to see causes and available previews.'}), [])
 
     def test_generated_template_can_compile_into_gettext_catalog(self):

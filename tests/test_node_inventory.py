@@ -74,16 +74,16 @@ class NodeInventoryTest(unittest.TestCase):
 
     def test_compare_platform_config_and_manifest_digest(self):
         item = self.item()
-        raw = json.dumps({"schemaVersion": 2, "config": {"digest": item["image_id"]}}).encode()
+        raw = json.dumps({"schemaVersion": 2, "config": {"digest": item["image_id"]}, "annotations": {"org.opencontainers.image.version": "1.0"}}).encode()
         digest = "sha256:" + hashlib.sha256(raw).hexdigest()
         index_raw = json.dumps({"manifests": [{"digest": digest, "platform": {"os": "linux", "architecture": "amd64"}}, {"digest": "sha256:" + "c" * 64, "platform": {"os": "linux", "architecture": "arm64"}}]}).encode()
-        with mock.patch.object(node, "inspect_remote", side_effect=[(index_raw, json.loads(index_raw)), (raw, json.loads(raw))]) as inspect:
+        with mock.patch.object(node, "inspect_remote", side_effect=[(index_raw, json.loads(index_raw)), (raw, json.loads(raw)), (raw, json.loads(raw))]) as inspect:
             result = node.compare_registry(item)
         self.assertEqual(result["state"], "ok")
         self.assertEqual(result["platform_manifest"], digest)
         self.assertEqual(inspect.call_args_list[0].args[0], "docker.io/library/nginx:stable")
         item["image_id"] = "sha256:" + "d" * 64
-        with mock.patch.object(node, "inspect_remote", side_effect=[(index_raw, json.loads(index_raw)), (raw, json.loads(raw))]):
+        with mock.patch.object(node, "inspect_remote", side_effect=[(index_raw, json.loads(index_raw)), (raw, json.loads(raw)), (raw, json.loads(raw))]):
             self.assertEqual(node.compare_registry(item)["state"], "changed")
 
     def test_ambiguous_platform_or_wrong_child_is_unknown(self):
@@ -106,12 +106,12 @@ class NodeInventoryTest(unittest.TestCase):
 
     def test_modern_index_digest_matching_remote_is_not_false_update(self):
         item = self.item()
-        child = json.dumps({"config": {"digest": "sha256:" + "f" * 64}}).encode()
+        child = json.dumps({"config": {"digest": "sha256:" + "f" * 64}, "annotations": {"org.opencontainers.image.version": "1.0"}}).encode()
         child_digest = "sha256:" + hashlib.sha256(child).hexdigest()
         index = json.dumps({"manifests": [{"digest": child_digest, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode()
         index_digest = "sha256:" + hashlib.sha256(index).hexdigest()
         item.update(image_id=index_digest, descriptor=index_digest, repo_digests=["nginx@" + index_digest])
-        with mock.patch.object(node, "inspect_remote", side_effect=[(index, json.loads(index)), (child, json.loads(child))]):
+        with mock.patch.object(node, "inspect_remote", side_effect=[(index, json.loads(index)), (child, json.loads(child)), (child, json.loads(child))]):
             self.assertEqual(node.compare_registry(item)["state"], "ok")
 
     def test_modern_changed_index_compares_platform_configs(self):
@@ -173,7 +173,7 @@ class NodeInventoryTest(unittest.TestCase):
         item.update(descriptor='', compose_dir='', compose_files='')
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'remote'}), mock.patch.object(base_inspection, 'docker_origin', return_value='remote'), mock.patch.object(base_inspection, 'docker_pull_identity', return_value={'descriptor': item['image_id'], 'repositories': ['docker.io/library/nginx']}) as identity, mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}) as compare, mock.patch.object(compose_renovate, 'check_stack', return_value={}):
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)), stack='stack')
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked'}), stack='stack')
             identity.assert_called_once()
             self.assertEqual(compare.call_args.args[0]['descriptor'], item['image_id'])
             with app.db() as con:
@@ -188,7 +188,7 @@ class NodeInventoryTest(unittest.TestCase):
             with app.db() as con:
                 con.execute("INSERT INTO node_containers VALUES (?, ?)", (other["id"], json.dumps(other)))
             with mock.patch.object(node, "inventory", return_value=[item, other]), mock.patch.object(node, "compose_sources", return_value={"kind": "remote"}), mock.patch.object(node, "compare_registry", return_value={"state": "ok"}):
-                scanner = mock.Mock(return_value=([], "alpine", "3.20", False))
+                scanner = mock.Mock(return_value={'state': 'supported', 'detail': 'supported', 'incomplete': []})
                 node.perform(app.db, scanner, stack="stack")
             scanner.assert_called_once()
             with app.db() as con:
@@ -277,15 +277,15 @@ class NodeInventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "DB", Path(tmp) / "state.db"):
             item = self.item()
             other = dict(item, id="other", service="other")
-            scanner = mock.Mock(return_value=([{"severity": "HIGH"}], "alpine", "3.20", True))
+            scanner = mock.Mock(return_value={'state': 'unsupported', 'detail': 'end of support', 'incomplete': [], 'eosl': True})
             with mock.patch.object(node, "inventory", return_value=[item, other]), mock.patch.object(node, "compare_registry", return_value={"state": "unknown"}):
                 node.perform(app.db, scanner)
-            scanner.assert_called_once_with(item["image_id"], "docker")
+            self.assertEqual(scanner.call_count, 2)
+            self.assertEqual([call.args[0] for call in scanner.call_args_list], [item["reference"], item["reference"]])
             with app.db() as con:
                 records = [json.loads(row[0]) for row in con.execute("SELECT data FROM node_containers")]
             self.assertEqual(len(records), 2)
-            self.assertTrue(records[0]["scan"]["eosl"])
-            self.assertEqual(records[0]["scan"]["counts"]["HIGH"], 1)
+            self.assertEqual(records[0]["lifecycle"]["state"], "unsupported")
 
 
 if __name__ == "__main__":

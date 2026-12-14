@@ -157,14 +157,13 @@ class ComposeRenovateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, 'DB', Path(tmp) / 'state.db'):
             item = {'id': 'remote', 'project': 'p', 'service': 'web', 'name': 'web', 'reference': 'nginx:1.27-alpine', 'compose_dir': '/unavailable', 'compose_files': '/unavailable/compose.yaml', 'image_id': 'sha256:' + 'a' * 64, 'os': 'linux', 'arch': 'amd64', 'variant': '', 'repo_digests': []}
             proposal = {'state': 'partial', 'scope': 'running', 'updates': [{'old': item['reference'], 'new': 'nginx:1.31-alpine'}]}
-            candidate = {'state': 'complete', 'reference': 'nginx:1.31-alpine', 'eosl': False}
-            with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(base_inspection, 'docker_origin', return_value='remote'), mock.patch.object(base_inspection, 'docker_pull_identity', return_value={}), mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}), mock.patch.object(cr, 'check_stack', return_value={'remote': {'state': 'unknown'}}), mock.patch.object(cr, 'check_running_image', return_value=proposal) as lookup, mock.patch.object(node, 'verify_tag_candidate', return_value=candidate) as verify:
-                node.perform(app.db, mock.Mock(return_value=([], 'alpine', '3.21.3', True)), stack='p')
+            with mock.patch.object(node, 'inventory', return_value=[item]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(base_inspection, 'docker_origin', return_value='remote'), mock.patch.object(base_inspection, 'docker_pull_identity', return_value={}), mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}), mock.patch.object(cr, 'check_stack', return_value={}), mock.patch.object(cr, 'check_running_image', return_value=proposal) as lookup, mock.patch.object(node, 'verify_tag_candidate') as verify:
+                node.perform(app.db, mock.Mock(return_value={'state': 'unsupported', 'detail': 'end of support', 'incomplete': []}), stack='p')
             lookup.assert_called_once_with('nginx:1.27-alpine')
-            verify.assert_called_once()
+            verify.assert_not_called()
             with app.db() as con:
                 stored = json.loads(con.execute('SELECT data FROM node_containers').fetchone()[0])
-            self.assertEqual(stored['candidate_check'], candidate)
+            self.assertIsNone(stored.get('candidate_check'))
             self.assertEqual(stored['compose_tag']['scope'], 'running')
 
     def test_stack_worker_records_remote_tag_result_without_touching_local_build(self):
@@ -176,7 +175,7 @@ class ComposeRenovateTest(unittest.TestCase):
             def origin(item): return 'remote' if item['id'] == 'remote' else 'local'
             proposed = {'remote': {'state': 'updates', 'file': 'compose.yaml', 'configured': 'alpine:3.17', 'updates': [{'old': 'alpine:3.17', 'new': 'alpine:3.25'}]}}
             with mock.patch.object(node, 'inventory', return_value=[remote, local]), mock.patch.object(node, 'compose_sources', return_value={'kind': 'unknown'}), mock.patch.object(base_inspection, 'docker_origin', side_effect=origin), mock.patch.object(base_inspection, 'inspect_local_base', return_value={'state': 'unknown'}), mock.patch.object(node, 'compare_registry', return_value={'state': 'ok'}), mock.patch.object(cr, 'check_stack', return_value=proposed) as check:
-                node.perform(app.db, mock.Mock(return_value=([], '', '', None)), stack='p')
+                node.perform(app.db, mock.Mock(return_value={'state': 'unknown', 'detail': 'not checked', 'incomplete': []}), stack='p')
             self.assertEqual([x['id'] for x in check.call_args.args[0]], ['remote'])
             with app.db() as con:
                 records = {row[0]: json.loads(row[1]) for row in con.execute('SELECT id,data FROM node_containers')}

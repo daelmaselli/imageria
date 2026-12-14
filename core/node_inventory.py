@@ -484,13 +484,16 @@ def log_check_warnings(item):
         if label == "build input registry":
             incomplete = result.get("unchecked") or [
                 check for check in result.get("checks", [])
-                if check.get("state") in ("unknown", "error", "partial")
+                if isinstance(check, dict) and check.get("state") in ("unknown", "error", "partial")
             ]
             if incomplete:
-                detail = "; ".join(
-                    f"{entry.get('reference', 'image')}: {entry.get('detail') or entry.get('state', 'unknown')}"
-                    for entry in incomplete[:3]
-                )
+                details = []
+                for entry in incomplete[:3]:
+                    if isinstance(entry, dict):
+                        details.append(f"{entry.get('reference', 'image')}: {entry.get('detail') or entry.get('state', 'unknown')}")
+                    else:
+                        details.append(str(entry))
+                detail = "; ".join(details)
         if not detail:
             detail = "check did not produce a verified result"
         log.warning("%s: %s check %s: %s", identity, label, state, str(detail)[:500])
