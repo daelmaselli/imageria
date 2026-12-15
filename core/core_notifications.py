@@ -538,8 +538,6 @@ def tick(db, read_config, validate, secrets_dir, log, *, now=None, read_docker_d
     except Exception:
         log.warning("Notification worker skipped: configuration is unavailable or invalid.")
         return
-    if not settings["enabled"]:
-        return
     current = _actionable_items(db)
     inventory_running = _inventory_running(db)
     _account_inventory_pauses(db, settings, now)
@@ -564,6 +562,10 @@ def tick(db, read_config, validate, secrets_dir, log, *, now=None, read_docker_d
                 docker_current = [item for item in stored if item.get("action") == "review_disk"]
             _sync_findings(db, current + docker_current, now)
         _sync_operation_events(db, now)
+    # Current findings and their acknowledgement state back the Runtime UI as
+    # well as email reports, so keep them synchronized even when email is off.
+    if not settings["enabled"]:
+        return
     with db() as con:
         # A process restart can occur after SMTP accepted a message but before
         # SQLite recorded success. Retry the immutable report (at-least-once).

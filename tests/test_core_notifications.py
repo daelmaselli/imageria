@@ -103,6 +103,25 @@ class NotificationsTest(unittest.TestCase):
             event_kinds = [row[0] for row in con.execute("SELECT kind FROM notification_events ORDER BY created, rowid")]
         self.assertEqual(event_kinds, ["opened", "resolved"])
 
+    def test_findings_and_acknowledgements_are_available_when_email_is_disabled(self):
+        self.set_inventory(item=self.inventory_item())
+        disabled = self.config(enabled=False)
+        disk_report = {"state": "complete", "categories": [
+            {"name": "Images", "reclaimable_bytes": 0},
+        ]}
+        with mock.patch.object(core_notifications, "_deliver_one") as deliver:
+            core_notifications.tick(self.db, lambda: disabled, lambda document: document,
+                                    self.root / "secrets", mock.Mock(), now=1000,
+                                    read_docker_disk_usage=lambda: disk_report)
+            deliver.assert_not_called()
+
+        current = core_notifications.status(self.db, disabled, self.root / "secrets")["current_actions"]
+        self.assertEqual([item["action"] for item in current], ["pull"])
+        issue = current[0]
+        core_notifications.acknowledge(self.db, issue["id"], issue["fingerprint"], True, now=1001)
+        retained = core_notifications.status(self.db, disabled, self.root / "secrets")["current_actions"]
+        self.assertTrue(retained[0]["acknowledged"])
+
     def test_material_change_clears_ack_and_report_contains_current_actions(self):
         self.set_inventory(item=self.inventory_item())
         issue = core_notifications._actionable_items(self.db)[0]
