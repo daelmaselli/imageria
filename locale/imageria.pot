@@ -591,6 +591,9 @@ msgstr ""
 msgid "Inventory unavailable or no Compose containers detected."
 msgstr ""
 
+msgid "Known reclaimable by Docker"
+msgstr ""
+
 msgid "Known reclaimable: {amount}"
 msgstr ""
 
@@ -924,6 +927,9 @@ msgstr ""
 msgid "Reclaimable (estimate)"
 msgstr ""
 
+msgid "Reclaimable by Docker"
+msgstr ""
+
 msgid "Reclaimable not reported"
 msgstr ""
 
@@ -996,13 +1002,7 @@ msgstr ""
 msgid "Reported space"
 msgstr ""
 
-msgid "Reported total: {total} · Known reclaimable: {amount} · Not reported for {count} categories"
-msgstr ""
-
-msgid "Reported total: {total} · Reclaimable not reported"
-msgstr ""
-
-msgid "Reported total: {total} · {amount} reclaimable"
+msgid "Reported total: {total}"
 msgstr ""
 
 msgid "Retry delivery"
@@ -1039,6 +1039,9 @@ msgid "Running image:"
 msgstr ""
 
 msgid "Runtime"
+msgstr ""
+
+msgid "Runtime summary"
 msgstr ""
 
 msgid "Runtime: Compose stacks"
@@ -1101,6 +1104,12 @@ msgstr ""
 msgid "Service findings and their acknowledge controls appear with non-green services. Docker-wide findings appear here."
 msgstr ""
 
+msgid "Services checked"
+msgstr ""
+
+msgid "Services need action"
+msgstr ""
+
 msgid "Severe CVEs"
 msgstr ""
 
@@ -1141,6 +1150,9 @@ msgid "Source type unconfirmed"
 msgstr ""
 
 msgid "Source-by-source results"
+msgstr ""
+
+msgid "Stacks"
 msgstr ""
 
 msgid "State unavailable"
