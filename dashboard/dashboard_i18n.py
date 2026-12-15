@@ -410,6 +410,8 @@ def shell_messages():
                 'Rebuild local images with --pull', 'Review Docker disk usage', 'Repeat or complete checks', 'Acknowledge', 'Unacknowledge',
                 'Service findings and their acknowledge controls appear with non-green services. Docker-wide findings appear here.',
                 'Image size:', 'Shared:',
+                'Acknowledged findings remain active; their notification reminders are silenced until their state changes.',
+                'Notifications silenced · {count}', '{acknowledged}/{total} acknowledged',
                 'SMTP settings belong in YAML and credentials in the node secrets directory. Service findings are acknowledged next to their non-green services; Docker-wide findings remain here.',
                 'Report', 'Sending', 'Delivered', 'Retrying', 'Failed', 'Cancelled',
                 'Retry delivery', 'No email reports have been sent yet.',

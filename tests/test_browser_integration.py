@@ -224,7 +224,8 @@ class BrowserIntegrationTest(unittest.TestCase):
                           const greenStack = inventory.stacks.find(stack => stack.services.some(service => service.status === 'ok'));
                           const green = greenStack?.services.find(service => service.status === 'ok');
                           window.dashboardCurrentActions = [
-                            {id: 'pull-finding', fingerprint: 'a'.repeat(64), project: targetStack.name, service: target.name, action: 'pull', images: [], reasons: [], acknowledged: false},
+                            {id: 'pull-finding', fingerprint: 'a'.repeat(64), project: targetStack.name, service: target.name, action: 'pull', images: [], reasons: [], acknowledged: true},
+                            {id: 'support-finding', fingerprint: 'c'.repeat(64), project: targetStack.name, service: target.name, action: 'support', images: [], reasons: [], acknowledged: false},
                             {id: 'green-finding', fingerprint: 'b'.repeat(64), project: greenStack.name, service: green.name, action: 'pull', images: [], reasons: [], acknowledged: false}
                           ];
                           const report = {state: 'complete', image_sizes: {[target.image_id]: {size_bytes: 1234567, shared_bytes: 234567}}, categories: []};
@@ -233,11 +234,13 @@ class BrowserIntegrationTest(unittest.TestCase):
                           const greenRow = root.querySelector(`[data-detail="service-${CSS.escape(green.id)}"]`);
                           done({targetButton: Boolean(targetRow?.querySelector('[data-ack-finding="pull-finding"]')),
                             greenButton: Boolean(greenRow?.querySelector('[data-ack-finding="green-finding"]')),
+                            badge: targetRow?.querySelector('.service-summary .ack-badge')?.textContent,
                             imageSize: targetRow?.textContent.includes('Image size: 1.2 MB · Shared: 235 kB')});
                         }).catch(error => done({error: String(error)}));
                     """, 'args': []})
                     self.assertTrue(service_controls['targetButton'])
                     self.assertFalse(service_controls['greenButton'])
+                    self.assertEqual(service_controls['badge'], '1/2 acknowledged')
                     self.assertTrue(service_controls['imageSize'])
                     localized = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];

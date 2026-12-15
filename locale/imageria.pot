@@ -75,6 +75,9 @@ msgstr ""
 msgid "Acknowledge"
 msgstr ""
 
+msgid "Acknowledged findings remain active; their notification reminders are silenced until their state changes."
+msgstr ""
+
 msgid "Action available"
 msgstr ""
 
@@ -748,6 +751,9 @@ msgid "Nothing has been published yet."
 msgstr ""
 
 msgid "Notifications"
+msgstr ""
+
+msgid "Notifications silenced · {count}"
 msgstr ""
 
 msgid "OK"
@@ -1534,6 +1540,9 @@ msgid "update"
 msgstr ""
 
 msgid "updates"
+msgstr ""
+
+msgid "{acknowledged}/{total} acknowledged"
 msgstr ""
 
 msgid "{count} critical"
