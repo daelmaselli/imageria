@@ -25,8 +25,15 @@
   function render(data) {
     const nextActions = Array.isArray(data.current_actions) ? data.current_actions : [];
     const actionsChanged = JSON.stringify(window.dashboardCurrentActions || []) !== JSON.stringify(nextActions);
+    const findingRecency = Object.create(null);
+    for (const finding of nextActions) {
+      if (typeof finding.project !== 'string' || typeof finding.last_event_at !== 'number' || !Number.isFinite(finding.last_event_at)) continue;
+      findingRecency[finding.project] = Math.max(findingRecency[finding.project] || 0, finding.last_event_at);
+    }
+    const recencyChanged = JSON.stringify(window.dashboardFindingRecency || {}) !== JSON.stringify(findingRecency);
     window.dashboardCurrentActions = nextActions;
-    if (actionsChanged) {
+    window.dashboardFindingRecency = findingRecency;
+    if (actionsChanged || recencyChanged) {
       window.refreshNodeInventory?.();
     }
     const enabled = data.enabled ? text('Email notifications are enabled.') : text('Email notifications are disabled.') + ' ' + text('Enable them in the YAML configuration.');

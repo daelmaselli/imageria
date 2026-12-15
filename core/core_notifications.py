@@ -329,11 +329,18 @@ def _sync_findings(db, current, now):
 
 def _current_rows(con):
     result = []
-    for row in con.execute("SELECT id, fingerprint, data, acknowledged_fingerprint, acknowledged_at FROM notification_findings WHERE active=1"):
+    for row in con.execute(
+            "SELECT f.id, f.fingerprint, f.data, f.acknowledged_fingerprint, f.acknowledged_at, "
+            "MAX(e.created) AS last_event_at "
+            "FROM notification_findings AS f "
+            "LEFT JOIN notification_events AS e "
+            "ON e.finding_id=f.id AND e.kind IN ('opened', 'reopened', 'changed') "
+            "WHERE f.active=1 GROUP BY f.id"):
         item = json.loads(row[2])
         item["fingerprint"] = row[1]
         item["acknowledged"] = row[3] == row[1]
         item["acknowledged_at"] = row[4] if item["acknowledged"] else None
+        item["last_event_at"] = row[5]
         result.append(item)
     return sorted(result, key=lambda item: (ACTION_ORDER.get(item["action"], 99), item["project"], item["service"]))
 

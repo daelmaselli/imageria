@@ -90,6 +90,9 @@ msgstr ""
 msgid "All checked build image sources remain supported and the freshness check found no required --pull."
 msgstr ""
 
+msgid "All current"
+msgstr ""
+
 msgid "Already published"
 msgstr ""
 
@@ -390,6 +393,9 @@ msgstr ""
 msgid "Development projects"
 msgstr ""
 
+msgid "Disk-usage details unavailable"
+msgstr ""
+
 msgid "Displayed information may be out of date; retrying automatically."
 msgstr ""
 
@@ -409,6 +415,9 @@ msgid "Docker disk usage"
 msgstr ""
 
 msgid "Docker-reported usage by resource category. Image sizes can include layers shared by other images. This view does not remove anything."
+msgstr ""
+
+msgid "Docker-reported usage by resource category. Image sizes can include layers shared by other images; this total is the sum of reported categories, not a filesystem measurement. This view does not remove anything."
 msgstr ""
 
 msgid "Dockerfile analysis without modifications."
@@ -588,7 +597,13 @@ msgstr ""
 msgid "Last check:"
 msgstr ""
 
+msgid "Last checked · {time}"
+msgstr ""
+
 msgid "Last run"
+msgstr ""
+
+msgid "Latest finding · {time}"
 msgstr ""
 
 msgid "Lifecycle source"
@@ -760,6 +775,9 @@ msgid "OK"
 msgstr ""
 
 msgid "Object"
+msgstr ""
+
+msgid "Object count unavailable"
 msgstr ""
 
 msgid "One or more Dockerfile image sources could not be compared."
@@ -967,6 +985,9 @@ msgid "Reported size"
 msgstr ""
 
 msgid "Reported space"
+msgstr ""
+
+msgid "Reported total: {total} · {amount} reclaimable"
 msgstr ""
 
 msgid "Retry delivery"
@@ -1543,6 +1564,12 @@ msgid "updates"
 msgstr ""
 
 msgid "{acknowledged}/{total} acknowledged"
+msgstr ""
+
+msgid "{active} / {total} in use"
+msgstr ""
+
+msgid "{amount} reclaimable"
 msgstr ""
 
 msgid "{count} critical"
