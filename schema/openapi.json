@@ -136,6 +136,37 @@
         ]
       }
     },
+    "/docker-disk-usage": {
+      "get": {
+        "summary": "Get read-only Docker disk usage by category",
+        "description": "Returns Docker Engine's aggregate usage and up to 50 largest objects per category. This endpoint does not delete or change Docker resources.",
+        "responses": {
+          "200": {
+            "description": "Docker image, container, volume, and build-cache usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DockerDiskUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "503": {
+            "description": "Docker disk-usage information is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/version": {
       "get": {
         "summary": "Get the running application build metadata",
@@ -2511,6 +2542,45 @@
               }
             }
           }
+        }
+      },
+      "DockerDiskUsage": {
+        "type": "object",
+        "required": ["state", "categories"],
+        "properties": {
+          "state": {"type": "string", "enum": ["complete"]},
+          "categories": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/DockerDiskUsageCategory"}
+          }
+        }
+      },
+      "DockerDiskUsageCategory": {
+        "type": "object",
+        "required": ["name", "total_count", "total_bytes", "reclaimable_bytes", "estimate", "objects", "objects_truncated"],
+        "properties": {
+          "name": {"type": "string"},
+          "total_count": {"type": "integer", "nullable": true},
+          "active_count": {"type": "integer", "nullable": true},
+          "total_bytes": {"type": "integer", "nullable": true},
+          "reclaimable_bytes": {"type": "integer", "nullable": true, "description": "Docker-reported reclaimable estimate; null when not reported by the daemon."},
+          "estimate": {"type": "boolean", "description": "True when aggregate counts or sizes were derived from the legacy response."},
+          "objects": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/DockerDiskUsageObject"}
+          },
+          "objects_truncated": {"type": "boolean"}
+        }
+      },
+      "DockerDiskUsageObject": {
+        "type": "object",
+        "required": ["id", "name", "size_bytes", "shared_bytes", "active"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "size_bytes": {"type": "integer", "nullable": true, "description": "Docker-reported object size; image sizes may include shared layers."},
+          "shared_bytes": {"type": "integer", "nullable": true},
+          "active": {"type": "boolean", "nullable": true}
         }
       },
       "ScheduledJob": {

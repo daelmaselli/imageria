@@ -7,7 +7,7 @@ Imageria tratta due cicli distinti: **Runtime** per le immagini già usate dai c
 
 | **Runtime** | **Projects** |
 | --- | --- |
-| Osserva le immagini usate dai container Compose presenti sul nodo Imageria: digest, supporto e scansioni. Indica se serve una pull o una ricreazione; non le esegue. | Segue sorgenti di sviluppo, candidate, scansioni e pubblicazione al registry, da cui le immagini saranno distribuite agli ambienti di esecuzione. È un prototipo ancora parziale. |
+| Osserva immagini e container Compose del nodo Imageria: digest, supporto, scansioni e spazio Docker usato da immagini, container, volumi e cache di build. Indica se serve una pull o una ricreazione; non le esegue. | Segue sorgenti di sviluppo, candidate, scansioni e pubblicazione al registry, da cui le immagini saranno distribuite agli ambienti di esecuzione. È un prototipo ancora parziale. |
 
 > **Projects è ancora prototipale.** Oggi offre controlli manuali, candidate e pubblicazione GHCR in casi limitati; non ha ancora la copertura né l’integrazione del ciclo Runtime. La direzione futura è applicare ai progetti, con gli adattamenti necessari, gli stessi meccanismi di verifica, rilievi e azioni usati per le immagini in esercizio.
 
@@ -88,6 +88,7 @@ La roadmap considera più nodi, canali di notifica aggiuntivi, CLI e un client a
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Projects: controllo manuale delle dipendenze Dockerfile con Renovate | Disponibile in modalità sperimentale sull'host Imageria, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
 | Runtime: inventario degli stack Compose del nodo, controlli per stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato |
+| Runtime: uso disco Docker | Disponibile in sola lettura tramite Docker Engine; mostra spazio totale e recuperabile riportato per immagini, container, volumi e cache di build, più i 50 oggetti più grandi per categoria. Le dimensioni delle immagini possono includere layer condivisi; non misura lo spazio libero dell'intero filesystem e non esegue pulizie |
 | Ciclo di supporto di immagini e basi | endoflife.date e end-of-life.org; basta un match esatto, le discrepanze tra match sono mostrate e un EOS segnalato prevale per prudenza |
 | Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente per stack o globalmente; il YAML può pianificare scansioni globali senza risultati validi per il digest corrente o di tutte le immagini; ogni risultato è legato al digest e non determina il colore principale |
 | Scheduler locale Runtime | Job cron definiti nel YAML per inventario completo e, facoltativamente, scansione Trivy; stato e prossimi avvii consultabili via API e dashboard |

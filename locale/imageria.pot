@@ -387,6 +387,18 @@ msgstr ""
 msgid "Docker build confirmed"
 msgstr ""
 
+msgid "Docker could not provide disk-usage details. Check Docker access and retry."
+msgstr ""
+
+msgid "Docker disk usage"
+msgstr ""
+
+msgid "Loading Docker disk-usage details…"
+msgstr ""
+
+msgid "Docker-reported usage by resource category. Image sizes can include layers shared by other images. This view does not remove anything."
+msgstr ""
+
 msgid "Dockerfile analysis without modifications."
 msgstr ""
 
@@ -525,6 +537,27 @@ msgstr ""
 msgid "In progress"
 msgstr ""
 
+msgid "Images"
+msgstr ""
+
+msgid "Containers"
+msgstr ""
+
+msgid "Volumes"
+msgstr ""
+
+msgid "Build cache"
+msgstr ""
+
+msgid "In use"
+msgstr ""
+
+msgid "Not in use"
+msgstr ""
+
+msgid "Not reported"
+msgstr ""
+
 msgid "Incomplete checks:"
 msgstr ""
 
@@ -651,6 +684,9 @@ msgstr ""
 msgid "No image is available for this scan."
 msgstr ""
 
+msgid "No object details reported."
+msgstr ""
+
 msgid "No matching image available locally"
 msgstr ""
 
@@ -766,6 +802,39 @@ msgid "Partial"
 msgstr ""
 
 msgid "Partial analysis"
+msgstr ""
+
+msgid "Category"
+msgstr ""
+
+msgid "Active / total"
+msgstr ""
+
+msgid "Reported space"
+msgstr ""
+
+msgid "Reclaimable (estimate)"
+msgstr ""
+
+msgid "Object"
+msgstr ""
+
+msgid "Use"
+msgstr ""
+
+msgid "Use unknown"
+msgstr ""
+
+msgid "Reported size"
+msgstr ""
+
+msgid "Shared size"
+msgstr ""
+
+msgid "Showing the 50 largest objects."
+msgstr ""
+
+msgid "Totals estimated from an older Docker API response."
 msgstr ""
 
 msgid "Pending"

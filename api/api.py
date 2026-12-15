@@ -4,6 +4,7 @@ import json
 from core import core_views
 from core import core_node_status
 from core import core_publication
+from core import docker_usage as core_docker_usage
 
 
 
@@ -173,6 +174,11 @@ def list_stacks(db, active=False, include_details=False):
     return {"stacks": [{"name": name, "services": sorted(services, key=lambda x: (x["name"], x["id"]))} for name, services in sorted(stacks.items())],
             "inventory": {"state": run[0] if run else "not_started", "updated_at": run[2] if run else None,
                           **({"detail": run[1] if run else None} if include_details else {})}}
+
+
+def docker_disk_usage():
+    """Return a bounded, read-only view of Docker's disk-usage report."""
+    return core_docker_usage.read()
 
 
 def snapshot_details(snapshot):

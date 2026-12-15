@@ -1,6 +1,7 @@
 """HTTP transport for the versioned API."""
 import base64
 import hmac
+import http.client
 import json
 from pathlib import Path
 import sqlite3
@@ -23,6 +24,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(args) >= 2 and str(args[1]) == "200" and request[:2] in (
             ["GET", "/?poll=1"], ["GET", "/status"],
             ["GET", "/api/v1/stacks?details=true&poll=1"],
+            ["GET", "/api/v1/docker-disk-usage?poll=1"],
             ["GET", "/api/v1/projects?poll=1"], ["GET", "/api/v1/status?poll=1"]
         ):
             return
@@ -110,6 +112,14 @@ class Handler(BaseHTTPRequestHandler):
                 result = api.list_stacks(self.context.db, active, include_details)
             except (sqlite3.Error, ValueError, TypeError, KeyError):
                 self.json_response({"error": {"code": "inventory_unavailable"}}, 503)
+                return
+            self.json_response(result)
+            return
+        if urlparse(self.path).path == "/api/v1/docker-disk-usage":
+            try:
+                result = api.docker_disk_usage()
+            except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+                self.json_response({"error": {"code": "docker_usage_unavailable"}}, 503)
                 return
             self.json_response(result)
             return
