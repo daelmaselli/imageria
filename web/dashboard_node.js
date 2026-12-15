@@ -59,7 +59,7 @@ function renderNode(model, status, csrf, dockerUsage) {
       : `<strong class="disk-reclaimable">${esc(dashboardText('Reclaimable not reported'))}</strong>`;
     const notReported = reclaimable.missing ? `<span>${esc(dashboardFormat('Not reported for {count} categories', {count: reclaimable.missing}))}</span>` : '';
     const summary = `<span class="docker-usage-summary"><span>${esc(dashboardFormat('Reported total: {total}', {total: formatBytes(totalBytes)}))}</span>${reclaimableBadge}${notReported}</span>`;
-    return `<details class="docker-usage" data-detail="docker-usage"><summary><strong>${esc(dashboardText('Docker disk usage'))}</strong><span>${esc(summary)}</span></summary><p>${esc(dashboardText('Docker-reported usage by resource category. Image sizes can include layers shared by other images; this total is the sum of reported categories, not a filesystem measurement. This view does not remove anything.'))}</p><div class="docker-usage-categories">${details}</div></details>`;
+    return `<details class="docker-usage" data-detail="docker-usage"><summary><strong>${esc(dashboardText('Docker disk usage'))}</strong>${summary}</summary><p>${esc(dashboardText('Docker-reported usage by resource category. Image sizes can include layers shared by other images; this total is the sum of reported categories, not a filesystem measurement. This view does not remove anything.'))}</p><div class="docker-usage-categories">${details}</div></details>`;
   }
   const scanning = status.active.some(item => item.operation === 'trivy');
   const running = status.active.some(item => item.operation === 'inventory') || scanning;
