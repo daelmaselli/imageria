@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/daelmaselli/imageria/compare/v0.2.0...v0.2.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **dashboard:** place acknowledge control in service details ([f875228](https://github.com/daelmaselli/imageria/commit/f875228de8e42c6c411733646ae0f6a20eb9d401))
+* **notifications:** keep runtime findings active without email ([8ae26a9](https://github.com/daelmaselli/imageria/commit/8ae26a9df45c5cde5e80cf689ec1f3251a60e39f))
+
 ## [0.2.0](https://github.com/daelmaselli/imageria/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
