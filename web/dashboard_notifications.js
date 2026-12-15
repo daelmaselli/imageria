@@ -119,17 +119,26 @@
   }
 
   document.addEventListener('click', async event => {
-    const button = event.target.closest('[data-ack-finding]');
+    const button = event.target.closest('[data-ack-project][data-ack-service][data-ack-mode]');
     if (!button) return;
-    const finding = (window.dashboardCurrentActions || []).find(item => item.id === button.dataset.ackFinding);
-    if (!finding) return;
+    const targetAcknowledged = button.dataset.ackMode === 'acknowledge';
+    const findings = (window.dashboardCurrentActions || []).filter(item =>
+      item.project === button.dataset.ackProject && item.service === button.dataset.ackService &&
+      item.action !== 'review_disk' && item.acknowledged !== targetAcknowledged);
+    if (!findings.length) return;
     button.disabled = true;
     try {
-      await request('/api/v1/notifications/acknowledgements', {
-        finding_id: finding.id, fingerprint: finding.fingerprint, acknowledged: !finding.acknowledged
-      });
+      for (const finding of findings) {
+        await request('/api/v1/notifications/acknowledgements', {
+          finding_id: finding.id, fingerprint: finding.fingerprint, acknowledged: targetAcknowledged
+        });
+      }
       await refresh();
-    } catch (error) { showMessage(errorText(error), true); button.disabled = false; }
+    } catch (error) {
+      await refresh();
+      showMessage(errorText(error), true);
+      button.disabled = false;
+    }
   });
 
   refresh();

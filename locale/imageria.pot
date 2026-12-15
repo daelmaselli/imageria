@@ -591,6 +591,9 @@ msgstr ""
 msgid "Inventory unavailable or no Compose containers detected."
 msgstr ""
 
+msgid "Known reclaimable: {amount}"
+msgstr ""
+
 msgid "Last attempt ({state}) per {image}: {details}"
 msgstr ""
 
@@ -748,6 +751,9 @@ msgid "Not in use"
 msgstr ""
 
 msgid "Not reported"
+msgstr ""
+
+msgid "Not reported for {count} categories"
 msgstr ""
 
 msgid "Not run yet"
@@ -918,6 +924,9 @@ msgstr ""
 msgid "Reclaimable (estimate)"
 msgstr ""
 
+msgid "Reclaimable not reported"
+msgstr ""
+
 msgid "Recorded bases are current. The checks did not identify a required build."
 msgstr ""
 
@@ -985,6 +994,12 @@ msgid "Reported size"
 msgstr ""
 
 msgid "Reported space"
+msgstr ""
+
+msgid "Reported total: {total} · Known reclaimable: {amount} · Not reported for {count} categories"
+msgstr ""
+
+msgid "Reported total: {total} · Reclaimable not reported"
 msgstr ""
 
 msgid "Reported total: {total} · {amount} reclaimable"

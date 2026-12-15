@@ -37,7 +37,9 @@ function renderNode(model, status, csrf, dockerUsage) {
     const categories = report.categories;
     const sumReported = key => categories.length && categories.every(category => typeof category[key] === 'number' && Number.isFinite(category[key]) && category[key] >= 0)
       ? categories.reduce((total, category) => total + category[key], 0) : null;
-    const totalBytes = sumReported('total_bytes'), reclaimableBytes = sumReported('reclaimable_bytes');
+    const totalBytes = sumReported('total_bytes');
+    const knownReclaimable = categories.filter(category => typeof category.reclaimable_bytes === 'number' && Number.isFinite(category.reclaimable_bytes) && category.reclaimable_bytes >= 0);
+    const reclaimableBytes = knownReclaimable.reduce((total, category) => total + category.reclaimable_bytes, 0);
     const details = categories.map(category => {
       const showShared = category.name === 'Images';
       const objects = (category.objects || []).map(object => `<tr><td>${esc(object.name || object.id || dashboardText('Unidentified'))}</td><td>${esc(object.active === true ? dashboardText('In use') : object.active === false ? dashboardText('Not in use') : dashboardText('Use unknown'))}</td><td>${esc(formatBytes(object.size_bytes))}</td>${showShared ? `<td>${esc(formatBytes(object.shared_bytes))}</td>` : ''}</tr>`).join('');
@@ -47,7 +49,11 @@ function renderNode(model, status, csrf, dockerUsage) {
       const count = category.active_count == null || category.total_count == null ? dashboardText('Object count unavailable') : dashboardFormat('{active} / {total} in use', {active: category.active_count, total: category.total_count});
       return `<details class="docker-usage-category" data-detail="docker-usage-${esc(category.name.toLowerCase().replace(/\s+/g, '-'))}"><summary><strong>${esc(dashboardText(category.name))}</strong><span>${esc(formatBytes(category.total_bytes))}</span><small>${esc(dashboardFormat('{amount} reclaimable', {amount: formatBytes(category.reclaimable_bytes)}))}</small><small>${esc(count)}</small></summary>${truncated}${objectTable}${estimated}</details>`;
     }).join('');
-    const summary = dashboardFormat('Reported total: {total} · {amount} reclaimable', {total: formatBytes(totalBytes), amount: formatBytes(reclaimableBytes)});
+    const summary = knownReclaimable.length === categories.length
+      ? dashboardFormat('Reported total: {total} · {amount} reclaimable', {total: formatBytes(totalBytes), amount: formatBytes(reclaimableBytes)})
+      : knownReclaimable.length
+        ? dashboardFormat('Reported total: {total} · Known reclaimable: {amount} · Not reported for {count} categories', {total: formatBytes(totalBytes), amount: formatBytes(reclaimableBytes), count: categories.length - knownReclaimable.length})
+        : dashboardFormat('Reported total: {total} · Reclaimable not reported', {total: formatBytes(totalBytes)});
     return `<details class="docker-usage" data-detail="docker-usage"><summary><strong>${esc(dashboardText('Docker disk usage'))}</strong><span>${esc(summary)}</span></summary><p>${esc(dashboardText('Docker-reported usage by resource category. Image sizes can include layers shared by other images; this total is the sum of reported categories, not a filesystem measurement. This view does not remove anything.'))}</p><div class="docker-usage-categories">${details}</div></details>`;
   }
   const scanning = status.active.some(item => item.operation === 'trivy');
@@ -156,8 +162,9 @@ function renderNode(model, status, csrf, dockerUsage) {
     const findingHtml = serviceFindings.map(finding => `<section class="service-finding"><strong>${esc(dashboardText(findingLabels[finding.action] || 'Current action'))}</strong>${list([...(finding.images || []), ...(finding.reasons || [])])}</section>`).join('');
     const acknowledgedFindings = serviceFindings.filter(finding => finding.acknowledged).length;
     const acknowledgeBadge = acknowledgedFindings ? `<span class="ack-badge" role="status" title="${esc(dashboardText('Acknowledged findings remain active; their notification reminders are silenced until their state changes.'))}">${esc(acknowledgedFindings === serviceFindings.length ? dashboardFormat('Notifications silenced · {count}', {count: acknowledgedFindings}) : dashboardFormat('{acknowledged}/{total} acknowledged', {acknowledged: acknowledgedFindings, total: serviceFindings.length}))}</span>` : '';
-    const acknowledgeControls = serviceFindings.map(finding => `<button type="button" class="acknowledge-control" data-ack-finding="${esc(finding.id)}">${esc(dashboardText(finding.acknowledged ? 'Unacknowledge' : 'Acknowledge'))}</button>`).join('');
-    const serviceActions = acknowledgeBadge || acknowledgeControls ? `<div class="service-row-actions">${acknowledgeBadge}${acknowledgeControls}</div>` : '';
+    const allAcknowledged = serviceFindings.length > 0 && acknowledgedFindings === serviceFindings.length;
+    const acknowledgeControls = serviceFindings.length ? `<button type="button" class="acknowledge-control" data-ack-project="${esc(project)}" data-ack-service="${esc(s.name)}" data-ack-mode="${allAcknowledged ? 'unacknowledge' : 'acknowledge'}">${esc(dashboardText(allAcknowledged ? 'Unacknowledge' : 'Acknowledge'))}</button>` : '';
+    const serviceActions = acknowledgeControls ? `<div class="service-row-actions">${acknowledgeControls}</div>` : '';
     const from = (renovation.updates || []).filter(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
     const hasBuildImageInputs = Boolean((fromPull.checks || []).length || (fromPull.unchecked || []).length);
     const exactBaseRecord = base.method === 'provenance' && ['ok','changed'].includes(base.state);
@@ -256,7 +263,7 @@ function renderNode(model, status, csrf, dockerUsage) {
     const nextClass = suggestionText.some(text => next === dashboardText(text)) ? 'tag-suggestion' : lifecycle.state === 'unsupported' && next.toLowerCase().includes('out of support') ? 'lifecycle-alert' : '';
     const nextHtml = `<small class="service-action-detail${nextClass ? ` ${nextClass}` : ''}">${esc(next)}</small>`;
     const actionBadge = `<span class="service-action ${style}">${esc(dashboardText(overall))}</span>`;
-    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small><small>${esc(dashboardText(containerState))}</small>${availability}</span><span class="service-image"><code>${esc(s.configured_reference || s.image)}</code><small>${esc(dashboardText(origin))}</small>${imageSizeHtml}</span><span class="service-checks">${actionBadge}${nextHtml}<span class="service-cves">${cves}</span></span></summary>${serviceActions}<div class="service-details"><p><b>${esc(dashboardText('Container state:'))}</b> ${esc(dashboardText(containerState))}.${runtimeNote}<br><b>${esc(dashboardText('Running image reference:'))}</b> <code>${esc(s.image)}</code><br><b>${esc(dashboardText('Compose image reference:'))}</b> <code>${esc(s.configured_reference || 'unavailable')}</code><br><b>${esc(dashboardText('Container image ID:'))}</b> <code>${esc(s.image_id)}</code>${configuredId}<br><b>${esc(dashboardText('Platform:'))}</b> ${platform}<br><b>${esc(dashboardText('Last check:'))}</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, lifecycle, base, renovation, tag, d.candidate_check || null, d.compose_files || '', fromPull)}${findingHtml}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>${esc(dashboardText('Check results and technical details'))}</summary><div class="service-detail-columns">${registryHtml}${lifecycleHtml}<section><h4>${esc(dashboardText(scanTitle))}</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p>${scanMethodNote}<p><b>${esc(dashboardText('System:'))}</b> ${system} · ${esc(dashboardText(support))}</p>${cveDetails}</section>${configuredScanHtml}</div>${candidateHtml}${previousHtml}</details></div></details>`;
+    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="service-name"><b>${esc(s.name)}</b>${acknowledgeBadge}<small>${esc(s.container_name)}</small><small>${esc(dashboardText(containerState))}</small>${availability}</span><span class="service-image"><code>${esc(s.configured_reference || s.image)}</code><small>${esc(dashboardText(origin))}</small>${imageSizeHtml}</span><span class="service-checks">${actionBadge}${nextHtml}<span class="service-cves">${cves}</span></span></summary>${serviceActions}<div class="service-details"><p><b>${esc(dashboardText('Container state:'))}</b> ${esc(dashboardText(containerState))}.${runtimeNote}<br><b>${esc(dashboardText('Running image reference:'))}</b> <code>${esc(s.image)}</code><br><b>${esc(dashboardText('Compose image reference:'))}</b> <code>${esc(s.configured_reference || 'unavailable')}</code><br><b>${esc(dashboardText('Container image ID:'))}</b> <code>${esc(s.image_id)}</code>${configuredId}<br><b>${esc(dashboardText('Platform:'))}</b> ${platform}<br><b>${esc(dashboardText('Last check:'))}</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, lifecycle, base, renovation, tag, d.candidate_check || null, d.compose_files || '', fromPull)}${findingHtml}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>${esc(dashboardText('Check results and technical details'))}</summary><div class="service-detail-columns">${registryHtml}${lifecycleHtml}<section><h4>${esc(dashboardText(scanTitle))}</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p>${scanMethodNote}<p><b>${esc(dashboardText('System:'))}</b> ${system} · ${esc(dashboardText(support))}</p>${cveDetails}</section>${configuredScanHtml}</div>${candidateHtml}${previousHtml}</details></div></details>`;
     return {html, style};
   }
   const priority = {error:4,warning:3,running:2,pending:1,ok:0};
@@ -265,17 +272,20 @@ function renderNode(model, status, csrf, dockerUsage) {
     const rows = stack.services.map(item => service(item, stack.name)), style = rows.reduce((a,r) => priority[r.style] > priority[a] ? r.style : a, 'ok');
     const serviceTimes = stack.services.filter(item => item.status !== 'ok').map(item => item.checked_at).filter(value => typeof value === 'number' && Number.isFinite(value));
     const eventTime = typeof findingRecency[stack.name] === 'number' && Number.isFinite(findingRecency[stack.name]) ? findingRecency[stack.name] : null;
+    const stackFindings = notificationActions.filter(finding => finding.project === stack.name && finding.action !== 'review_disk');
+    const acknowledgedOnly = style !== 'ok' && stackFindings.length > 0 && stackFindings.every(finding => finding.acknowledged);
     const latestChecked = serviceTimes.length ? Math.max(...serviceTimes) : null;
     const latestTime = style === 'ok' ? null : eventTime ?? latestChecked;
     const latestLabel = latestTime == null ? '' : dashboardFormat(eventTime != null ? 'Latest finding · {time}' : 'Last checked · {time}', {time: date(latestTime)});
     const orderTime = style === 'ok' ? null : latestTime ?? -1;
     const stackControls = `<div class="stack-actions"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><button>${esc(dashboardText('Check stack'))}</button></form><form class="stack-scan-missing" method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><input type="hidden" name="missing_only" value="1"><button>${esc(dashboardText('Scan missing CVEs'))}</button></form><form class="stack-scan" method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><button>${esc(dashboardText('Scan stack CVEs'))}</button></form></div>`;
     const html = `<article class="stack" data-status="${style}">${stackControls}<details class="stack-toggle" data-detail="stack-${esc(stack.name)}"${style !== 'ok' ? ' open' : ''}><summary class="stack-title"><span class="status-dot ${style}" aria-hidden="true"></span><h3>${esc(stack.name)}</h3><span>${esc(dashboardFormat(rows.length === 1 ? '{count} service' : '{count} services', {count: rows.length}))}</span>${latestLabel ? `<small class="stack-recency">${esc(latestLabel)}</small>` : ''}</summary>${rows.map(r => r.html).join('')}</details></article>`;
-    return {html, style, orderTime, name: stack.name};
+    return {html, style, orderTime, acknowledgedOnly, name: stack.name};
   }).sort((a, b) => {
     const aGreen = a.style === 'ok', bGreen = b.style === 'ok';
     if (aGreen !== bGreen) return aGreen ? 1 : -1;
     if (aGreen) return a.name.localeCompare(b.name);
+    if (a.acknowledgedOnly !== b.acknowledgedOnly) return a.acknowledgedOnly ? 1 : -1;
     return b.orderTime - a.orderTime || a.name.localeCompare(b.name);
   });
   const currentIndex = sortedGroups.findIndex(group => group.style === 'ok');
