@@ -19,13 +19,17 @@ Le schermate mostrano l’interfaccia attuale. Sono state acquisite con Firefox 
 
 ### Runtime — immagini dei container sul nodo
 
-Raggruppa per stack i servizi Compose presenti sul nodo Imageria e mette in evidenza immagini aggiornate, pull disponibili, release fuori supporto e verifiche incomplete. Puoi controllare tutto il nodo o un singolo stack.
+Raggruppa per stack i servizi Compose presenti sul nodo Imageria e mette in evidenza immagini aggiornate, pull disponibili, release fuori supporto e verifiche incomplete. In cima trovi i conteggi di servizi controllati, stack, servizi che richiedono attenzione e spazio reclaimable Docker; il riepilogo del disco precede gli stack e segnala in giallo almeno 1 GiB reclaimable. Puoi controllare tutto il nodo o un singolo stack.
 
 ![Scheda Runtime: inventario delle immagini dei container sul nodo con stati e riepiloghi CVE](docs/images/dashboard-runtime.png)
 
 **Stati diversi, nella stessa scansione.** L’esempio sintetico mostra release supportate, una pull disponibile, una release fuori supporto e controlli non verificabili. I conteggi CVE restano separati dal colore principale.
 
 ![Dettaglio Runtime con stati verde, giallo, rosso e grigio, proposte e conteggi CVE](docs/images/dashboard-runtime-states.png)
+
+**Presa in carico.** Il badge resta visibile sulla riga del servizio; il pulsante si trova nel dettaglio, prima delle azioni suggerite, così le informazioni di stato usano tutta la larghezza disponibile.
+
+![Dettaglio servizio con badge di acknowledge e pulsante prima delle azioni suggerite](docs/images/dashboard-runtime-service-details.png)
 
 **Controllo in corso.** Il blu segnala un’attività ancora in esecuzione; non anticipa l’esito.
 

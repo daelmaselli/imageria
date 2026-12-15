@@ -30,9 +30,21 @@ class BrowserIntegrationTest(unittest.TestCase):
             (root / 'projects' / 'site').mkdir()
             (root / 'config.yaml').write_text('projects:\n  - name: site\n    source: {type: directory, path: site}\n    build: {}\n    image: nginx:stable\n    publish: {image: ghcr.io/test/site:latest, credential: test}\n')
             (root / 'password').write_text('test-password\n')
+            docker_usage = {'state': 'complete', 'updated_at': time.time(),
+                            'image_sizes': {'sha256:abc': {'size_bytes': 700000000, 'shared_bytes': 0}},
+                            'categories': [
+                                {'name': 'Images', 'total_bytes': 11400000000, 'reclaimable_bytes': 1400000000,
+                                 'active_count': 18, 'total_count': 20, 'objects': []},
+                                {'name': 'Containers', 'total_bytes': 1400000, 'reclaimable_bytes': None,
+                                 'active_count': 21, 'total_count': 21, 'objects': []},
+                                {'name': 'Volumes', 'total_bytes': 151000, 'reclaimable_bytes': None,
+                                 'active_count': 6, 'total_count': 6, 'objects': []},
+                                {'name': 'Build cache', 'total_bytes': 7200000000, 'reclaimable_bytes': 0,
+                                 'active_count': None, 'total_count': None, 'objects': []}]}
             with mock.patch.multiple(app, DATA=root, CONFIG=root / 'config.yaml',
                                      PROJECTS=root / 'projects', DB=root / 'state.sqlite3',
-                                     PASSWORD_FILE=root / 'password'):
+                                     PASSWORD_FILE=root / 'password'), \
+                 mock.patch('api.api.core_docker_usage.read', return_value=docker_usage):
                 item = {'id': 'container-1', 'project': 'stack', 'service': 'web', 'name': 'stack-web',
                         'reference': 'nginx:stable', 'image_id': 'sha256:abc', 'actual_origin': 'remote',
                         'source': {'kind': 'remote'}, 'os': 'linux', 'arch': 'amd64',
@@ -97,6 +109,10 @@ class BrowserIntegrationTest(unittest.TestCase):
                                           scan={'state': 'complete', 'eosl': False},
                                           compose_tag={'state': 'complete'})
                     con.execute('INSERT INTO node_containers VALUES (?, ?)', ('container-8', json.dumps(missing_counts)))
+                    for row in con.execute('SELECT id, data FROM node_containers'):
+                        checked_item = json.loads(row[1])
+                        checked_item['checked'] = time.time()
+                        con.execute('UPDATE node_containers SET data=? WHERE id=?', (json.dumps(checked_item), row[0]))
                     con.execute("INSERT INTO node_run VALUES (1, 'complete', 'done', ?)", (time.time(),))
                     counts = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 0, 'LOW': 0, 'UNKNOWN': 0}
                     findings = [{'id': 'CVE-2', 'severity': 'HIGH', 'package': 'pkg', 'installed': '1', 'fixed': '2'}]
@@ -147,16 +163,40 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertFalse(result['smtpControls'])
                     screenshot_dir = os.environ.get('IMAGERIA_BROWSER_SCREENSHOT_DIR')
                     if screenshot_dir:
-                        request('POST', prefix + '/execute/async', {'script': """
+                        screenshot_ready = request('POST', prefix + '/execute/async', {'script': """
                           const done = arguments[arguments.length - 1];
                           const deadline = Date.now() + 10000;
                           const wait = () => {
-                            const ready = document.querySelector('#node-grid .stack') && document.querySelector('#project-grid article');
+                            const ready = document.querySelector('#node-grid .stack') &&
+                              document.querySelector('#project-grid article') &&
+                              document.querySelector('#node-grid .disk-reclaimable.warning') &&
+                              document.querySelector('.runtime-summary .runtime-metric:first-child strong')?.textContent === '8';
                             if (ready || Date.now() >= deadline) done(Boolean(ready));
                             else setTimeout(wait, 100);
                           };
                           wait();
                         """, 'args': []})
+                        self.assertTrue(screenshot_ready)
+                        acknowledged_ready = request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          fetch('/api/v1/stacks?details=true').then(response => response.json()).then(model => {
+                            const targetStack = model.stacks.find(stack => stack.services.some(service => service.name === 'web'));
+                            const target = targetStack?.services.find(service => service.name === 'web');
+                            if (!target || !targetStack) { done(false); return; }
+                            window.dashboardCurrentActions = [{id: 'docs-acknowledged-pull', fingerprint: 'd'.repeat(64),
+                              project: targetStack.name, service: target.name, action: 'pull', images: ['nginx:stable'],
+                              reasons: [], acknowledged: true, last_event_at: Date.now() / 1000}];
+                            window.refreshNodeInventory?.();
+                            const deadline = Date.now() + 5000;
+                            const wait = () => {
+                              const badge = document.querySelector(`[data-detail="service-${CSS.escape(target.id)}"] .ack-badge`);
+                              if (badge || Date.now() >= deadline) done(Boolean(badge));
+                              else setTimeout(wait, 100);
+                            };
+                            wait();
+                          }).catch(() => done(false));
+                        """, 'args': []})
+                        self.assertTrue(acknowledged_ready)
                         screenshot_path = Path(screenshot_dir)
                         screenshot_path.mkdir(parents=True, exist_ok=True)
                         (screenshot_path / 'dashboard-runtime.png').write_bytes(
@@ -173,11 +213,30 @@ class BrowserIntegrationTest(unittest.TestCase):
                             base64.b64decode(request('GET', prefix + '/screenshot')))
                         request('POST', prefix + '/execute/async', {'script': """
                           const done = arguments[arguments.length - 1];
-                          Promise.all([fetch('/api/v1/stacks?details=true').then(r => r.json()), fetch('/api/v1/status').then(r => r.json())])
-                            .then(([model, status]) => {
+                          fetch('/api/v1/stacks?details=true').then(response => response.json()).then(model => {
+                            const stack = model.stacks.find(item => item.services.some(service => service.name === 'web'));
+                            const service = stack?.services.find(item => item.name === 'web');
+                            if (!stack || !service) { done(false); return; }
+                            const stackElement = document.querySelector(`[data-detail="stack-${CSS.escape(stack.name)}"]`);
+                            const serviceElement = document.querySelector(`[data-detail="service-${CSS.escape(service.id)}"]`);
+                            if (!stackElement || !serviceElement) { done(false); return; }
+                            stackElement.open = true;
+                            serviceElement.open = true;
+                            window.scrollTo(0, Math.max(0, serviceElement.getBoundingClientRect().top + window.scrollY - 180));
+                            const button = serviceElement.querySelector('.service-detail-actions [data-ack-project]');
+                            const actionCard = serviceElement.querySelector('.next-steps');
+                            done(Boolean(button && actionCard && (button.compareDocumentPosition(actionCard) & Node.DOCUMENT_POSITION_FOLLOWING)));
+                          }).catch(() => done(false));
+                        """, 'args': []})
+                        (screenshot_path / 'dashboard-runtime-service-details.png').write_bytes(
+                            base64.b64decode(request('GET', prefix + '/screenshot')))
+                        request('POST', prefix + '/execute/async', {'script': """
+                          const done = arguments[arguments.length - 1];
+                          Promise.all([fetch('/api/v1/stacks?details=true').then(r => r.json()), fetch('/api/v1/status').then(r => r.json()), fetch('/api/v1/docker-disk-usage?poll=1').then(r => r.json())])
+                            .then(([model, status, dockerUsage]) => {
                               const service = model.stacks.flatMap(stack => stack.services).find(item => item.name === 'candidate');
                               if (service) service.status = 'running';
-                              document.querySelector('#node-grid').innerHTML = renderNode(model, status, 'synthetic');
+                              document.querySelector('#node-grid').innerHTML = renderNode(model, status, 'synthetic', dockerUsage);
                               window.scrollTo(0, 0);
                               done(Boolean(service));
                             });
@@ -228,20 +287,34 @@ class BrowserIntegrationTest(unittest.TestCase):
                             {id: 'support-finding', fingerprint: 'c'.repeat(64), project: targetStack.name, service: target.name, action: 'support', images: [], reasons: [], acknowledged: false},
                             {id: 'green-finding', fingerprint: 'b'.repeat(64), project: greenStack.name, service: green.name, action: 'pull', images: [], reasons: [], acknowledged: false}
                           ];
-                          const report = {state: 'complete', image_sizes: {[target.image_id]: {size_bytes: 1234567, shared_bytes: 234567}}, categories: []};
+                          const report = {state: 'complete', image_sizes: {[target.image_id]: {size_bytes: 1234567, shared_bytes: 234567}}, categories: [
+                            {name: 'Images', total_bytes: 11400000000, reclaimable_bytes: 1400000000, active_count: 18, total_count: 20, objects: []},
+                            {name: 'Containers', total_bytes: 1400000, reclaimable_bytes: null, active_count: 21, total_count: 21, objects: []},
+                            {name: 'Volumes', total_bytes: 151000, reclaimable_bytes: null, active_count: 6, total_count: 6, objects: []},
+                            {name: 'Build cache', total_bytes: 7200000000, reclaimable_bytes: 0, active_count: null, total_count: null, objects: []}]};
                           const root = document.createElement('div'); root.innerHTML = renderNode(inventory, status, 'token', report);
                           const targetRow = root.querySelector(`[data-detail="service-${CSS.escape(target.id)}"]`);
                           const greenRow = root.querySelector(`[data-detail="service-${CSS.escape(green.id)}"]`);
-                          done({targetButton: Boolean(targetRow?.querySelector('[data-ack-finding="pull-finding"]')),
-                            greenButton: Boolean(greenRow?.querySelector('[data-ack-finding="green-finding"]')),
+                          const targetButton = targetRow?.querySelector('[data-ack-project][data-ack-service][data-ack-mode]');
+                          const actionCard = targetRow?.querySelector('.next-steps');
+                          done({targetButton: Boolean(targetButton),
+                            buttonInDetails: Boolean(targetButton?.closest('.service-details')),
+                            buttonBeforeActionCard: Boolean(targetButton && actionCard && (targetButton.compareDocumentPosition(actionCard) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                            greenButton: Boolean(greenRow?.querySelector('[data-ack-project][data-ack-service][data-ack-mode]')),
                             badge: targetRow?.querySelector('.service-summary .ack-badge')?.textContent,
-                            imageSize: targetRow?.textContent.includes('Image size: 1.2 MB · Shared: 235 kB')});
+                            imageSize: targetRow?.textContent.includes('Image size: 1.2 MB · Shared: 235 kB'),
+                            dockerBadge: root.querySelector('.disk-reclaimable.warning')?.textContent,
+                            diskSummaryChildren: root.querySelector('.docker-usage-summary')?.children.length});
                         }).catch(error => done({error: String(error)}));
                     """, 'args': []})
                     self.assertTrue(service_controls['targetButton'])
+                    self.assertTrue(service_controls['buttonInDetails'])
+                    self.assertTrue(service_controls['buttonBeforeActionCard'])
                     self.assertFalse(service_controls['greenButton'])
                     self.assertEqual(service_controls['badge'], '1/2 acknowledged')
                     self.assertTrue(service_controls['imageSize'])
+                    self.assertEqual(service_controls['dockerBadge'], 'Known reclaimable: 1.4 GB')
+                    self.assertEqual(service_controls['diskSummaryChildren'], 3)
                     localized = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
