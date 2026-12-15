@@ -73,10 +73,17 @@ class ApiContractTest(unittest.TestCase):
             candidate = {'image': 'candidate', 'image_id': 'sha256:abc', 'revision': 'rev',
                          'counts': {'HIGH': 1}, 'eosl': False}
             project = {'name': 'site', 'publish': {'image': 'ghcr.io/a/site:tag'}}
+            disk_usage = {'state': 'complete', 'categories': [{
+                'name': 'Images', 'total_count': 1, 'active_count': 1, 'total_bytes': 400,
+                'reclaimable_bytes': 0, 'estimate': False, 'objects_truncated': False,
+                'objects': [{'id': 'image-id', 'name': 'app:1', 'size_bytes': 400,
+                             'shared_bytes': 100, 'active': True}],
+            }]}
             cases = [
                 ('GET', '/openapi.json', None, '/openapi.json', 200),
                 ('GET', '/status', None, '/status', 200),
                 ('GET', '/stacks', None, '/stacks', 200),
+                ('GET', '/docker-disk-usage', None, '/docker-disk-usage', 200),
                 ('GET', '/projects', None, '/projects', 200),
                 ('GET', '/configuration', None, '/configuration', 200),
                 ('GET', '/operations', None, '/operations', 200),
@@ -98,6 +105,7 @@ class ApiContractTest(unittest.TestCase):
             ]
             with mock.patch.multiple(app, DB=root / 'state.db', CONFIG=config, PROJECTS=root / 'projects',
                                      SECRETS_DIR=root / 'secrets', CHECK_LOCK=threading.Lock(), ACTIVE=set()), \
+                 mock.patch.object(api, 'docker_disk_usage', return_value=disk_usage), \
                  mock.patch.object(core_operations, 'start_node_check', return_value='op'), \
                  mock.patch.object(core_operations, 'start_all_project_checks', return_value='op'), \
                  mock.patch.object(app, 'start_project_operation', return_value='op'), \

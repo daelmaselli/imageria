@@ -78,6 +78,9 @@ msgstr ""
 msgid "Action available"
 msgstr ""
 
+msgid "Active / total"
+msgstr ""
+
 msgid "Add image to the YAML file."
 msgstr ""
 
@@ -85,6 +88,9 @@ msgid "All checked build image sources remain supported and the freshness check 
 msgstr ""
 
 msgid "Already published"
+msgstr ""
+
+msgid "An essential image check is unverified. For local builds, Imageria could not compare exact base digests from provenance linked to the running image; matching layers alone are not proof."
 msgstr ""
 
 msgid "An operation is already in progress; confirm again."
@@ -127,6 +133,9 @@ msgid "Blue"
 msgstr ""
 
 msgid "Build bases · Docker / Skopeo"
+msgstr ""
+
+msgid "Build cache"
 msgstr ""
 
 msgid "Build freshness is unverified: {reason}"
@@ -190,6 +199,9 @@ msgid "Candidate tags from the running image — Compose file unverified:"
 msgstr ""
 
 msgid "Candidate {reference} was not verified: {detail}"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 msgid "Changes available"
@@ -333,6 +345,9 @@ msgstr ""
 msgid "Container state:"
 msgstr ""
 
+msgid "Containers"
+msgstr ""
+
 msgid "Could not display local inventory"
 msgstr ""
 
@@ -391,9 +406,6 @@ msgid "Docker could not provide disk-usage details. Check Docker access and retr
 msgstr ""
 
 msgid "Docker disk usage"
-msgstr ""
-
-msgid "Loading Docker disk-usage details…"
 msgstr ""
 
 msgid "Docker-reported usage by resource category. Image sizes can include layers shared by other images. This view does not remove anything."
@@ -534,28 +546,13 @@ msgstr ""
 msgid "Image · Trivy"
 msgstr ""
 
-msgid "In progress"
-msgstr ""
-
 msgid "Images"
 msgstr ""
 
-msgid "Containers"
-msgstr ""
-
-msgid "Volumes"
-msgstr ""
-
-msgid "Build cache"
+msgid "In progress"
 msgstr ""
 
 msgid "In use"
-msgstr ""
-
-msgid "Not in use"
-msgstr ""
-
-msgid "Not reported"
 msgstr ""
 
 msgid "Incomplete checks:"
@@ -616,6 +613,9 @@ msgid "Lifecycle support unverified"
 msgstr ""
 
 msgid "Likely base"
+msgstr ""
+
+msgid "Loading Docker disk-usage details…"
 msgstr ""
 
 msgid "Loading configuration…"
@@ -684,16 +684,19 @@ msgstr ""
 msgid "No image is available for this scan."
 msgstr ""
 
-msgid "No object details reported."
+msgid "No matching image available locally"
 msgstr ""
 
-msgid "No matching image available locally"
+msgid "No object details reported."
 msgstr ""
 
 msgid "No preview is available for this proposal: inspect the Dockerfile manually."
 msgstr ""
 
 msgid "No projects configured. Add one to the YAML file below."
+msgstr ""
+
+msgid "No provenance linked to the running image; base digest unknown"
 msgstr ""
 
 msgid "No publication attempt recorded."
@@ -703,12 +706,6 @@ msgid "No scheduled checks configured."
 msgstr ""
 
 msgid "No stale local input detected for a future build"
-msgstr ""
-
-msgid "No provenance linked to the running image; base digest unknown"
-msgstr ""
-
-msgid "No usable provenance linked to the running image manifest was found; its base digest cannot be verified."
 msgstr ""
 
 msgid "No update detected"
@@ -726,13 +723,10 @@ msgstr ""
 msgid "No updates suggested for evaluated dependencies; some checks are incomplete."
 msgstr ""
 
+msgid "No usable provenance linked to the running image manifest was found; its base digest cannot be verified."
+msgstr ""
+
 msgid "No verified proposal has been identified: check the stack to search for an alternative tag."
-msgstr ""
-
-msgid "Only layer similarity found; exact base digest is unknown"
-msgstr ""
-
-msgid "Only matching image layers are available; the exact base digest is unknown."
 msgstr ""
 
 msgid "Not applicable"
@@ -742,6 +736,12 @@ msgid "Not checked yet"
 msgstr ""
 
 msgid "Not configured"
+msgstr ""
+
+msgid "Not in use"
+msgstr ""
+
+msgid "Not reported"
 msgstr ""
 
 msgid "Not run yet"
@@ -765,7 +765,16 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
+msgid "Object"
+msgstr ""
+
 msgid "One or more Dockerfile image sources could not be compared."
+msgstr ""
+
+msgid "Only layer similarity found; exact base digest is unknown"
+msgstr ""
+
+msgid "Only matching image layers are available; the exact base digest is unknown."
 msgstr ""
 
 msgid "Operating system"
@@ -802,39 +811,6 @@ msgid "Partial"
 msgstr ""
 
 msgid "Partial analysis"
-msgstr ""
-
-msgid "Category"
-msgstr ""
-
-msgid "Active / total"
-msgstr ""
-
-msgid "Reported space"
-msgstr ""
-
-msgid "Reclaimable (estimate)"
-msgstr ""
-
-msgid "Object"
-msgstr ""
-
-msgid "Use"
-msgstr ""
-
-msgid "Use unknown"
-msgstr ""
-
-msgid "Reported size"
-msgstr ""
-
-msgid "Shared size"
-msgstr ""
-
-msgid "Showing the 50 largest objects."
-msgstr ""
-
-msgid "Totals estimated from an older Docker API response."
 msgstr ""
 
 msgid "Pending"
@@ -897,10 +873,10 @@ msgstr ""
 msgid "Provenance available · update"
 msgstr ""
 
-msgid "Provenance includes unevaluated data: partial check."
+msgid "Provenance found, but image digests could not all be checked"
 msgstr ""
 
-msgid "Provenance found, but image digests could not all be checked"
+msgid "Provenance includes unevaluated data: partial check."
 msgstr ""
 
 msgid "Provenance is linked to this image, but one or more recorded image digests could not be compared."
@@ -927,6 +903,9 @@ msgstr ""
 msgid "Recent email reports"
 msgstr ""
 
+msgid "Reclaimable (estimate)"
+msgstr ""
+
 msgid "Recorded bases are current. The checks did not identify a required build."
 msgstr ""
 
@@ -943,9 +922,6 @@ msgid "Refresh needed"
 msgstr ""
 
 msgid "Registry tag · Skopeo"
-msgstr ""
-
-msgid "An essential image check is unverified. For local builds, Imageria could not compare exact base digests from provenance linked to the running image; matching layers alone are not proof."
 msgstr ""
 
 msgid "Release lifecycle sources"
@@ -994,6 +970,12 @@ msgid "Replace or review unsupported images"
 msgstr ""
 
 msgid "Report"
+msgstr ""
+
+msgid "Reported size"
+msgstr ""
+
+msgid "Reported space"
 msgstr ""
 
 msgid "Retry delivery"
@@ -1113,7 +1095,13 @@ msgstr ""
 msgid "Severe CVEs"
 msgstr ""
 
+msgid "Shared size"
+msgstr ""
+
 msgid "Show proposed change — not applied"
+msgstr ""
+
+msgid "Showing the 50 largest objects."
 msgstr ""
 
 msgid "Source"
@@ -1362,6 +1350,9 @@ msgstr ""
 msgid "Token"
 msgstr ""
 
+msgid "Totals estimated from an older Docker API response."
+msgstr ""
+
 msgid "Trivy did not determine operating system support: see the details."
 msgstr ""
 
@@ -1404,6 +1395,12 @@ msgstr ""
 msgid "Update suggested"
 msgstr ""
 
+msgid "Use"
+msgstr ""
+
+msgid "Use unknown"
+msgstr ""
+
 msgid "Verification candidate: {image}"
 msgstr ""
 
@@ -1414,6 +1411,9 @@ msgid "Verify email connection"
 msgstr ""
 
 msgid "Version loading…"
+msgstr ""
+
+msgid "Volumes"
 msgstr ""
 
 msgid "Vulnerability details (first {count})"

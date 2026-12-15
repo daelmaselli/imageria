@@ -72,23 +72,27 @@ class NodeStatusTest(unittest.TestCase):
                 self.assertEqual(result['lifecycle_state'], 'unknown')
                 self.assertEqual(result['status'], 'ok')
 
-    def test_local_from_tag_check_controls_pull_recommendation_separately_from_provenance(self):
-        item = {'actual_origin': 'local', 'from_pull_check': {'state': 'current'}, 'renovate': {'state': 'ok'}}
-        status = assess(item, {'state': 'not_applicable'},
-                        {'state': 'complete', 'eosl': False, 'counts': {}},
-                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
-        self.assertEqual(status['status'], 'ok')
-        self.assertTrue(status['extra_incomplete'])
+    def test_local_tag_mismatch_does_not_prove_running_image_needs_rebuild(self):
+        build_inputs = {'checks': [{'reference': 'php:8', 'state': 'pull_required'}]}
+        item = {'actual_origin': 'local', 'from_pull_check': {'state': 'pull_required', **build_inputs},
+                'renovate': {'state': 'ok'}}
+        scan = {'state': 'complete', 'eosl': False, 'counts': {}}
 
-        item['from_pull_check'] = {'state': 'pull_required'}
-        status = assess(item, {'state': 'not_applicable'},
-                        {'state': 'complete', 'eosl': False, 'counts': {}},
-                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
+        status = assess(item, {'state': 'not_applicable'}, scan, {'kind': 'local'},
+                        {'state': 'probable', 'method': 'layers'}, {'state': 'not_applicable'})
+        self.assertEqual(status['status'], 'incomplete')
+
+        item['from_pull_check'] = {'state': 'pull_required', **build_inputs}
+        status = assess(item, {'state': 'not_applicable'}, scan, {'kind': 'local'},
+                        {'state': 'ok', 'method': 'provenance'}, {'state': 'not_applicable'})
+        self.assertEqual(status['status'], 'ok')
+
+        status = assess(item, {'state': 'not_applicable'}, scan, {'kind': 'local'},
+                        {'state': 'changed', 'method': 'provenance'}, {'state': 'not_applicable'})
         self.assertEqual(status['status'], 'update_available')
 
-        item.update(from_pull_check={'state': 'current'},
+        item.update(from_pull_check={'state': 'current', **build_inputs},
                     renovate={'state': 'partial', 'updates': [{'dependency': 'php', 'new': '8.6-fpm'}]})
-        status = assess(item, {'state': 'not_applicable'},
-                        {'state': 'complete', 'eosl': False},
-                        {'kind': 'local'}, {'state': 'unknown'}, {'state': 'not_applicable'})
+        status = assess(item, {'state': 'not_applicable'}, scan, {'kind': 'local'},
+                        {'state': 'ok', 'method': 'provenance'}, {'state': 'not_applicable'})
         self.assertEqual(status['status'], 'ok')

@@ -53,7 +53,7 @@ def shell_messages():
                 'Category', 'Active / total', 'Reported space', 'Reclaimable (estimate)',
                 'Object', 'Use', 'Reported size', 'Shared size', 'No object details reported.',
                 'Showing the 50 largest objects.', 'Totals estimated from an older Docker API response.',
-                'Images', 'Containers', 'Volumes', 'Build cache', 'In use', 'Not in use', 'Use unknown', 'Not reported', 'Unidentified',
+                'Images', 'Containers', 'Volumes', 'Build cache', 'In use', 'Not in use', 'Use unknown', 'Not reported',
                 'No --pull needed for current FROM/COPY tags', 'Build with --pull',
                 'No stale local input detected for a future build', 'A future build should use --pull',
                 'Only matching image layers are available; the exact base digest is unknown.',

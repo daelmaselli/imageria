@@ -135,7 +135,8 @@ class NotificationsTest(unittest.TestCase):
 
         rebuild = self.inventory_item(registry_state="not_applicable")
         rebuild.update(actual_origin="local", source={"kind": "local"},
-                       from_pull_check={"state": "pull_required"}, base_digest={"state": "changed"})
+                       from_pull_check={"state": "pull_required"},
+                       base_digest={"state": "changed", "method": "provenance"})
         cases.append((rebuild, "rebuild"))
 
         incomplete = self.inventory_item(registry_state="unknown")

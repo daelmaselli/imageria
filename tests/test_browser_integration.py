@@ -205,7 +205,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                       Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
                         .then(([inventory, status]) => {
                           const original = window.dashboardMessages;
-                          window.dashboardMessages = {'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.': 'Azione tradotta', '{count} critical': '{count} critiche', 'Provenance available · update': 'Base aggiornata', 'Unidentified': '<img src=x onerror=alert(1)>'};
+                          window.dashboardMessages = {'A new image is available for this tag: pull it and recreate the service, then repeat the check. It is not yet known whether this will fix the CVEs.': 'Azione tradotta', '{count} critical': '{count} critiche', 'Likely base': 'Base aggiornata', 'Unidentified': '<img src=x onerror=alert(1)>'};
                           const node = document.createElement('div'); node.innerHTML = renderNode(inventory, status, 'token');
                           window.dashboardMessages = original; done({text: node.textContent, images: node.querySelectorAll('img').length});
                         }).catch(error => done('ERROR: ' + error));
@@ -248,7 +248,7 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('nginx:2', node['text'])
                     self.assertIn('1 critical', node['text'])
                     self.assertIn('Pull available', node['text'])
-                    self.assertIn('error', node['dot'])
+                    self.assertIn('warning', node['dot'])
                     self.assertTrue(node['open'])
                     self.assertTrue(any('/api/v1/stacks?' in path for path in node['paths']))
                     self.assertNotIn('/?poll=1', node['paths'])
