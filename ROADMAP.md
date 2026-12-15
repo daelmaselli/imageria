@@ -11,6 +11,10 @@ Provide a CLI that uses the documented API as an independent client. It should c
 
 Consider a separate API client usable without JavaScript after the core, API and dashboard separation. Define its interface, accessibility, authentication and supported workflows when designing it, including explicit publication confirmation. The default dashboard requires JavaScript.
 
+## Runtime scheduling
+
+Node-local cron jobs for complete Runtime inventory checks and optional Trivy scans are implemented. They use an explicit YAML allowlist, share the operation lock and expose upcoming and recent runs through the API and dashboard. Trivy results can be scheduled, but CVE findings are not notification sources yet.
+
 ## Notifications
 
 Runtime email notifications are implemented for the local node: action-oriented full reports, event batching, acknowledge, reminders, SMTP credential storage, delivery history, and retry. The current provider uses direct SMTP with optional authentication. Remaining work includes notification sources for Projects, additional built-in providers, and finer per-project or per-operation policies.

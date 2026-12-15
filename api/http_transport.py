@@ -12,6 +12,7 @@ from api import api
 from core import core_configuration
 from core import core_operations
 from core import core_notifications
+from core import core_scheduler
 from core import core_version
 
 
@@ -124,6 +125,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(core_notifications.status(self.context.db, document, self.context.SECRETS_DIR))
             except (OSError, ValueError, yaml.YAMLError):
                 self.json_response({"error": {"code": "notification_status_unavailable"}}, 503)
+            except sqlite3.Error:
+                self.json_response({"error": {"code": "storage_unavailable"}}, 503)
+            return
+        if urlparse(self.path).path == "/api/v1/schedules":
+            try:
+                document = self.context.validate(self.context.read_config())
+                self.json_response(core_scheduler.status(self.context.db, document))
+            except (OSError, ValueError, yaml.YAMLError):
+                self.json_response({"error": {"code": "schedule_status_unavailable"}}, 503)
             except sqlite3.Error:
                 self.json_response({"error": {"code": "storage_unavailable"}}, 503)
             return

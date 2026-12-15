@@ -10,7 +10,7 @@ Le notifiche e gli attuatori sono interfacce distinte. Un provider comunica un e
 
 ## Stato dell'implementazione
 
-È disponibile un primo flusso per Runtime: il nodo rileva azioni dopo un inventario completato, aggrega i cambiamenti, invia report email tramite SMTP, registra consegne e retry, supporta acknowledge e promemoria. Operazioni `failed` e `interrupted` delle ultime 24 ore entrano nella sezione delle novità. La dashboard e le API permettono di configurare la credenziale email, verificare la connessione, inviare una prova, vedere lo stato e ritentare consegne fallite.
+È disponibile un primo flusso per Runtime: il nodo rileva azioni dopo un inventario completato, aggrega i cambiamenti, invia report email tramite SMTP, registra consegne e retry, supporta acknowledge e promemoria. La finestra di raccolta si sospende durante un inventario Runtime in corso. Operazioni `failed` e `interrupted` delle ultime 24 ore entrano nella sezione delle novità. La dashboard e le API permettono di configurare la credenziale email, verificare la connessione, inviare una prova, vedere lo stato e ritentare consegne fallite.
 
 Il report Runtime è basato sui dati attuali del nodo e non sul modello futuro `Finding`; i finding di Projects e i risultati CVE non sono ancora sorgenti di notifica. Il provider email si collega direttamente a SMTP: non usa automaticamente il comando sSMTP dell'host. La consegna è almeno una volta e può generare duplicati se il server accetta una mail ma la connessione cade prima della conferma.
 

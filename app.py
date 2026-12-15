@@ -35,6 +35,7 @@ from core import core_build
 from core import core_trials
 from core import core_workers
 from core import core_notifications
+from core import core_scheduler
 from api import http_transport
 
 DATA = Path(os.environ.get("IMAGERIA_DATA", "/data")).resolve()
@@ -231,6 +232,26 @@ def notification_scheduler():
         time.sleep(30)
 
 
+def dispatch_scheduled_job(job):
+    request = job["request"]
+    if request["path"] == "/api/v1/node-checks":
+        return core_operations.start_node_check(
+            db, CHECK_LOCK, run_node_check, scheduled_job=job["id"])
+    return core_operations.start_node_vulnerability_check(
+        db, CHECK_LOCK, run_node_vulnerability_check,
+        missing_only=request["body"].get("missing_only", False), scheduled_job=job["id"])
+
+
+def runtime_scheduler():
+    while True:
+        try:
+            document = validate(read_config())
+            core_scheduler.tick(db, document, dispatch_scheduled_job, log)
+        except Exception:
+            log.exception("Runtime scheduler failed")
+        time.sleep(10)
+
+
 class Handler(dashboard_transport.DashboardAssets, http_transport.Handler):
     context = sys.modules[__name__]
 
@@ -253,4 +274,5 @@ if __name__ == "__main__":
     core_operations.interrupt_running(db)
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=notification_scheduler, daemon=True).start()
+    threading.Thread(target=runtime_scheduler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

@@ -27,6 +27,7 @@ def database(path):
         connection.execute("CREATE TABLE IF NOT EXISTS notification_operations (operation_id TEXT PRIMARY KEY, observed REAL NOT NULL)")
         connection.execute("CREATE TABLE IF NOT EXISTS notification_outbox (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, created REAL NOT NULL, snapshot TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, next_attempt REAL NOT NULL, last_error TEXT)")
         connection.execute("CREATE TABLE IF NOT EXISTS notification_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS scheduler_state (job_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, next_run REAL NOT NULL, last_run REAL, last_operation_id TEXT, last_state TEXT)")
         with connection:
             yield connection
     finally:

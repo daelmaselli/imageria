@@ -158,6 +158,33 @@ class NotificationsTest(unittest.TestCase):
         core_notifications.acknowledge(self.db, issue["id"], issue["fingerprint"], True, now=101)
         self.assertFalse(core_notifications._ready_for_report(self.db, settings, 100 + 48 * 3600))
 
+    def test_inventory_run_pauses_an_existing_report_window_even_between_worker_polls(self):
+        settings = core_notifications.settings_from_document(self.config())
+        with self.db() as con:
+            con.execute("INSERT INTO node_run VALUES (1, 'running', 'test', 100)")
+            con.execute("INSERT INTO operations VALUES ('inventory', 'node_check', NULL, 'running', 100, NULL)")
+            con.execute("INSERT INTO notification_meta VALUES ('batch_due', '0')")
+            con.execute("INSERT INTO notification_meta VALUES ('inventory_run_cursor', '250')")
+        self.assertTrue(core_notifications._inventory_running(self.db))
+        self.assertFalse(core_notifications._ready_for_report(self.db, settings, 250))
+        with self.db() as con:
+            con.execute("UPDATE node_run SET state='complete' WHERE id=1")
+            con.execute("UPDATE operations SET state='finished', finished=400 WHERE id='inventory'")
+        self.assertFalse(core_notifications._inventory_running(self.db))
+        core_notifications._account_inventory_pauses(self.db, settings, 400)
+        self.assertFalse(core_notifications._ready_for_report(self.db, settings, 599))
+        self.assertTrue(core_notifications._ready_for_report(self.db, settings, 600))
+
+    def test_inventory_start_after_window_expiry_does_not_add_extra_grace(self):
+        settings = core_notifications.settings_from_document(self.config())
+        with self.db() as con:
+            con.execute("INSERT INTO node_run VALUES (1, 'complete', 'test', 500)")
+            con.execute("INSERT INTO operations VALUES ('inventory', 'node_check', NULL, 'finished', 400, 500)")
+            con.execute("INSERT INTO notification_meta VALUES ('batch_due', '0')")
+            con.execute("INSERT INTO notification_meta VALUES ('inventory_run_cursor', '350')")
+        core_notifications._account_inventory_pauses(self.db, settings, 500)
+        self.assertTrue(core_notifications._ready_for_report(self.db, settings, 500))
+
     def test_recent_failed_operations_are_batched_into_report_events(self):
         with self.db() as con:
             con.execute("INSERT INTO operations VALUES ('failed-op', 'build', 'site', 'failed', 90, 99)")

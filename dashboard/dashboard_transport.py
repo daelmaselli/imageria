@@ -7,6 +7,7 @@ class DashboardAssets:
     def dashboard_get(self, path):
         assets = {"/dashboard-actions.js": "dashboard_actions.js", "/dashboard-projects.js": "dashboard_projects.js",
                   "/dashboard-node.js": "dashboard_node.js", "/dashboard-boot.js": "dashboard_boot.js",
+                  "/dashboard-scheduler.js": "dashboard_scheduler.js",
                   "/dashboard-notifications.js": "dashboard_notifications.js"}
         if path == "/dashboard-translations.json":
             self.translations()

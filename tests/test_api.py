@@ -162,7 +162,7 @@ class InventoryApiTest(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         spec = json.loads(handler.wfile.getvalue())
         self.assertEqual(spec["servers"][0]["url"], "/api/v1")
-        for path in ("/stacks", "/projects", "/node-checks", "/project-checks", "/project-operations", "/publication-previews", "/publications", "/configuration", "/credentials", "/notifications", "/notification-credentials", "/notification-verify", "/notification-test", "/notifications/acknowledgements", "/notifications/retry", "/status"):
+        for path in ("/stacks", "/projects", "/node-checks", "/project-checks", "/project-operations", "/publication-previews", "/publications", "/configuration", "/credentials", "/notifications", "/schedules", "/notification-credentials", "/notification-verify", "/notification-test", "/notifications/acknowledgements", "/notifications/retry", "/status"):
             self.assertIn(path, spec["paths"])
         self.assertIn("basicAuth", spec["components"]["securitySchemes"])
 

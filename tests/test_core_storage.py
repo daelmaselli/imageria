@@ -24,10 +24,12 @@ class StorageUpgradeTest(unittest.TestCase):
                 self.assertEqual(con.execute('SELECT * FROM checks').fetchone(), ('site', 'current', 'baseline', 123, None))
                 self.assertEqual(con.execute('SELECT value FROM external_state').fetchone()[0], 'keep')
                 con.execute("INSERT INTO operations VALUES (?, ?, ?, 'running', 123, NULL)", ('previous', 'build', 'site'))
+                con.execute("INSERT INTO node_run VALUES (1, 'running', 'inventory', 123)")
             core_operations.interrupt_running(database)
             self.assertEqual(core_operations.get_operation(database, 'previous')['state'], 'interrupted')
             with database() as con:
                 self.assertEqual(con.execute('SELECT fingerprint FROM checks').fetchone()[0], 'current')
+                self.assertEqual(con.execute('SELECT state FROM node_run WHERE id=1').fetchone()[0], 'interrupted')
 
     def test_existing_configuration_and_snapshots_survive_api_upgrade(self):
         with tempfile.TemporaryDirectory() as tmp:

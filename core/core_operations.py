@@ -88,6 +88,7 @@ def interrupt_running(db):
     """Mark operations left by a previous process as interrupted on startup."""
     with db() as con:
         con.execute("UPDATE operations SET state='interrupted', finished=? WHERE state='running'", (time.time(),))
+        con.execute("UPDATE node_run SET state='interrupted', updated=? WHERE id=1 AND state='running'", (time.time(),))
 
 def start_all_project_checks(db, lock, worker):
     """Start the same global check used by the dashboard."""
@@ -100,7 +101,7 @@ def start_all_project_checks(db, lock, worker):
         raise
 
 
-def start_node_check(db, lock, worker, stack=None):
+def start_node_check(db, lock, worker, stack=None, *, scheduled_job=None):
     if not lock.acquire(blocking=False):
         raise OperationError("operation_in_progress")
     try:
@@ -109,13 +110,14 @@ def start_node_check(db, lock, worker, stack=None):
                 known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
             if not known:
                 raise OperationError("stack_not_found")
-        return _launch(db, lock, "node_check", stack, worker, (stack,))
+        kind = "scheduled_node_check" if scheduled_job else "node_check"
+        return _launch(db, lock, kind, scheduled_job or stack, worker, (stack,))
     except Exception:
         lock.release()
         raise
 
 
-def start_node_vulnerability_check(db, lock, worker, stack=None, missing_only=False):
+def start_node_vulnerability_check(db, lock, worker, stack=None, missing_only=False, *, scheduled_job=None):
     if not lock.acquire(blocking=False):
         raise OperationError("operation_in_progress")
     try:
@@ -124,7 +126,8 @@ def start_node_vulnerability_check(db, lock, worker, stack=None, missing_only=Fa
                 known = any(json.loads(row[0]).get("project") == stack for row in con.execute("SELECT data FROM node_containers"))
             if not known:
                 raise OperationError("stack_not_found")
-        return _launch(db, lock, "node_trivy", stack, worker, (stack, missing_only))
+        kind = "scheduled_node_trivy" if scheduled_job else "node_trivy"
+        return _launch(db, lock, kind, scheduled_job or stack, worker, (stack, missing_only))
     except Exception:
         lock.release()
         raise

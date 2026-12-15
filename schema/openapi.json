@@ -1106,6 +1106,36 @@
         }
       }
     },
+    "/schedules": {
+      "get": {
+        "summary": "Get configured node-local cron jobs and their next and latest runs",
+        "responses": {
+          "200": {
+            "description": "Runtime scheduler status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulerStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid."
+          },
+          "503": {
+            "description": "Schedule configuration or storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/notification-credentials": {
       "post": {
         "summary": "Store or remove the optional SMTP credential",
@@ -2479,6 +2509,77 @@
                 "type": "string",
                 "nullable": true
               }
+            }
+          }
+        }
+      },
+      "ScheduledJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "cron",
+          "method",
+          "path",
+          "body",
+          "next_run_at",
+          "last_run_at",
+          "last_operation_id",
+          "last_state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "POST"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "enum": [
+              "/api/v1/node-checks",
+              "/api/v1/node-scans"
+            ]
+          },
+          "body": {
+            "type": "object"
+          },
+          "next_run_at": {
+            "type": "number"
+          },
+          "last_run_at": {
+            "type": "number",
+            "nullable": true
+          },
+          "last_operation_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_state": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SchedulerStatus": {
+        "type": "object",
+        "required": [
+          "timezone",
+          "jobs"
+        ],
+        "properties": {
+          "timezone": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledJob"
             }
           }
         }

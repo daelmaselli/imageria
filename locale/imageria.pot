@@ -162,6 +162,9 @@ msgstr ""
 msgid "CVE details (first {count})"
 msgstr ""
 
+msgid "CVE scans for all images"
+msgstr ""
+
 msgid "CVE: {state}"
 msgstr ""
 
@@ -249,6 +252,9 @@ msgstr ""
 msgid "Complete"
 msgstr ""
 
+msgid "Complete Runtime inventory"
+msgstr ""
+
 msgid "Complete the email settings in the YAML configuration first."
 msgstr ""
 
@@ -327,6 +333,9 @@ msgstr ""
 msgid "Could not display local inventory"
 msgstr ""
 
+msgid "Could not load scheduled checks."
+msgstr ""
+
 msgid "Could not refresh all results. Displayed information may be out of date; retrying automatically."
 msgstr ""
 
@@ -337,6 +346,9 @@ msgid "Could not refresh results. Displayed information may be out of date; retr
 msgstr ""
 
 msgid "Credential name"
+msgstr ""
+
+msgid "Cron"
 msgstr ""
 
 msgid "Current action"
@@ -549,6 +561,9 @@ msgstr ""
 msgid "Last check:"
 msgstr ""
 
+msgid "Last run"
+msgstr ""
+
 msgid "Lifecycle source"
 msgstr ""
 
@@ -579,6 +594,12 @@ msgstr ""
 msgid "Loading runtime inventory…"
 msgstr ""
 
+msgid "Loading scheduled jobs…"
+msgstr ""
+
+msgid "Missing or stale CVE scans only"
+msgstr ""
+
 msgid "New tag suggested: open to review"
 msgstr ""
 
@@ -592,6 +613,9 @@ msgid "Newer lifecycle cycle suggested: open to review"
 msgstr ""
 
 msgid "Newer maintained lifecycle cycles (check image tags and compatibility):"
+msgstr ""
+
+msgid "Next run"
 msgstr ""
 
 msgid "No --pull needed for current FROM/COPY tags"
@@ -636,6 +660,9 @@ msgstr ""
 msgid "No publication attempt recorded."
 msgstr ""
 
+msgid "No scheduled checks configured."
+msgstr ""
+
 msgid "No update detected"
 msgstr ""
 
@@ -661,6 +688,9 @@ msgid "Not checked yet"
 msgstr ""
 
 msgid "Not configured"
+msgstr ""
+
+msgid "Not run yet"
 msgstr ""
 
 msgid "Not running"
@@ -972,6 +1002,12 @@ msgstr ""
 msgid "Scanned image"
 msgstr ""
 
+msgid "Scheduled checks"
+msgstr ""
+
+msgid "Scheduled jobs are configured in YAML and run on this node."
+msgstr ""
+
 msgid "Send test email"
 msgstr ""
 
@@ -1222,6 +1258,9 @@ msgid "This check does not pull, run Renovate, build or push. Use the individual
 msgstr ""
 
 msgid "This report is not ready for retry."
+msgstr ""
+
+msgid "Timezone"
 msgstr ""
 
 msgid "To scan, build a candidate first or configure a public image."

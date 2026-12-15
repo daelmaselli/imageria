@@ -407,6 +407,10 @@ def shell_messages():
                 'The notification request failed.', 'SMTP credential saved.', 'SMTP credential removed.',
                 'SMTP connection verified; no email was sent.', 'Test email sent.',
                 'Private repositories are not yet available.',
+                'Scheduled checks', 'Scheduled jobs are configured in YAML and run on this node.',
+                'Loading scheduled jobs…', 'No scheduled checks configured.', 'Timezone', 'Cron',
+                'Next run', 'Last run', 'Not run yet', 'Could not load scheduled checks.',
+                'Complete Runtime inventory', 'Missing or stale CVE scans only', 'CVE scans for all images',
                 )
     # Missing catalogs fall back to English; expose the actual language so
     # assistive technology does not interpret English text as another locale.

@@ -6,6 +6,7 @@ import re
 
 import yaml
 from core import core_notifications
+from core import core_scheduler
 
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
@@ -39,6 +40,7 @@ def validate(raw, projects_root):
     if not isinstance(doc, dict) or not isinstance(doc.get("projects"), list):
         raise ValueError("Configuration must contain a projects list.")
     core_notifications.validate_config(doc.get("notifications"))
+    core_scheduler.validate_config(doc.get("scheduler"))
     names = set()
     for p in doc["projects"]:
         if not isinstance(p, dict) or not isinstance(p.get("name"), str) or not NAME.fullmatch(p["name"]):

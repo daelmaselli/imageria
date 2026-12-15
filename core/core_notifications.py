@@ -337,6 +337,11 @@ def _meta(con, key):
 
 def _create_report(db, settings, now):
     with db() as con:
+        run = con.execute("SELECT state FROM node_run WHERE id=1").fetchone()
+        operation = con.execute("""SELECT 1 FROM operations
+            WHERE kind IN ('node_check', 'scheduled_node_check') AND state='running' LIMIT 1""").fetchone()
+        if (run and run[0] == "running") or operation:
+            return False
         pending = con.execute("SELECT 1 FROM notification_outbox WHERE state IN ('pending','sending','retrying') LIMIT 1").fetchone()
         if pending:
             return False
@@ -358,6 +363,11 @@ def _create_report(db, settings, now):
 
 def _ready_for_report(db, settings, now):
     with db() as con:
+        run = con.execute("SELECT state FROM node_run WHERE id=1").fetchone()
+        operation = con.execute("""SELECT 1 FROM operations
+            WHERE kind IN ('node_check', 'scheduled_node_check') AND state='running' LIMIT 1""").fetchone()
+        if (run and run[0] == "running") or operation:
+            return False
         due = _meta(con, "batch_due")
         if due:
             return now >= float(due) + settings["window_minutes"] * 60
@@ -368,6 +378,41 @@ def _ready_for_report(db, settings, now):
             return False
         last_report = float(_meta(con, "last_report") or 0)
         return now - last_report >= settings["reminder_hours"] * 3600
+
+
+def _inventory_running(db):
+    with db() as con:
+        run = con.execute("SELECT state FROM node_run WHERE id=1").fetchone()
+        operation = con.execute("""SELECT 1 FROM operations
+            WHERE kind IN ('node_check', 'scheduled_node_check') AND state='running' LIMIT 1""").fetchone()
+        return bool((run and run[0] == "running") or operation)
+
+
+def _account_inventory_pauses(db, settings, now):
+    """Extend open report deadlines by completed inventory runtime."""
+    with db() as con:
+        cursor = _meta(con, "inventory_run_cursor")
+        if cursor is None:
+            _store_meta(con, "inventory_run_cursor", now)
+            return
+        cursor = float(cursor)
+        rows = con.execute("""SELECT started, finished FROM operations
+            WHERE kind IN ('node_check', 'scheduled_node_check')
+              AND state != 'running' AND finished>? AND finished<=?
+            ORDER BY started, id""", (cursor, now)).fetchall()
+        due = _meta(con, "batch_due")
+        if due:
+            window = settings["window_minutes"] * 60
+            deadline = float(due) + window
+            for started, finished in rows:
+                started = float(started)
+                finished = float(finished)
+                if started < deadline:
+                    deadline = finished + max(0, deadline - started)
+                else:
+                    deadline = max(deadline, finished)
+            _store_meta(con, "batch_due", deadline - window)
+        _store_meta(con, "inventory_run_cursor", now)
 
 
 def _deliver_one(db, secrets_dir, settings, now):
@@ -417,14 +462,17 @@ def tick(db, read_config, validate, secrets_dir, log, *, now=None):
     if not settings["enabled"]:
         return
     current = _actionable_items(db)
-    if current is not None:
-        _sync_findings(db, current, now)
-    _sync_operation_events(db, now)
+    inventory_running = _inventory_running(db)
+    _account_inventory_pauses(db, settings, now)
+    if not inventory_running:
+        if current is not None:
+            _sync_findings(db, current, now)
+        _sync_operation_events(db, now)
     with db() as con:
         # A process restart can occur after SMTP accepted a message but before
         # SQLite recorded success. Retry the immutable report (at-least-once).
         con.execute("UPDATE notification_outbox SET state='retrying', next_attempt=? WHERE state='sending'", (now,))
-    if _ready_for_report(db, settings, now):
+    if not inventory_running and _ready_for_report(db, settings, now):
         _create_report(db, settings, now)
     _deliver_one(db, secrets_dir, settings, now)
 

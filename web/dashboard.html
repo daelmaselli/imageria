@@ -9,6 +9,7 @@
     <div id="refresh-error" class="notice" role="alert" hidden></div>
     <nav class="tabs" aria-label="Dashboard sections" data-i18n-aria-label="Dashboard sections"><button type="button" class="tab" id="tab-local" aria-controls="panel-local" aria-selected="true" data-i18n="Runtime">Runtime</button><button type="button" class="tab" id="tab-remote" aria-controls="panel-remote" aria-selected="false" data-i18n="Projects">Projects</button></nav>
     <div class="tab-panel" id="panel-local"><div id="node-grid"><div class="empty" data-i18n="Loading runtime inventory…">Loading runtime inventory…</div></div>
+    <h2 data-i18n="Scheduled checks">Scheduled checks</h2><section class="box" id="scheduler-panel"><p data-i18n="Scheduled jobs are configured in YAML and run on this node.">Scheduled jobs are configured in YAML and run on this node.</p><div id="scheduled-jobs" role="status" data-i18n="Loading scheduled jobs…">Loading scheduled jobs…</div></section>
     <h2 data-i18n="Notifications">Notifications</h2><section class="box" id="notifications-panel"><p data-i18n="Email notifications are configured in the YAML below. Reports are sent by this node and include its current actions.">Email notifications are configured in the YAML below. Reports are sent by this node and include its current actions.</p><details><summary data-i18n="Example email configuration">Example email configuration</summary><pre><code>notifications:
   enabled: false
   provider: email
@@ -129,4 +130,4 @@
       } finally { nodeRefreshInFlight = false; }
     }
     setInterval(refreshNodeInventory, 5000);
-    </script><script src="/dashboard-node.js" defer></script><script src="/dashboard-projects.js" defer></script><script src="/dashboard-actions.js" defer></script><script src="/dashboard-notifications.js" defer></script><script src="/dashboard-boot.js" defer></script></body></html>
+    </script><script src="/dashboard-node.js" defer></script><script src="/dashboard-projects.js" defer></script><script src="/dashboard-actions.js" defer></script><script src="/dashboard-scheduler.js" defer></script><script src="/dashboard-notifications.js" defer></script><script src="/dashboard-boot.js" defer></script></body></html>

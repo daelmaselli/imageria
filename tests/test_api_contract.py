@@ -82,6 +82,7 @@ class ApiContractTest(unittest.TestCase):
                 ('GET', '/operations', None, '/operations', 200),
                 ('GET', '/operations/example', None, '/operations/{id}', 200),
                 ('GET', '/notifications', None, '/notifications', 200),
+                ('GET', '/schedules', None, '/schedules', 200),
                 ('POST', '/node-checks', {}, '/node-checks', 202),
                 ('POST', '/project-checks', {}, '/project-checks', 202),
                 ('POST', '/project-operations', {'project': 'site', 'operation': 'source'}, '/project-operations', 202),

@@ -76,7 +76,7 @@ La roadmap considera più nodi, canali di notifica aggiuntivi, CLI e un client a
 | Funzione | Stato |
 | --- | --- |
 | Docker Compose, dashboard HTTP e autenticazione Basic | Disponibili; solo un'istanza |
-| API HTTP | Contratto stabile v1 per inventario, configurazione, credenziali e avvio delle operazioni; la dashboard JavaScript predefinita usa le API per controlli, build, configurazione, credenziali e pubblicazione; richiede JavaScript |
+| API HTTP | Contratto stabile v1 per inventario, configurazione, credenziali, pianificazioni e avvio delle operazioni; la dashboard JavaScript predefinita usa le API; richiede JavaScript |
 | YAML modificabile da web o disco, con controllo conflitti | Disponibile come editor testuale; un file non valido sospende i controlli |
 | Projects: variazioni del sorgente in directory locale o branch Git HTTPS pubblico | Disponibile; il branch è confrontato con il commit della candidata riuscita; per le directory resta la baseline iniziale |
 | Projects: scansione Trivy dell'immagine configurata o candidata | Disponibile in forma prototipale; risultati nell'archivio dell'istanza Imageria |
@@ -89,7 +89,8 @@ La roadmap considera più nodi, canali di notifica aggiuntivi, CLI e un client a
 | Projects: controllo manuale delle dipendenze Dockerfile con Renovate | Disponibile in modalità sperimentale sull'host Imageria, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
 | Runtime: inventario degli stack Compose del nodo, controlli per stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato |
 | Ciclo di supporto di immagini e basi | endoflife.date e end-of-life.org; basta un match esatto, le discrepanze tra match sono mostrate e un EOS segnalato prevale per prudenza |
-| Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente, per singolo stack o globalmente; ogni risultato è legato al digest dell'immagine e si può avviare una scansione globale delle immagini senza un risultato valido per il digest corrente; non determina il colore principale |
+| Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente per stack o globalmente; il YAML può pianificare scansioni globali senza risultati validi per il digest corrente o di tutte le immagini; ogni risultato è legato al digest e non determina il colore principale |
+| Scheduler locale Runtime | Job cron definiti nel YAML per inventario completo e, facoltativamente, scansione Trivy; stato e prossimi avvii consultabili via API e dashboard |
 | Runtime: sorgenti immagine delle build locali | Confronta tag letterali `FROM` e immagini esterne `COPY --from` con le copie locali; se il digest registry per piattaforma è diverso, consiglia la build con `--pull`. Se l'analisi di Renovate propone un tag alternativo, lo segnala per revisione. Argomenti, piattaforme o riferimenti non risolti restano incompleti. Il confronto non prova quale base abbia prodotto l'immagine in esecuzione; la provenienza SLSA resta separata, con ripiego probabilistico sugli strati locali |
 | Monitoraggio automatico `FROM`, Git interno ai Dockerfile, script custom | Non implementati |
 | Notifiche Runtime via email | Disponibili se abilitate; report completi per nodo, raccolta eventi, promemoria aggregati, acknowledge e retry delle consegne. Provider SMTP diretto, non integrazione automatica con il comando sSMTP dell'host |
@@ -102,6 +103,33 @@ Valori storici non validi relativi al supporto del sistema operativo vengono tra
 Per il dettaglio dei controlli Runtime su immagini in esercizio e sorgenti delle build, con componenti, colori e limiti, vedi [NODE-CHECKS.md](NODE-CHECKS.md). Le funzionalità attuali di Projects, ancora prototipali, sono descritte nelle sezioni successive.
 
 Il confronto è riferito all'ultima scansione registrata e non prova che una CVE sia definitivamente risolta; può risentire dei cambiamenti nel database di Trivy. Non si può ancora approvare l'applicazione di un diff dall'interfaccia. Se si cambia sorgente o configurazione mantenendo il nome del progetto, la baseline può non essere più confrontabile e va trattata con cautela.
+
+## Pianificare i controlli Runtime
+
+Ogni nodo può eseguire controlli Runtime a orari definiti nel YAML, senza un crontab sull'host. Lo scheduler interpreta espressioni cron numeriche a cinque campi (minuto, ora, giorno del mese, mese, giorno della settimana) nel fuso indicato. Supporta `*`, liste, intervalli e passi; per esempio `0 6 * * *` significa ogni giorno alle 06:00. Il fuso orario predefinito è `UTC`; impostalo esplicitamente, per esempio `Europe/Rome`, se vuoi gli orari locali.
+
+```yaml
+scheduler:
+  timezone: Europe/Rome
+  jobs:
+    - id: inventario-runtime
+      cron: "0 */6 * * *"
+      request:
+        method: POST
+        path: /api/v1/node-checks
+        body: {}
+    - id: scansione-cve
+      cron: "0 4 * * 1"
+      request:
+        method: POST
+        path: /api/v1/node-scans
+        body:
+          missing_only: true
+```
+
+Sono pianificabili solo `POST /api/v1/node-checks` su tutti gli stack e `POST /api/v1/node-scans` su tutte le immagini, con `missing_only` opzionale. Non si possono pianificare endpoint o comandi arbitrari. Le attività usano lo stesso lock dei controlli avviati dalla dashboard o da client API; quando il nodo è occupato, il job resta in attesa. Lo stato del calendario è persistente: dopo un riavvio viene eseguito al massimo un avvio rimasto indietro per job, senza recuperare ogni singola occorrenza persa. Un nuovo job aspetta la prossima occorrenza, non parte subito. Il cambio dell'ora legale salta gli orari locali inesistenti e non ripete gli orari ambigui.
+
+La dashboard mostra fuso, prossima esecuzione e ultimo esito. I client possono leggere `GET /api/v1/schedules`; le singole esecuzioni compaiono anche in `GET /api/v1/operations`. Una scansione Trivy pianificata aggiorna i risultati CVE, ma le CVE non sono ancora incluse nei report email.
 
 ## Notifiche Runtime via email
 
@@ -128,7 +156,7 @@ notifications:
 
 Con `auth_required: true`, salva username e password SMTP dal pannello **Notifications** nella scheda Runtime. I segreti sono conservati in `data/secrets/` con permessi limitati, non cifrati; proteggi il volume e i backup. Per un relay senza autenticazione imposta `auth_required: false`; la modalità `none` non cifra il traffico e non accetta credenziali. Il provider SMTP si collega direttamente dal container: sSMTP sull'host non è usato automaticamente, perché è un client di invio e non un server SMTP in ascolto. Un relay dell'host deve essere esposto in modo controllato e raggiungibile dal container.
 
-Una finestra di raccolta di cinque minuti e promemoria ogni 24 ore sono i valori iniziali; `reminder_hours: 0` disabilita i promemoria. L'acknowledge prende in carico una condizione senza risolverla e la silenzia finché il suo stato significativo non cambia. I finding acknowledge restano visibili nel pannello e nei report prodotti da altri eventi, ma non generano promemoria autonomi. La dashboard consente di verificare la connessione SMTP, inviare un'email di prova e riprovare una consegna fallita.
+Una finestra di raccolta di cinque minuti e promemoria ogni 24 ore sono i valori iniziali; `reminder_hours: 0` disabilita i promemoria. La finestra si sospende durante un inventario Runtime in corso e riprende al termine. L'acknowledge prende in carico una condizione senza risolverla e la silenzia finché il suo stato significativo non cambia. I finding acknowledge restano visibili nel pannello e nei report prodotti da altri eventi, ma non generano promemoria autonomi. La dashboard consente di verificare la connessione SMTP, inviare un'email di prova e riprovare una consegna fallita.
 
 Sono disponibili `GET /api/v1/notifications`, `POST /api/v1/notification-credentials`, `POST /api/v1/notification-verify`, `POST /api/v1/notification-test`, `POST /api/v1/notifications/acknowledgements` e `POST /api/v1/notifications/retry`. Dettagli, limiti e garanzia di consegna sono nel [progetto delle notifiche](NOTIFICATIONS-DESIGN.md). Le notifiche non avviano pull, rebuild o ricreazioni.
 
@@ -178,7 +206,7 @@ L’API è versionata nel percorso `/api/v1` e segue il contratto stabile 1.0: i
 
 `POST /api/v1/credentials` salva una credenziale GHCR tramite i campi JSON `name`, `username` e `token`. La risposta non restituisce il token. Come per la dashboard, usare HTTPS o un tunnel protetto quando si inviano credenziali.
 
-Per le notifiche, `GET /api/v1/notifications` mostra le criticità Runtime correnti, gli acknowledge, gli eventi e lo stato delle consegne senza restituire credenziali SMTP. `POST /api/v1/notification-credentials` accetta `username` e `password`; `{ "delete": true }` rimuove la credenziale. `POST /api/v1/notification-verify` verifica connessione e autenticazione senza inviare posta; `POST /api/v1/notification-test` invia una mail di prova esplicitamente richiesta. Acknowledge/unacknowledge richiede `finding_id`, `fingerprint` e `acknowledged`; il fingerprint superato viene rifiutato con 409. `POST /api/v1/notifications/retry` accetta `report_id` per ritentare una consegna fallita. Anche queste richieste usano autenticazione Basic e richiedono HTTPS o un tunnel protetto.
+`GET /api/v1/schedules` mostra fuso, espressione cron, prossima esecuzione e ultimo esito dei job configurati. Per le notifiche, `GET /api/v1/notifications` mostra le criticità Runtime correnti, gli acknowledge, gli eventi e lo stato delle consegne senza restituire credenziali SMTP. `POST /api/v1/notification-credentials` accetta `username` e `password`; `{ "delete": true }` rimuove la credenziale. `POST /api/v1/notification-verify` verifica connessione e autenticazione senza inviare posta; `POST /api/v1/notification-test` invia una mail di prova esplicitamente richiesta. Acknowledge/unacknowledge richiede `finding_id`, `fingerprint` e `acknowledged`; il fingerprint superato viene rifiutato con 409. `POST /api/v1/notifications/retry` accetta `report_id` per ritentare una consegna fallita. Anche queste richieste usano autenticazione Basic e richiedono HTTPS o un tunnel protetto.
 
 `GET /api/v1/projects` restituisce i progetti configurati e gli ultimi risultati salvati per controlli, build, Renovate e pubblicazione, inclusi confronto delle scansioni, proposta di correzione, ultima candidata riuscita e ciclo di vita del sistema. Include un riepilogo della configurazione utile ai client senza percorsi sorgente o nomi delle credenziali e una vista con campi nominati della precedente candidata riuscita; conserva anche la rappresentazione precedente per compatibilità. La dashboard usa la vista con campi nominati quando disponibile. Un controllo senza risultati è `null`, non un esito positivo.
 
