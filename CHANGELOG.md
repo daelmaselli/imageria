@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0](https://github.com/daelmaselli/imageria/compare/v0.1.0...v0.2.0) (2026-12-15)
+
+
+### Features
+
+* **dashboard:** add runtime summary cards ([c701aa1](https://github.com/daelmaselli/imageria/commit/c701aa16292bba8476c36dc7f7918eb981dcac44))
+* **dashboard:** improve runtime stack overview ([dd7a0e9](https://github.com/daelmaselli/imageria/commit/dd7a0e9230201807766357e3e1a7dfca03030b69))
+* **dashboard:** show acknowledged finding counts ([c406386](https://github.com/daelmaselli/imageria/commit/c4063866683020c21ffa409f87704a0941902e5c))
+* **devel:** publish devel for amd64 and arm64 ([d3802c7](https://github.com/daelmaselli/imageria/commit/d3802c71b7e77bde405b4652039018e5b61dafdf))
+* **devel:** publish moving devel image tag ([6fd8c29](https://github.com/daelmaselli/imageria/commit/6fd8c2934708e910652653a9341dda98cf943261))
+* **notifications:** report Docker disk usage findings ([76d834d](https://github.com/daelmaselli/imageria/commit/76d834d3b5d773fc86c689b4b4d50e71bb65cecf))
+* **notifications:** send runtime reports by email ([4beeac2](https://github.com/daelmaselli/imageria/commit/4beeac2f45d7418be874e4e6b5a19a31f9eecebc))
+* **runtime:** report Docker disk usage ([2b8f607](https://github.com/daelmaselli/imageria/commit/2b8f6072f73f6fa95d3e8a124ce7290673e0470d))
+* **scheduler:** run node checks from cron schedules ([d0c587f](https://github.com/daelmaselli/imageria/commit/d0c587f5315811e7eace13447c315ad37bde87a0))
+
+
+### Bug Fixes
+
+* **dashboard:** clarify acknowledgements and disk summary ([5671d00](https://github.com/daelmaselli/imageria/commit/5671d00c3824bcc4d4919acada2ace3a117f66a9))
+* **dashboard:** define provenance state in service renderer ([221fb75](https://github.com/daelmaselli/imageria/commit/221fb75a4e599d5e63a218caa7cd8448a91c3a9b))
+* **dashboard:** explain incomplete local provenance status ([6c7e5d6](https://github.com/daelmaselli/imageria/commit/6c7e5d6997ba1fce896cba2b86d2bcff067515cd))
+* **dashboard:** render Docker usage summary markup ([b505b92](https://github.com/daelmaselli/imageria/commit/b505b92691e40dd362815b75786dc259e91dcce8))
+* **registry:** lower Docker Hub request interval ([08f278c](https://github.com/daelmaselli/imageria/commit/08f278cf67042c982e8be3841dbd1c21446fa7c8))
+* **runtime:** require exact provenance for rebuild alerts ([ce5f2b2](https://github.com/daelmaselli/imageria/commit/ce5f2b2dfd93de07b9a575c5c5ae469c0a9fc0db))
+* **ui:** remove stale local and remote labels ([43b2640](https://github.com/daelmaselli/imageria/commit/43b26407d82c9ff8d901dacd9128e1e72646c0a6))
+
 ## [0.1.0](https://github.com/daelmaselli/imageria/compare/v0.0.1...v0.1.0) (2026-12-10)
 
 
