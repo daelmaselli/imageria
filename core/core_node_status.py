@@ -12,10 +12,12 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     pull_confirmed = registry_state == "changed" and not stale_registry
     third_party = not local and (item.get("actual_origin") == "remote" or source.get("kind") == "remote" or pull_confirmed)
     origin_unknown = not local and not third_party
-    needs_update = (base.get("state") == "changed" or from_pull.get("state") == "pull_required") if local else pull_confirmed if third_party else False
-    # For local builds, a complete FROM tag comparison answers the actionable
-    # question: would --pull select a newer base? Provenance remains separate
-    # evidence and is shown as an additional limitation when unavailable.
+    has_build_image_inputs = bool(from_pull.get("checks") or from_pull.get("unchecked"))
+    exact_base_record = base.get("method") == "provenance" and base.get("state") in ("ok", "changed")
+    needs_update = (base.get("state") == "changed" and exact_base_record) if local else pull_confirmed if third_party else False
+    # A tag/cache comparison describes what a future build would resolve; it
+    # does not prove which digest produced the running image. Only provenance
+    # bound to the running manifest can support a rebuild recommendation.
     # Tag suggestions are useful, but they are advisory. A failed Renovate
     # lookup must not hide a successful same-tag registry comparison, a
     # completed build-input freshness check, or the runtime OS support result.
@@ -23,7 +25,7 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     # incomplete because the configured image has not been validated as runtime.
     runtime_matches_config = item.get("image_relation") not in ("different", "runtime_missing")
     freshness_checked = (
-        from_pull.get("state") == "current" if local else
+        (exact_base_record if has_build_image_inputs else from_pull.get("state") == "current") if local else
         third_party and registry_state == "ok" and runtime_matches_config
     )
     # Lifecycle support and update freshness answer different questions. A
@@ -36,8 +38,8 @@ def assess(item, registry, scan, source, base, compose_tag, stale_registry=False
     if lifecycle_state == "unsupported":
         status = "end_of_support"
     elif needs_update:
-        # A pull or rebuild using the current tag is a maintenance action,
-        # but it does not require changing the configured tag.
+        # A confirmed digest change is a maintenance action, but it does not
+        # require changing the configured image tag.
         status = "update_available"
     elif registry_state == "running" or tag_state == "running" or source.get("kind") == "checking":
         status = "running"

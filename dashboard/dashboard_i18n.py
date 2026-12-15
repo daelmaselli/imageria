@@ -48,6 +48,7 @@ def shell_messages():
                 'Likely base', 'Unidentified or unverified',
                 'Build image freshness · Skopeo', 'Build provenance · Docker / Skopeo',
                 'No --pull needed for current FROM/COPY tags', 'Build with --pull',
+                'No stale local input detected for a future build', 'A future build should use --pull',
                 'Base changed: --pull check incomplete', 'Base changed: rebuild without --pull',
                 'Base updated: rebuild; --pull unverified', 'Build freshness unverified: open details',
                 'matches local image', 'registry image changed', 'comparison unavailable',

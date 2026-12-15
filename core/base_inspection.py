@@ -278,7 +278,7 @@ def compare_from_reference(reference, item, platform=None, query_cache=None):
             raise ValueError('local base platform differs')
         if local_id and local_id != config:
             state = 'pull_required'
-            detail = 'The registry tag resolves to a different image than the local base; build with --pull to use the current tag.'
+            detail = 'The registry tag resolves to a different image than the local cache; use --pull for a future build. This does not identify the base used by the running image.'
         elif local_id:
             state = 'current'
             detail = 'The registry tag matches the locally cached base for this platform.'
@@ -344,9 +344,9 @@ def check_from_references(references, item, unchecked=None, cache=None, query_ca
     if not checks and not unchecked:
         detail = 'The Dockerfile has no external FROM image; no base pull is required.'
     elif state == 'pull_required':
-        detail = 'At least one Dockerfile image source differs from the local image; build with --pull to use the current registry image.'
+        detail = 'At least one Dockerfile image source differs from the local cache; use --pull for a future build. This does not identify the base used by the running image.'
     elif state == 'current':
-        detail = 'Every checked build image tag matches the local image, or has no local copy and will be fetched during the build; no --pull is needed.'
+        detail = 'Every checked build image tag matches the local cache, or has no local copy and will be fetched during the build. This does not identify the base used by the running image.'
     else:
         detail = 'One or more FROM references could not be compared; the check is incomplete.'
     return {'state': state, 'checks': checks, 'unchecked': unchecked, 'detail': detail}
@@ -371,5 +371,5 @@ def inspect_local_base(item, query_cache=None):
             return {'state': 'unknown', 'method': 'unavailable', 'detail': 'Provenance and layer comparison unavailable.'}
         if candidates:
             return {'state': 'probable', 'method': 'layers', 'candidates': candidates,
-                    'detail': 'Likely base: initial layers match local images. The original tag and registry version are not verified.'}
+                    'detail': 'Likely base: initial layers match local images, but this does not identify the exact source digest or prove which FROM produced the image. Treat it as a lead, not as evidence that a rebuild is needed.'}
         return {'state': 'unknown', 'method': 'layers', 'detail': 'Base cannot be identified: no readable provenance or compatible local image.'}

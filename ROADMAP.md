@@ -21,6 +21,12 @@ Runtime email notifications are implemented for the local node: action-oriented 
 
 The design and current limits are in [NOTIFICATIONS-DESIGN.md](NOTIFICATIONS-DESIGN.md). Notifications are owned and sent by each node; the browser dashboard is an API client, not an always-on sender.
 
+## Build provenance for local images
+
+Use native Docker/BuildKit provenance whenever the builder emits it and the daemon or registry makes it available. Imageria already reads Docker provenance associated with the running manifest and compares recorded dependency digests; a separate record or helper is unnecessary when that evidence is present and usable. This applies equally to manual builds and future Runtime or Projects build actions, provided the provenance is retained and linked to the immutable output manifest.
+
+Only investigate a supplemental capture/persistence mechanism for build paths where native provenance is absent, inaccessible after publication or pruning, or lacks the external `FROM`/`COPY --from` materials needed for comparison. Any supplemental record must be tied to the immutable output image identity and platform. Until complete exact evidence is available, a probable layer match remains a gray informational hint and must not imply that a rebuild is required. No supplemental capture/persistence mechanism is implemented.
+
 ## Multiple nodes and a unified dashboard
 
 Manage and inspect multiple Imageria nodes through one dashboard, with clear node identity, per-node status and results, and an overview comparable to a cluster. Define secure enrollment, authentication, authorization, disconnection handling and ownership of configuration and operations before implementation. This does not imply container orchestration or automatic deployment; those require separate decisions.

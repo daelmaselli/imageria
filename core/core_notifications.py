@@ -171,9 +171,9 @@ def _actionable_items(db):
                           "The configured image is available locally; recreate the service to use it.",
                           {"image_relation": relation, "configured_reference": item.get("configured_reference"),
                            "configured_image_id": item.get("configured_image_id")})
-        elif origin == "local" and (from_pull.get("state") == "pull_required" or base.get("state") == "changed"):
+        elif origin == "local" and base.get("method") == "provenance" and base.get("state") == "changed":
             _append_issue(grouped, project, service, "rebuild", image,
-                          "A verified build input changed; rebuild with --pull.",
+                          "A build input recorded in provenance changed; rebuild the image.",
                           {"from_pull_state": from_pull.get("state"), "base_state": base.get("state")})
         elif (assessed.get("pull_confirmed") and registry_state == "changed" and not stale_registry
               and relation not in ("different", "runtime_missing")):
