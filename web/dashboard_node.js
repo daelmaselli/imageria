@@ -98,6 +98,9 @@ function renderNode(model, status, csrf) {
     const rs = registry.state || 'unknown', counts = scan.counts || {}, scanState = scan.state, tagState = tag.state || 'unknown';
     const [style, overall] = styles[s.status] || styles.incomplete;
     const from = (renovation.updates || []).filter(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
+    const hasBuildImageInputs = Boolean((fromPull.checks || []).length || (fromPull.unchecked || []).length);
+    const exactBaseRecord = base.method === 'provenance' && ['ok','changed'].includes(base.state);
+    const baseCheckIncomplete = a.local && hasBuildImageInputs && !exactBaseRecord;
     const os = [scan.family,scan.release].filter(Boolean).join(' ') || dashboardText('Operating system');
     let next;
     if (lifecycle.discrepancy) next = dashboardText('Lifecycle sources disagree: review details');
