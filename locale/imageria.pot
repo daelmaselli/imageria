@@ -669,6 +669,12 @@ msgstr ""
 msgid "No stale local input detected for a future build"
 msgstr ""
 
+msgid "No provenance linked to the running image; base digest unknown"
+msgstr ""
+
+msgid "No usable provenance linked to the running image manifest was found; its base digest cannot be verified."
+msgstr ""
+
 msgid "No update detected"
 msgstr ""
 
@@ -685,6 +691,12 @@ msgid "No updates suggested for evaluated dependencies; some checks are incomple
 msgstr ""
 
 msgid "No verified proposal has been identified: check the stack to search for an alternative tag."
+msgstr ""
+
+msgid "Only layer similarity found; exact base digest is unknown"
+msgstr ""
+
+msgid "Only matching image layers are available; the exact base digest is unknown."
 msgstr ""
 
 msgid "Not applicable"
@@ -819,6 +831,12 @@ msgstr ""
 msgid "Provenance includes unevaluated data: partial check."
 msgstr ""
 
+msgid "Provenance found, but image digests could not all be checked"
+msgstr ""
+
+msgid "Provenance is linked to this image, but one or more recorded image digests could not be compared."
+msgstr ""
+
 msgid "Publication destination is not configured."
 msgstr ""
 
@@ -858,7 +876,7 @@ msgstr ""
 msgid "Registry tag · Skopeo"
 msgstr ""
 
-msgid "Release lifecycle or essential image checks are unverified."
+msgid "An essential image check is unverified. For local builds, Imageria could not compare exact base digests from provenance linked to the running image; matching layers alone are not proof."
 msgstr ""
 
 msgid "Release lifecycle sources"
@@ -1118,7 +1136,6 @@ msgstr ""
 
 msgid "The actual base is unverified: see provenance or layer details."
 msgstr ""
-
 
 msgid "The build downloads or copies the source, builds the image and runs Trivy; it does not publish."
 msgstr ""

@@ -55,7 +55,7 @@ Il punto descrive l'azione o la completezza dei controlli, non il numero di CVE.
 | Rosso | La fine del supporto (EOS/security support) è passata o la fonte dichiara esplicitamente che il ciclo non è più mantenuto. EOL da solo non basta: viene trattato come una proposta informativa di versione, come Renovate. |
 | Giallo | Per un'immagine locale, la provenance legata al manifest registra un digest di dipendenza cambiato e suggerisce la rebuild. Per un'immagine da registry, è disponibile una nuova immagine per il tag e serve pull/ricreazione. |
 | Verde | Il digest dell'immagine remota coincide con il runtime oppure i digest delle dipendenze registrate nella provenance locale sono attuali; nessuna fonte conferma un EOS passato. La firma della provenance resta non verificata. EOL e cicli più nuovi restano suggerimenti informativi. Non significa zero CVE. |
-| Grigio | Per una build locale, Imageria non può collegare con precisione i digest delle dipendenze al manifest in esecuzione, oppure non può confrontarli. Una base probabile dai layer resta un indizio, non prova, e non genera un avviso di rebuild. Anche identità, registry o sorgenti build non confrontabili rendono grigio il controllo. |
+| Grigio | Per una build locale, Imageria non trova provenance utilizzabile collegata al manifest in esecuzione oppure non riesce a confrontare tutti i digest delle dipendenze. Una base probabile dai layer resta un indizio, non prova, e non genera un avviso di rebuild. Anche identità, registry o sorgenti build non confrontabili rendono grigio il controllo. |
 | Blu | Il controllo è in corso. |
 
 Per uno stack con più servizi, il colore segue il caso più urgente: rosso, giallo, blu, grigio, verde.
