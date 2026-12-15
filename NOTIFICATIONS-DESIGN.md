@@ -10,9 +10,11 @@ Le notifiche e gli attuatori sono interfacce distinte. Un provider comunica un e
 
 ## Stato dell'implementazione
 
-È disponibile un primo flusso per Runtime: il nodo rileva azioni dopo un inventario completato, aggrega i cambiamenti, invia report email tramite SMTP, registra consegne e retry, supporta acknowledge e promemoria. La finestra di raccolta si sospende durante un inventario Runtime in corso. Operazioni `failed` e `interrupted` delle ultime 24 ore entrano nella sezione delle novità. La dashboard e le API permettono di configurare la credenziale email, verificare la connessione, inviare una prova, vedere lo stato e ritentare consegne fallite.
+È disponibile un primo flusso per Runtime: il nodo rileva azioni dopo un inventario completato, controlla periodicamente lo spazio Docker dichiarato recuperabile, aggrega i cambiamenti, invia report email tramite SMTP, registra consegne e retry, supporta acknowledge e promemoria. La finestra di raccolta si sospende durante un inventario Runtime in corso. Operazioni `failed` e `interrupted` delle ultime 24 ore entrano nella sezione delle novità. La dashboard mostra lo stato e i report; la configurazione SMTP è in YAML e la credenziale facoltativa nel file privato `data/secrets/notification-email.json`.
 
 Il report Runtime è basato sui dati attuali del nodo e non sul modello futuro `Finding`; i finding di Projects e i risultati CVE non sono ancora sorgenti di notifica. Il provider email si collega direttamente a SMTP: non usa automaticamente il comando sSMTP dell'host. La consegna è almeno una volta e può generare duplicati se il server accetta una mail ma la connessione cade prima della conferma.
+
+Il controllo Docker df usa i valori `Reclaimable` restituiti dal daemon e apre rilievi `review_disk` quando la somma supera la soglia `notifications.docker_df.minimum_reclaimable_bytes` (1 GiB per impostazione iniziale, `0` per qualsiasi valore positivo). Le categorie interessate sono riportate come azioni «da esaminare»; Imageria non presume che la pulizia sia sicura e non esegue prune. Il dato non rappresenta lo spazio libero del filesystem. Campioni incompleti o falliti non risolvono rilievi precedenti.
 
 ## Eventi
 
@@ -61,7 +63,7 @@ Finché quello stato resta invariato, l'acknowledge silenzia gli avvisi e i prom
 
 I finding non acknowledge e ancora attivi possono generare un promemoria aggregato. Una cadenza iniziale di 24 ore dall'ultimo report è la proposta predefinita, configurabile per nodo e disattivabile; ogni promemoria raccoglie tutti gli elementi ancora pendenti in un unico report. Il timer si applica al report del nodo, non a ogni singolo finding. Nuove condizioni o cambiamenti significativi entrano nella sezione novità e ripartono dalla normale finestra di raccolta, mentre il promemoria successivo resta consolidato. L'acknowledge di un elemento non azzera né nasconde gli altri.
 
-L'API espone lettura dello stato di acknowledge e un'operazione esplicita per acknowledge/unacknowledge, con controllo di revisione o fingerprint per evitare di prendere in carico una condizione che nel frattempo è cambiata. La dashboard offre l'azione accanto al finding e rende visibile il suo stato «in carico»; i client di terze parti usano lo stesso contratto. L'acknowledge è distinto dal retry di una consegna e dalla risoluzione verificata dal check.
+L'API espone lettura dello stato di acknowledge e un'operazione esplicita per acknowledge/unacknowledge, con controllo di revisione o fingerprint per evitare di prendere in carico una condizione che nel frattempo è cambiata. Nella dashboard i rilievi associati a un servizio non verde si prendono in carico nel dettaglio di quel servizio; le condizioni globali del nodo restano nel pannello notifiche. I client di terze parti usano lo stesso contratto. L'acknowledge è distinto dal retry di una consegna e dalla risoluzione verificata dal check.
 
 Oggi Imageria non ha ancora un archivio canonico del ciclo di vita dei finding. La prima implementazione deve derivare eventi solo da risultati già persistiti e sufficienti a dimostrare la transizione, mantenendo i limiti specifici dei controlli attuali. La futura migrazione al modello `Finding` descritto in [CHECKS-ACTIONS-FLOW.md](CHECKS-ACTIONS-FLOW.md) dovrà conservare gli identificativi e lo storico degli eventi. Un esito incompleto non può essere trasformato in un rilievo risolto.
 
@@ -106,9 +108,9 @@ Le API v1 si estendono solo in modo additivo. La prima implementazione espone al
 - lettura e aggiornamento dello stato di acknowledge per i finding;
 - retry esplicito di una consegna fallita, con protezione contro invii concorrenti.
 
-Il test di connessione è distinto dall'invio di una notifica di prova. La notifica di prova è un'azione esplicita e indica chiaramente il destinatario. L'API e la dashboard non espongono payload grezzi del provider, segreti o dettagli interni.
+Le API distinguono il test di connessione dall'invio esplicito di una notifica di prova, indicando il destinatario. La dashboard predefinita non espone questi controlli SMTP e non mostra payload grezzi del provider, segreti o dettagli interni.
 
-La dashboard, come gli altri client, usa le API. Mostra le policy attive, lo stato della credenziale e le consegne fallite, e consente di ispezionare e ritentare una consegna. L'errore del provider è presentato accanto alla notifica, non come errore del controllo che l'ha generata.
+La dashboard, come gli altri client, usa le API. Mostra lo stato delle notifiche e le consegne fallite e consente di ritentare una consegna. La dashboard predefinita non gestisce i parametri SMTP o i segreti; le impostazioni non segrete sono nel YAML e le credenziali facoltative nel file sotto `data/secrets/`. L'errore del provider è presentato accanto alla notifica, non come errore del controllo che l'ha generata.
 
 ## Fasi suggerite
 

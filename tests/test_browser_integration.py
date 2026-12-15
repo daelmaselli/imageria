@@ -140,10 +140,11 @@ class BrowserIntegrationTest(unittest.TestCase):
                     request('POST', prefix + '/window/rect', {'width': 1600, 'height': 1200})
                     request('POST', prefix + '/url', {'url': f'http://imageria:test-password@127.0.0.1:{server.server_port}/'})
                     request('POST', prefix + '/url', {'url': f'http://127.0.0.1:{server.server_port}/'})
-                    result = request('POST', prefix + '/execute/sync', {'script': "return {title:document.title, form:!!document.querySelector('form[action=\\\"/config\\\"]'), fetch:typeof fetch};", 'args': []})
+                    result = request('POST', prefix + '/execute/sync', {'script': "return {title:document.title, form:!!document.querySelector('form[action=\\\"/config\\\"]'), fetch:typeof fetch, smtpControls:!!document.querySelector('#notification-credential-form,#verify-notification-email,#send-notification-test')};", 'args': []})
                     self.assertIn('Imageria', result['title'])
                     self.assertTrue(result['form'])
                     self.assertEqual(result['fetch'], 'function')
+                    self.assertFalse(result['smtpControls'])
                     screenshot_dir = os.environ.get('IMAGERIA_BROWSER_SCREENSHOT_DIR')
                     if screenshot_dir:
                         request('POST', prefix + '/execute/async', {'script': """
@@ -214,6 +215,30 @@ class BrowserIntegrationTest(unittest.TestCase):
                     self.assertIn('1 critiche', localized_node['text'])
                     self.assertIn('Base aggiornata', localized_node['text'])
                     self.assertEqual(localized_node['images'], 0)
+                    service_controls = request('POST', prefix + '/execute/async', {'script': """
+                      const done = arguments[arguments.length - 1];
+                      Promise.all(['/api/v1/stacks?details=true', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))
+                        .then(([inventory, status]) => {
+                          const targetStack = inventory.stacks.find(stack => stack.services.some(service => service.name === 'web'));
+                          const target = targetStack?.services.find(service => service.name === 'web');
+                          const greenStack = inventory.stacks.find(stack => stack.services.some(service => service.status === 'ok'));
+                          const green = greenStack?.services.find(service => service.status === 'ok');
+                          window.dashboardCurrentActions = [
+                            {id: 'pull-finding', fingerprint: 'a'.repeat(64), project: targetStack.name, service: target.name, action: 'pull', images: [], reasons: [], acknowledged: false},
+                            {id: 'green-finding', fingerprint: 'b'.repeat(64), project: greenStack.name, service: green.name, action: 'pull', images: [], reasons: [], acknowledged: false}
+                          ];
+                          const report = {state: 'complete', image_sizes: {[target.image_id]: {size_bytes: 1234567, shared_bytes: 234567}}, categories: []};
+                          const root = document.createElement('div'); root.innerHTML = renderNode(inventory, status, 'token', report);
+                          const targetRow = root.querySelector(`[data-detail="service-${CSS.escape(target.id)}"]`);
+                          const greenRow = root.querySelector(`[data-detail="service-${CSS.escape(green.id)}"]`);
+                          done({targetButton: Boolean(targetRow?.querySelector('[data-ack-finding="pull-finding"]')),
+                            greenButton: Boolean(greenRow?.querySelector('[data-ack-finding="green-finding"]')),
+                            imageSize: targetRow?.textContent.includes('Image size: 1.2 MB · Shared: 235 kB')});
+                        }).catch(error => done({error: String(error)}));
+                    """, 'args': []})
+                    self.assertTrue(service_controls['targetButton'])
+                    self.assertFalse(service_controls['greenButton'])
+                    self.assertTrue(service_controls['imageSize'])
                     localized = request('POST', prefix + '/execute/async', {'script': """
                       const done = arguments[arguments.length - 1];
                       Promise.all(['/api/v1/projects', '/api/v1/status'].map(url => fetch(url).then(r => r.json())))

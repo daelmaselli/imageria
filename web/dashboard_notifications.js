@@ -23,20 +23,24 @@
   }
 
   function render(data) {
+    const nextActions = Array.isArray(data.current_actions) ? data.current_actions : [];
+    const actionsChanged = JSON.stringify(window.dashboardCurrentActions || []) !== JSON.stringify(nextActions);
+    window.dashboardCurrentActions = nextActions;
+    if (actionsChanged) {
+      window.refreshNodeInventory?.();
+    }
     const enabled = data.enabled ? text('Email notifications are enabled.') : text('Email notifications are disabled.') + ' ' + text('Enable them in the YAML configuration.');
     const configured = data.configured ? text('Email settings are complete.') : text('Email settings are incomplete in the YAML configuration.');
     const credential = data.credential_configured ? text('SMTP credential is saved.') : text('No SMTP credential is saved.');
     status.textContent = `${enabled} ${configured} ${credential}`;
 
     actions.replaceChildren();
-    for (const finding of data.current_actions || []) {
+    for (const finding of nextActions.filter(item => item.action === 'review_disk')) {
       const row = document.createElement('section');
       row.style.cssText = 'border-top:1px solid #e1e6df;padding:12px 0';
       const heading = document.createElement('strong');
       const labels = {
-        support: 'Replace or review unsupported images', pull: 'Pull images',
-        recreate: 'Recreate services', rebuild: 'Rebuild local images with --pull',
-        verify: 'Repeat or complete checks'
+        review_disk: 'Review Docker disk usage'
       };
       heading.textContent = `${text(labels[finding.action] || 'Current action')}: ${finding.project}/${finding.service}`;
       row.append(heading);
@@ -60,7 +64,9 @@
       row.append(button);
       actions.append(row);
     }
-    if (!(data.current_actions || []).length) actions.textContent = text('No current actions are waiting for acknowledgement.');
+    const guidance = document.createElement('p');
+    guidance.textContent = text('Service findings and their acknowledge controls appear with non-green services. Docker-wide findings appear here.');
+    actions.append(guidance);
 
     reports.replaceChildren();
     const reportStates = {
@@ -89,10 +95,6 @@
 
   function errorText(error) {
     const messages = {
-      email_credential_missing: 'SMTP credential is required by this configuration.',
-      email_not_configured: 'Complete the email settings in the YAML configuration first.',
-      email_connection_failed: 'SMTP connection could not be verified.',
-      email_delivery_failed: 'Email delivery failed. Check the report status and server logs.',
       finding_changed: 'This action changed. Refresh the report and review it again.',
       finding_not_found: 'This action is no longer current.',
       report_not_retryable: 'This report is not ready for retry.',
@@ -109,36 +111,18 @@
     } catch (error) { status.textContent = text(errorText(error)); }
   }
 
-  byId('notification-credential-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-ack-finding]');
+    if (!button) return;
+    const finding = (window.dashboardCurrentActions || []).find(item => item.id === button.dataset.ackFinding);
+    if (!finding) return;
+    button.disabled = true;
     try {
-      await request('/api/v1/notification-credentials', {
-        username: fields.get('username'), password: fields.get('password')
+      await request('/api/v1/notifications/acknowledgements', {
+        finding_id: finding.id, fingerprint: finding.fingerprint, acknowledged: !finding.acknowledged
       });
-      form.reset();
-      showMessage('SMTP credential saved.');
       await refresh();
-    } catch (error) { showMessage(errorText(error), true); }
-  });
-
-  byId('remove-notification-credential').addEventListener('click', async () => {
-    try {
-      await request('/api/v1/notification-credentials', {delete: true});
-      showMessage('SMTP credential removed.');
-      await refresh();
-    } catch (error) { showMessage(errorText(error), true); }
-  });
-
-  byId('verify-notification-email').addEventListener('click', async () => {
-    try { await request('/api/v1/notification-verify', {}); showMessage('SMTP connection verified; no email was sent.'); }
-    catch (error) { showMessage(errorText(error), true); }
-  });
-
-  byId('send-notification-test').addEventListener('click', async () => {
-    try { await request('/api/v1/notification-test', {}); showMessage('Test email sent.'); await refresh(); }
-    catch (error) { showMessage(errorText(error), true); }
+    } catch (error) { showMessage(errorText(error), true); button.disabled = false; }
   });
 
   refresh();

@@ -33,6 +33,7 @@ class DockerUsageTest(unittest.TestCase):
             "id": "image-id", "name": "app:1", "size_bytes": 400,
             "shared_bytes": 120, "active": True,
         })
+        self.assertEqual(result["image_sizes"]["image-id"], {"size_bytes": 400, "shared_bytes": 120})
         self.assertEqual(result["categories"][1]["objects"][0]["name"], "app")
         self.assertEqual(result["categories"][2]["objects"][0]["name"], "app-data")
         self.assertEqual(result["categories"][3]["objects"][0]["name"], "build step")
@@ -58,10 +59,12 @@ class DockerUsageTest(unittest.TestCase):
         response = {"ImagesUsage": {"TotalCount": 60, "ActiveCount": 0,
                                     "TotalSize": 1770, "Reclaimable": 1770, "Items": items}}
         with mock.patch.object(docker_usage, "docker_api", return_value=response):
-            result = docker_usage.read()["categories"][0]
+            report = docker_usage.read()
+        result = report["categories"][0]
         self.assertEqual(len(result["objects"]), 50)
         self.assertTrue(result["objects_truncated"])
         self.assertEqual(result["objects"][0]["name"], "image:59")
+        self.assertEqual(len(report["image_sizes"]), 60)
 
     def test_unrecognized_docker_response_is_an_error(self):
         with mock.patch.object(docker_usage, "docker_api", return_value={"unexpected": []}):

@@ -8,6 +8,7 @@ from email.utils import parseaddr
 
 from core import core_credentials
 from core import core_node_status
+from core import docker_usage
 from core.notifications.providers import get as get_provider
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$")
@@ -15,6 +16,8 @@ HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$")
 FINDING_ID = re.compile(r"^[a-f0-9]{64}$")
 REPORT_WINDOW_DEFAULT = 5
 REMINDER_HOURS_DEFAULT = 24
+DOCKER_DF_POLL_SECONDS = 300
+DOCKER_DF_THRESHOLD_DEFAULT = 1024 ** 3
 MAX_ATTEMPTS = 8
 
 
@@ -48,6 +51,12 @@ def validate_config(value):
     reminder = value.get("reminder_hours", REMINDER_HOURS_DEFAULT)
     if type(reminder) is not int or not 0 <= reminder <= 720:
         raise ValueError("notifications.reminder_hours must be between 0 and 720.")
+    docker_df = value.get("docker_df", {})
+    if not isinstance(docker_df, dict):
+        raise ValueError("notifications.docker_df must be a mapping.")
+    threshold = docker_df.get("minimum_reclaimable_bytes", DOCKER_DF_THRESHOLD_DEFAULT)
+    if type(threshold) is not int or not 0 <= threshold <= 1024 ** 6:
+        raise ValueError("notifications.docker_df.minimum_reclaimable_bytes must be between 0 and 1 EiB.")
     email = value.get("email", {})
     if not isinstance(email, dict):
         raise ValueError("notifications.email must be a mapping.")
@@ -91,6 +100,10 @@ def settings_from_document(document):
         "node_name": value.get("node_name", ""),
         "window_minutes": value.get("window_minutes", REPORT_WINDOW_DEFAULT),
         "reminder_hours": value.get("reminder_hours", REMINDER_HOURS_DEFAULT),
+        "docker_df": {
+            "minimum_reclaimable_bytes": (value.get("docker_df") or {}).get(
+                "minimum_reclaimable_bytes", DOCKER_DF_THRESHOLD_DEFAULT),
+        },
         "provider": value.get("provider", "email"),
         "email": {
             "host": email.get("host", ""),
@@ -203,8 +216,67 @@ def _actionable_items(db):
     return results
 
 
-ACTION_ORDER = {"support": 0, "pull": 1, "recreate": 2, "rebuild": 3, "verify": 4}
-ACTION_LABELS = {"support": "Replace or review unsupported images", "pull": "Pull images", "recreate": "Recreate services", "rebuild": "Rebuild local images with --pull", "verify": "Repeat or complete checks"}
+def _docker_df_findings(summary, threshold):
+    """Return Docker reclaimable-space alerts only from a complete, verified sample."""
+    if not isinstance(summary, dict) or summary.get("state") != "complete":
+        return None
+    categories = summary.get("categories")
+    if not isinstance(categories, list):
+        return None
+    values = []
+    for category in categories:
+        if not isinstance(category, dict) or not isinstance(category.get("name"), str):
+            return None
+        amount = category.get("reclaimable_bytes")
+        if type(amount) is not int or amount < 0:
+            return None
+        values.append((category["name"], amount))
+    total = sum(amount for _, amount in values)
+    if total < threshold:
+        return []
+    findings = []
+    for name, amount in values:
+        if amount <= 0:
+            continue
+        project, service, action = "Docker", name, "review_disk"
+        reason = "Docker reports {} reclaimable in {}; review the objects before cleanup.".format(
+            _format_bytes(amount), name)
+        data = {
+            "id": _issue_id(project, service, action), "project": project, "service": service,
+            "action": action, "images": [_format_bytes(amount) + " reclaimable"],
+            "reasons": [reason], "evidence": [{"category": name, "threshold_bytes": threshold}],
+        }
+        fingerprint_data = {key: data[key] for key in ("project", "service", "action", "evidence")}
+        data["fingerprint"] = hashlib.sha256(
+            json.dumps(fingerprint_data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        findings.append(data)
+    return findings
+
+
+def _format_bytes(value):
+    amount = float(value)
+    units = ("B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB")
+    for unit in units:
+        if amount < 1024 or unit == units[-1]:
+            return f"{amount:.1f} {unit}"
+        amount /= 1024
+    return f"{amount:.1f} EiB"
+
+
+def _stored_findings(db):
+    with db() as con:
+        rows = con.execute(
+            "SELECT fingerprint, data FROM notification_findings WHERE active=1").fetchall()
+    result = []
+    for fingerprint, raw in rows:
+        item = json.loads(raw)
+        item["fingerprint"] = fingerprint
+        result.append(item)
+    return result
+
+
+ACTION_ORDER = {"support": 0, "pull": 1, "recreate": 2, "rebuild": 3, "review_disk": 4, "verify": 5}
+ACTION_LABELS = {"support": "Replace or review unsupported images", "pull": "Pull images", "recreate": "Recreate services", "rebuild": "Rebuild local images with --pull", "review_disk": "Review Docker disk usage", "verify": "Repeat or complete checks"}
 
 
 def _sync_findings(db, current, now):
@@ -451,7 +523,7 @@ def _deliver_one(db, secrets_dir, settings, now):
     return True
 
 
-def tick(db, read_config, validate, secrets_dir, log, *, now=None):
+def tick(db, read_config, validate, secrets_dir, log, *, now=None, read_docker_disk_usage=None):
     """Poll completed node inventory, batch changes, and deliver due reports."""
     now = time.time() if now is None else now
     try:
@@ -465,8 +537,25 @@ def tick(db, read_config, validate, secrets_dir, log, *, now=None):
     inventory_running = _inventory_running(db)
     _account_inventory_pauses(db, settings, now)
     if not inventory_running:
-        if current is not None:
-            _sync_findings(db, current, now)
+        docker_current = None
+        with db() as con:
+            last_sample = float(_meta(con, "docker_df_checked") or 0)
+        if now - last_sample >= DOCKER_DF_POLL_SECONDS:
+            reader = read_docker_disk_usage or docker_usage.read
+            try:
+                docker_current = _docker_df_findings(
+                    reader(), settings["docker_df"]["minimum_reclaimable_bytes"])
+            except Exception:
+                log.warning("Docker disk-usage notification check failed; prior findings are retained.")
+            with db() as con:
+                _store_meta(con, "docker_df_checked", now)
+        if current is not None or docker_current is not None:
+            stored = _stored_findings(db)
+            if current is None:
+                current = [item for item in stored if item.get("action") != "review_disk"]
+            if docker_current is None:
+                docker_current = [item for item in stored if item.get("action") == "review_disk"]
+            _sync_findings(db, current + docker_current, now)
         _sync_operation_events(db, now)
     with db() as con:
         # A process restart can occur after SMTP accepted a message but before

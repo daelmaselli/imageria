@@ -2546,12 +2546,24 @@
       },
       "DockerDiskUsage": {
         "type": "object",
-        "required": ["state", "categories"],
+        "required": ["state", "categories", "image_sizes"],
         "properties": {
           "state": {"type": "string", "enum": ["complete"]},
           "categories": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/DockerDiskUsageCategory"}
+          },
+          "image_sizes": {
+            "type": "object",
+            "description": "Reported size of every image from the same Docker response, keyed by immutable image ID; used to annotate runtime services even when the image is outside the 50 largest objects.",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["size_bytes", "shared_bytes"],
+              "properties": {
+                "size_bytes": {"type": "integer", "nullable": true},
+                "shared_bytes": {"type": "integer", "nullable": true}
+              }
+            }
           }
         }
       },
@@ -2688,6 +2700,7 @@
               "pull",
               "recreate",
               "rebuild",
+              "review_disk",
               "verify"
             ]
           },

@@ -270,9 +270,6 @@ msgstr ""
 msgid "Complete Runtime inventory"
 msgstr ""
 
-msgid "Complete the email settings in the YAML configuration first."
-msgstr ""
-
 msgid "Completed checks did not identify updates or vulnerabilities."
 msgstr ""
 
@@ -423,12 +420,6 @@ msgstr ""
 msgid "Each project must have a valid alphanumeric name."
 msgstr ""
 
-msgid "Email delivery failed. Check the report status and server logs."
-msgstr ""
-
-msgid "Email notifications are configured in the YAML below. Reports are sent by this node and include its current actions."
-msgstr ""
-
 msgid "Email notifications are disabled."
 msgstr ""
 
@@ -457,9 +448,6 @@ msgid "Essential checks incomplete"
 msgstr ""
 
 msgid "Essential checks incomplete or operating system support undetermined."
-msgstr ""
-
-msgid "Example email configuration"
 msgstr ""
 
 msgid "FROM versions · Renovate"
@@ -538,6 +526,9 @@ msgid "Image reference {tag} resolved to published software version {version} fr
 msgstr ""
 
 msgid "Image reference:"
+msgstr ""
+
+msgid "Image size:"
 msgstr ""
 
 msgid "Image unavailable locally"
@@ -673,9 +664,6 @@ msgid "No build performed."
 msgstr ""
 
 msgid "No changes · baseline: {baseline}"
-msgstr ""
-
-msgid "No current actions are waiting for acknowledgement."
 msgstr ""
 
 msgid "No email reports have been sent yet."
@@ -939,9 +927,6 @@ msgstr ""
 msgid "Remote state unknown"
 msgstr ""
 
-msgid "Remove SMTP credential"
-msgstr ""
-
 msgid "Renovate analyzes only image references; no files are modified."
 msgstr ""
 
@@ -984,6 +969,9 @@ msgstr ""
 msgid "Retrying"
 msgstr ""
 
+msgid "Review Docker disk usage"
+msgstr ""
+
 msgid "Review before push"
 msgstr ""
 
@@ -1014,31 +1002,10 @@ msgstr ""
 msgid "Runtime: Compose stacks"
 msgstr ""
 
-msgid "SMTP connection could not be verified."
-msgstr ""
-
-msgid "SMTP connection verified; no email was sent."
-msgstr ""
-
-msgid "SMTP credential is required by this configuration."
-msgstr ""
-
 msgid "SMTP credential is saved."
 msgstr ""
 
-msgid "SMTP credential removed."
-msgstr ""
-
-msgid "SMTP credential saved."
-msgstr ""
-
-msgid "SMTP password"
-msgstr ""
-
-msgid "SMTP username"
-msgstr ""
-
-msgid "Save SMTP credential"
+msgid "SMTP settings belong in YAML and credentials in the node secrets directory. Service findings are acknowledged next to their non-green services; Docker-wide findings remain here."
 msgstr ""
 
 msgid "Save configuration"
@@ -1083,19 +1050,22 @@ msgstr ""
 msgid "Scheduled jobs are configured in YAML and run on this node."
 msgstr ""
 
-msgid "Send test email"
-msgstr ""
-
 msgid "Sending"
 msgstr ""
 
 msgid "Service"
 msgstr ""
 
+msgid "Service findings and their acknowledge controls appear with non-green services. Docker-wide findings appear here."
+msgstr ""
+
 msgid "Severe CVEs"
 msgstr ""
 
 msgid "Shared size"
+msgstr ""
+
+msgid "Shared:"
 msgstr ""
 
 msgid "Show proposed change — not applied"
@@ -1168,9 +1138,6 @@ msgid "System:"
 msgstr ""
 
 msgid "Tag compared with registry"
-msgstr ""
-
-msgid "Test email sent."
 msgstr ""
 
 msgid "The Compose-based tag check did not complete; this proposal covers the running reference and may not identify a file change.{paths} See the check details and retry."
@@ -1405,9 +1372,6 @@ msgid "Verification candidate: {image}"
 msgstr ""
 
 msgid "Verified candidate digest: {digest} · platform: {platform}. A scan does not verify service compatibility or behavior."
-msgstr ""
-
-msgid "Verify email connection"
 msgstr ""
 
 msgid "Version loading…"

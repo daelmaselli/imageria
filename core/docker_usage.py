@@ -19,7 +19,7 @@ def _items(section):
 
 
 def _category(data, name, modern_key, legacy_key, size_for_item, name_for_item,
-              active_for_item, shared_for_item=lambda item: None, modern_aliases=()):
+              active_for_item, shared_for_item=lambda item: None, modern_aliases=(), include_all=False):
     section = next((data.get(key) for key in (modern_key, *modern_aliases)
                     if isinstance(data.get(key), dict)), None)
     modern = isinstance(section, dict)
@@ -63,11 +63,12 @@ def _category(data, name, modern_key, legacy_key, size_for_item, name_for_item,
         "estimate": available and not modern,
         "objects": objects[:MAX_OBJECTS_PER_CATEGORY],
         "objects_truncated": len(objects) > MAX_OBJECTS_PER_CATEGORY,
+        **({"all_objects": objects} if include_all else {}),
     }
 
 
 def read():
-    """Return Docker Engine's aggregate usage and largest objects by category."""
+    """Return aggregate usage, largest objects, and sizes keyed by image ID."""
     data = docker_api("/system/df?verbose=1")
     if not isinstance(data, dict):
         raise ValueError("Invalid Docker disk-usage response")
@@ -76,7 +77,7 @@ def read():
                   lambda item: item.get("Size"),
                   lambda item: ", ".join(item.get("RepoTags") or []) or _string(item.get("Id"))[:19],
                   lambda item: (_integer(item.get("Containers")) > 0 if _integer(item.get("Containers")) is not None else None),
-                  lambda item: item.get("SharedSize"), modern_aliases=("ImagesUsage",)),
+                  lambda item: item.get("SharedSize"), modern_aliases=("ImagesUsage",), include_all=True),
         _category(data, "Containers", "ContainerUsage", "Containers",
                   lambda item: item.get("SizeRw", item.get("SizeRootFs")),
                   lambda item: ", ".join(item.get("Names") or []) or _string(item.get("Id"))[:19],
@@ -98,4 +99,8 @@ def read():
                                        "VolumeUsage", "VolumesUsage", "BuildCacheUsage",
                                        "Images", "Containers", "Volumes", "BuildCache")):
         raise ValueError("Docker disk-usage data unavailable")
-    return {"state": "complete", "categories": categories}
+    image_sizes = {
+        item["id"]: {"size_bytes": item["size_bytes"], "shared_bytes": item["shared_bytes"]}
+        for item in categories[0].pop("all_objects") if item["id"]
+    }
+    return {"state": "complete", "categories": categories, "image_sizes": image_sizes}

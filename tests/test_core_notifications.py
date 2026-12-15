@@ -64,6 +64,11 @@ class NotificationsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "provider must be email"):
             core_notifications.validate_config(config["notifications"])
 
+        config = self.config()
+        config["notifications"]["docker_df"] = {"minimum_reclaimable_bytes": True}
+        with self.assertRaisesRegex(ValueError, "minimum_reclaimable_bytes"):
+            core_notifications.validate_config(config["notifications"])
+
     def test_email_credentials_are_private_and_replaced_without_exposing_secret(self):
         directory = self.root / "data" / "secrets"
         core_credentials.save_notification_credential(directory, "mailer", "private-password")
@@ -146,6 +151,73 @@ class NotificationsTest(unittest.TestCase):
             with self.subTest(action=expected):
                 self.set_inventory(item=item)
                 self.assertIn(expected, {finding["action"] for finding in core_notifications._actionable_items(self.db)})
+
+    def test_docker_df_findings_require_complete_data_and_use_a_node_threshold(self):
+        report = {"state": "complete", "categories": [
+            {"name": "Images", "reclaimable_bytes": 700},
+            {"name": "Volumes", "reclaimable_bytes": 400},
+            {"name": "Build cache", "reclaimable_bytes": 0},
+        ]}
+        findings = core_notifications._docker_df_findings(report, 1000)
+        self.assertEqual([(item["service"], item["action"]) for item in findings],
+                         [("Images", "review_disk"), ("Volumes", "review_disk")])
+        changed = json.loads(json.dumps(report))
+        changed["categories"][0]["reclaimable_bytes"] = 900
+        changed_findings = core_notifications._docker_df_findings(changed, 1000)
+        self.assertEqual(findings[0]["fingerprint"], changed_findings[0]["fingerprint"])
+        self.assertNotEqual(findings[0]["images"], changed_findings[0]["images"])
+        report["categories"][1]["reclaimable_bytes"] = None
+        self.assertIsNone(core_notifications._docker_df_findings(report, 1000))
+        self.assertIsNone(core_notifications._docker_df_findings({"state": "error", "categories": []}, 0))
+
+    def test_notification_tick_tracks_docker_df_and_retains_it_on_incomplete_samples(self):
+        self.set_inventory(item=None)
+        config = self.config()
+        config["notifications"]["docker_df"] = {"minimum_reclaimable_bytes": 1000}
+        report = {"state": "complete", "categories": [
+            {"name": "Images", "reclaimable_bytes": 700},
+            {"name": "Build cache", "reclaimable_bytes": 400},
+        ]}
+        with mock.patch.object(core_notifications, "_deliver_one"):
+            core_notifications.tick(self.db, lambda: config, lambda document: document,
+                                    self.root / "secrets", mock.Mock(), now=1000,
+                                    read_docker_disk_usage=lambda: report)
+            current = core_notifications.status(self.db, config, self.root / "secrets")["current_actions"]
+            self.assertEqual({item["action"] for item in current}, {"review_disk"})
+            self.assertEqual(len(current), 2)
+            first = {item["service"]: item["fingerprint"] for item in current}
+            image_finding = next(item for item in current if item["service"] == "Images")
+            core_notifications.acknowledge(self.db, image_finding["id"], image_finding["fingerprint"], True, now=1001)
+            body = core_notifications._render_report("test-node", 1, 1001, current, [])
+            self.assertIn("Review Docker disk usage", body)
+            self.assertIn("Docker/Images", body)
+            self.assertIn("700.0 B reclaimable", body)
+
+            self.set_inventory(state="error", item=None)
+            with mock.patch.object(core_notifications.docker_usage, "read", side_effect=OSError("unavailable")):
+                core_notifications.tick(self.db, lambda: config, lambda document: document,
+                                        self.root / "secrets", mock.Mock(), now=1300)
+            self.assertEqual(len(core_notifications.status(self.db, config, self.root / "secrets")["current_actions"]), 2)
+
+            report["categories"][0]["reclaimable_bytes"] = 900
+            report["categories"][1]["reclaimable_bytes"] = 200
+            core_notifications.tick(self.db, lambda: config, lambda document: document,
+                                    self.root / "secrets", mock.Mock(), now=1600,
+                                    read_docker_disk_usage=lambda: report)
+            current = core_notifications.status(self.db, config, self.root / "secrets")["current_actions"]
+            self.assertEqual({item["service"]: item["fingerprint"] for item in current}, first)
+            self.assertTrue(next(item for item in current if item["service"] == "Images")["acknowledged"])
+            with self.db() as con:
+                transitions = [row[0] for row in con.execute(
+                    "SELECT kind FROM notification_events WHERE finding_id IS NOT NULL ORDER BY created, rowid")]
+            self.assertEqual(transitions, ["opened", "opened"])
+
+            report["categories"][0]["reclaimable_bytes"] = 400
+            report["categories"][1]["reclaimable_bytes"] = 200
+            core_notifications.tick(self.db, lambda: config, lambda document: document,
+                                    self.root / "secrets", mock.Mock(), now=1900,
+                                    read_docker_disk_usage=lambda: report)
+            self.assertEqual(core_notifications.status(self.db, config, self.root / "secrets")["current_actions"], [])
 
     def test_acknowledged_items_do_not_create_periodic_reminders(self):
         self.set_inventory(item=self.inventory_item())

@@ -3,6 +3,7 @@ function renderNode(model, status, csrf, dockerUsage) {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sum = counts => Object.values(counts || {}).reduce((a, n) => a + n, 0);
   const list = values => values.length ? `<ul>${values.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : '';
+  const notificationActions = Array.isArray(window.dashboardCurrentActions) ? window.dashboardCurrentActions : [];
   const formatBytes = value => {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return dashboardText('Not reported');
     if (value < 1000) return `${value} B`;
@@ -11,6 +12,21 @@ function renderNode(model, status, csrf, dockerUsage) {
     do { amount /= 1000; unit += 1; } while (amount >= 1000 && unit < units.length - 1);
     return `${amount.toFixed(amount < 10 ? 1 : 0)} ${units[unit]}`;
   };
+  function imageSize(imageId) {
+    const sizes = dockerUsage?.image_sizes;
+    if (!sizes || typeof sizes !== 'object' || typeof imageId !== 'string') return null;
+    const normalized = value => String(value || '').toLowerCase().replace(/^sha256:/, '');
+    const wanted = normalized(imageId);
+    if (!wanted) return null;
+    const entries = Object.entries(sizes);
+    const exact = entries.find(([id]) => normalized(id) === wanted);
+    const matches = exact ? [exact] : entries.filter(([id]) => {
+      const candidate = normalized(id);
+      return candidate && (candidate.startsWith(wanted) || wanted.startsWith(candidate));
+    });
+    if (matches.length !== 1) return null;
+    return matches[0][1];
+  }
   function dockerUsagePanel(report) {
     if (report?.state === 'loading') {
       return `<section class="docker-usage"><h3>${esc(dashboardText('Docker disk usage'))}</h3><p>${esc(dashboardText('Loading Docker disk-usage details…'))}</p></section>`;
@@ -108,7 +124,7 @@ function renderNode(model, status, csrf, dockerUsage) {
     else { heading = 'No action identified'; actions.push(dashboardText('Completed checks did not identify updates or vulnerabilities.')); }
     return `<div class="next-steps"><strong>${esc(dashboardText(heading))}</strong>${list(actions)}${missing.length && complete ? `<p>${esc(dashboardText('Other checks are incomplete: this result covers only the checks performed.'))}</p>` : ''}${missing.length ? `<details><summary>${esc(dashboardText('How to complete the checks'))}</summary>${list(missing)}</details>` : ''}</div>`;
   }
-  function service(s) {
+  function service(s, project) {
     const d = s.details || {}, a = s.assessment;
     const alreadyPulled = s.configured_image_id && s.configured_image_id === (d.registry || {}).remote_config && s.configured_image_id !== s.image_id;
     let registry = d.registry || {}, scan = d.scan || {}, lifecycle = s.lifecycle || d.lifecycle || {state:'unknown'}, source = d.source || {kind:'unknown'}, renovation = d.renovate || {state:'unknown'}, base = d.base_digest || {state:'unknown'}, tag = d.compose_tag || {state:'unknown',detail:dashboardText('Check not yet performed.')}, fromPull = d.from_pull_check || {state:'unknown',checks:[],detail:dashboardText('Check not yet performed.')};
@@ -124,6 +140,16 @@ function renderNode(model, status, csrf, dockerUsage) {
     if (stale) registry = {state:'unknown',detail:dashboardText('Previous result requires rechecking: the comparison method changed.')};
     const rs = registry.state || 'unknown', counts = scan.counts || {}, scanState = scan.state, tagState = tag.state || 'unknown';
     const [style, overall] = styles[s.status] || styles.incomplete;
+    const imageBytes = imageSize(s.image_id);
+    const imageSizeHtml = `<small>${esc(dashboardText('Image size:'))} ${esc(formatBytes(imageBytes?.size_bytes))} · ${esc(dashboardText('Shared:'))} ${esc(formatBytes(imageBytes?.shared_bytes))}</small>`;
+    const serviceFindings = style === 'ok' ? [] : notificationActions.filter(finding =>
+      finding.project === project && finding.service === s.name && finding.action !== 'review_disk');
+    const findingLabels = {
+      support: 'Replace or review unsupported images', pull: 'Pull images',
+      recreate: 'Recreate services', rebuild: 'Rebuild local images with --pull',
+      verify: 'Repeat or complete checks'
+    };
+    const findingHtml = serviceFindings.map(finding => `<section class="service-finding"><strong>${esc(dashboardText(findingLabels[finding.action] || 'Current action'))}</strong>${list([...(finding.images || []), ...(finding.reasons || [])])}<button type="button" data-ack-finding="${esc(finding.id)}">${esc(dashboardText(finding.acknowledged ? 'Unacknowledge' : 'Acknowledge'))}</button></section>`).join('');
     const from = (renovation.updates || []).filter(u => typeof u.diff === 'string' && /^\+\s*FROM\s+/im.test(u.diff));
     const hasBuildImageInputs = Boolean((fromPull.checks || []).length || (fromPull.unchecked || []).length);
     const exactBaseRecord = base.method === 'provenance' && ['ok','changed'].includes(base.state);
@@ -221,12 +247,12 @@ function renderNode(model, status, csrf, dockerUsage) {
     const suggestionText = ['Newer base tag suggested: open to review', 'New tag suggested: open to review', 'Newer lifecycle cycle suggested: open to review'];
     const nextClass = suggestionText.some(text => next === dashboardText(text)) ? 'tag-suggestion' : lifecycle.state === 'unsupported' && next.toLowerCase().includes('out of support') ? 'lifecycle-alert' : '';
     const nextHtml = `<span${nextClass ? ` class="${nextClass}"` : ''}>${esc(next)}</span>`;
-    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="status-dot ${style}" title="${esc(dashboardText(overall))}" aria-label="${esc(dashboardText(overall))}"></span><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small><small>${esc(dashboardText(containerState))}</small>${availability}</span><span class="service-image"><code>${esc(s.configured_reference || s.image)}</code><small>${esc(dashboardText(origin))}</small></span><span class="service-checks"><span>${cves}</span>${nextHtml}</span></summary><div class="service-details"><p><b>${esc(dashboardText('Container state:'))}</b> ${esc(dashboardText(containerState))}.${runtimeNote}<br><b>${esc(dashboardText('Running image reference:'))}</b> <code>${esc(s.image)}</code><br><b>${esc(dashboardText('Compose image reference:'))}</b> <code>${esc(s.configured_reference || 'unavailable')}</code><br><b>${esc(dashboardText('Container image ID:'))}</b> <code>${esc(s.image_id)}</code>${configuredId}<br><b>${esc(dashboardText('Platform:'))}</b> ${platform}<br><b>${esc(dashboardText('Last check:'))}</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, lifecycle, base, renovation, tag, d.candidate_check || null, d.compose_files || '', fromPull)}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>${esc(dashboardText('Check results and technical details'))}</summary><div class="service-detail-columns">${registryHtml}${lifecycleHtml}<section><h4>${esc(dashboardText(scanTitle))}</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p>${scanMethodNote}<p><b>${esc(dashboardText('System:'))}</b> ${system} · ${esc(dashboardText(support))}</p>${cveDetails}</section>${configuredScanHtml}</div>${candidateHtml}${previousHtml}</details></div></details>`;
+    const html = `<details class="service-row ${style}" data-detail="service-${esc(s.id)}"><summary class="service-summary"><span class="status-dot ${style}" title="${esc(dashboardText(overall))}" aria-label="${esc(dashboardText(overall))}"></span><span class="service-name"><b>${esc(s.name)}</b><small>${esc(s.container_name)}</small><small>${esc(dashboardText(containerState))}</small>${availability}</span><span class="service-image"><code>${esc(s.configured_reference || s.image)}</code><small>${esc(dashboardText(origin))}</small>${imageSizeHtml}</span><span class="service-checks"><span>${cves}</span>${nextHtml}</span></summary><div class="service-details"><p><b>${esc(dashboardText('Container state:'))}</b> ${esc(dashboardText(containerState))}.${runtimeNote}<br><b>${esc(dashboardText('Running image reference:'))}</b> <code>${esc(s.image)}</code><br><b>${esc(dashboardText('Compose image reference:'))}</b> <code>${esc(s.configured_reference || 'unavailable')}</code><br><b>${esc(dashboardText('Container image ID:'))}</b> <code>${esc(s.image_id)}</code>${configuredId}<br><b>${esc(dashboardText('Platform:'))}</b> ${platform}<br><b>${esc(dashboardText('Last check:'))}</b> ${esc(date(s.checked_at))}</p>${steps(s, registry, scan, lifecycle, base, renovation, tag, d.candidate_check || null, d.compose_files || '', fromPull)}${findingHtml}<details class="checks-more" data-detail="checks-${esc(s.id)}"><summary>${esc(dashboardText('Check results and technical details'))}</summary><div class="service-detail-columns">${registryHtml}${lifecycleHtml}<section><h4>${esc(dashboardText(scanTitle))}</h4><p><b>${esc(dashboardText(scanLabel))}</b> · ${esc(scanDetail)}</p>${scanMethodNote}<p><b>${esc(dashboardText('System:'))}</b> ${system} · ${esc(dashboardText(support))}</p>${cveDetails}</section>${configuredScanHtml}</div>${candidateHtml}${previousHtml}</details></div></details>`;
     return {html, style};
   }
   const priority = {error:4,warning:3,running:2,pending:1,ok:0};
   const groups = model.stacks.map(stack => {
-    const rows = stack.services.map(service), style = rows.reduce((a,r) => priority[r.style] > priority[a] ? r.style : a, 'ok');
+    const rows = stack.services.map(item => service(item, stack.name)), style = rows.reduce((a,r) => priority[r.style] > priority[a] ? r.style : a, 'ok');
     return `<article class="stack" data-status="${style}"><form class="stack-check" method="post" action="/node-check"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><button>${esc(dashboardText('Check stack'))}</button></form><form class="stack-scan-missing" method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><input type="hidden" name="missing_only" value="1"><button>${esc(dashboardText('Scan missing CVEs'))}</button></form><form class="stack-scan" method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="stack" value="${esc(stack.name)}"><button>${esc(dashboardText('Scan stack CVEs'))}</button></form><details class="stack-toggle" data-detail="stack-${esc(stack.name)}"${style !== 'ok' ? ' open' : ''}><summary class="stack-title"><span class="status-dot ${style}"></span><h3>${esc(stack.name)}</h3><span>${esc(dashboardFormat(rows.length === 1 ? '{count} service' : '{count} services', {count: rows.length}))}</span></summary><div class="stack-columns" aria-hidden="true"><span>${esc(dashboardText('Service'))}</span><span>${esc(dashboardText('Image and origin'))}</span><span>${esc(dashboardText('Status'))}</span></div>${rows.map(r => r.html).join('')}</details></article>`;
   }).join('');
   return `<div class="bar"><h2>${esc(dashboardText('Runtime: Compose stacks'))}</h2><form method="post" action="/node-check"><input type="hidden" name="csrf" value="${esc(csrf)}"><button>${esc(dashboardText('Check all stacks'))}</button></form><form method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="missing_only" value="1"><button>${esc(dashboardText('Scan missing CVEs'))}</button></form><form method="post" action="/node-scan"><input type="hidden" name="csrf" value="${esc(csrf)}"><button>${esc(dashboardText('Scan CVEs in all stacks'))}</button></form></div><p>${esc(dashboardText('Status:'))} <strong>${esc(dashboardText(invStatus))}</strong> · ${esc(invDetail)} ${esc(dashboardText('The check does not pull, update or restart services. Registries are queried without credentials.'))}</p><p><small>${esc(dashboardText('Status dots use release lifecycle dates and image freshness. Trivy CVE scans are separate and run only when requested.'))}</small></p>${dockerUsagePanel(dockerUsage)}<div class="stack-list">${groups || `<div class="empty">${esc(dashboardText('Inventory unavailable or no Compose containers detected.'))}</div>`}</div><section class="status-legend"><h3>${esc(dashboardText('Status dot legend'))}</h3><table><tbody><tr><th><span class="legend-dot error"></span> ${esc(dashboardText('Red'))}</th><td>${esc(dashboardText('The release is past its EOS date or explicitly marked unmaintained.'))}</td></tr><tr><th><span class="legend-dot warning"></span> ${esc(dashboardText('Yellow'))}</th><td>${esc(dashboardText('Pull or rebuild needed with the current tag.'))}</td></tr><tr><th><span class="legend-dot pending"></span> ${esc(dashboardText('Gray'))}</th><td>${esc(dashboardText('An essential image check is unverified. For local builds, Imageria could not compare exact base digests from provenance linked to the running image; matching layers alone are not proof.'))}</td></tr><tr><th><span class="legend-dot running"></span> ${esc(dashboardText('Blue'))}</th><td>${esc(dashboardText('Check in progress.'))}</td></tr><tr><th><span class="legend-dot ok"></span> ${esc(dashboardText('Green'))}</th><td>${esc(dashboardText('The release remains supported and no pull or rebuild is needed.'))}</td></tr></tbody></table><p><small>${esc(dashboardText('CVE counts do not determine the dot. Stack color follows its most urgent service.'))}</small></p></section>`;

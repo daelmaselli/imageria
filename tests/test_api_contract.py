@@ -73,7 +73,7 @@ class ApiContractTest(unittest.TestCase):
             candidate = {'image': 'candidate', 'image_id': 'sha256:abc', 'revision': 'rev',
                          'counts': {'HIGH': 1}, 'eosl': False}
             project = {'name': 'site', 'publish': {'image': 'ghcr.io/a/site:tag'}}
-            disk_usage = {'state': 'complete', 'categories': [{
+            disk_usage = {'state': 'complete', 'image_sizes': {'image-id': {'size_bytes': 400, 'shared_bytes': 100}}, 'categories': [{
                 'name': 'Images', 'total_count': 1, 'active_count': 1, 'total_bytes': 400,
                 'reclaimable_bytes': 0, 'estimate': False, 'objects_truncated': False,
                 'objects': [{'id': 'image-id', 'name': 'app:1', 'size_bytes': 400,

@@ -87,8 +87,8 @@ La roadmap considera più nodi, canali di notifica aggiuntivi, CLI e un client a
 | Applicazione proposte, modifiche automatiche, commit/push Git | Non implementati |
 | Repository privati, registry privati diversi da GHCR e gestione avanzata segreti | Non implementati |
 | Projects: controllo manuale delle dipendenze Dockerfile con Renovate | Disponibile in modalità sperimentale sull'host Imageria, sola lettura; mostra proposte, non le applica né le verifica automaticamente |
-| Runtime: inventario degli stack Compose del nodo, controlli per stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato |
-| Runtime: uso disco Docker | Disponibile in sola lettura tramite Docker Engine; mostra spazio totale e recuperabile riportato per immagini, container, volumi e cache di build, più i 50 oggetti più grandi per categoria. Le dimensioni delle immagini possono includere layer condivisi; non misura lo spazio libero dell'intero filesystem e non esegue pulizie |
+| Runtime: inventario degli stack Compose del nodo, controlli per stack o globali | Disponibile in sola lettura per container Compose attivi e fermi ancora presenti su Docker; risolve anche il nome predefinito `<progetto>-<servizio>` per le build senza `image:` e distingue l'ID runtime dal riferimento configurato. La dashboard mostra accanto a ogni servizio la dimensione Docker dell'immagine, inclusi i layer condivisi |
+| Runtime: uso disco Docker | Disponibile in sola lettura tramite Docker Engine; mostra spazio totale e recuperabile riportato per immagini, container, volumi e cache di build, più i 50 oggetti più grandi per categoria. Le dimensioni delle immagini possono includere layer condivisi; non misura lo spazio libero dell'intero filesystem e non esegue pulizie. Se le notifiche sono attive, segnala per categoria lo spazio recuperabile oltre la soglia configurata |
 | Ciclo di supporto di immagini e basi | endoflife.date e end-of-life.org; basta un match esatto, le discrepanze tra match sono mostrate e un EOS segnalato prevale per prudenza |
 | Runtime: scansione CVE degli stack Compose del nodo | Trivy si avvia manualmente per stack o globalmente; il YAML può pianificare scansioni globali senza risultati validi per il digest corrente o di tutte le immagini; ogni risultato è legato al digest e non determina il colore principale |
 | Scheduler locale Runtime | Job cron definiti nel YAML per inventario completo e, facoltativamente, scansione Trivy; stato e prossimi avvii consultabili via API e dashboard |
@@ -146,6 +146,8 @@ notifications:
   node_name: nodo-produzione
   window_minutes: 5
   reminder_hours: 24
+  docker_df:
+    minimum_reclaimable_bytes: 1073741824 # 1 GiB complessivo; 0 segnala qualsiasi spazio recuperabile
   email:
     host: smtp.example.invalid
     port: 587
@@ -156,9 +158,9 @@ notifications:
     auth_required: true
 ```
 
-Con `auth_required: true`, salva username e password SMTP dal pannello **Notifications** nella scheda Runtime. I segreti sono conservati in `data/secrets/` con permessi limitati, non cifrati; proteggi il volume e i backup. Per un relay senza autenticazione imposta `auth_required: false`; la modalità `none` non cifra il traffico e non accetta credenziali. Il provider SMTP si collega direttamente dal container: sSMTP sull'host non è usato automaticamente, perché è un client di invio e non un server SMTP in ascolto. Un relay dell'host deve essere esposto in modo controllato e raggiungibile dal container.
+Le impostazioni SMTP non segrete vanno nel YAML. Con `auth_required: true`, conserva username e password in `data/secrets/notification-email.json`, con permessi `0600` (directory `data/secrets/` `0700`), nel formato `{"username":"...","password":"..."}`. I segreti non sono cifrati: proteggi il volume e i backup. La dashboard mostra lo stato e i report, ma non gestisce i parametri SMTP o le credenziali. Per un relay senza autenticazione imposta `auth_required: false`; la modalità `none` non cifra il traffico e non accetta credenziali. Il provider SMTP si collega direttamente dal container: sSMTP sull'host non è usato automaticamente, perché è un client di invio e non un server SMTP in ascolto. Un relay dell'host deve essere esposto in modo controllato e raggiungibile dal container.
 
-Una finestra di raccolta di cinque minuti e promemoria ogni 24 ore sono i valori iniziali; `reminder_hours: 0` disabilita i promemoria. La finestra si sospende durante un inventario Runtime in corso e riprende al termine. L'acknowledge prende in carico una condizione senza risolverla e la silenzia finché il suo stato significativo non cambia. I finding acknowledge restano visibili nel pannello e nei report prodotti da altri eventi, ma non generano promemoria autonomi. La dashboard consente di verificare la connessione SMTP, inviare un'email di prova e riprovare una consegna fallita.
+Una finestra di raccolta di cinque minuti e promemoria ogni 24 ore sono i valori iniziali; `reminder_hours: 0` disabilita i promemoria. Il controllo Docker df avviene ogni cinque minuti: quando la somma dello spazio che Docker dichiara recuperabile raggiunge la soglia configurata, il report indica per categoria quanto esaminare. La soglia predefinita è 1 GiB. È una stima Docker, non misura lo spazio libero del filesystem e non esegue pulizie. La finestra si sospende durante un inventario Runtime in corso e riprende al termine. L'acknowledge dei finding di servizio appare accanto al servizio non verde; quelli Docker globali restano nel pannello Notifications. Prendere in carico una condizione non la risolve e la silenzia finché il suo stato significativo non cambia. La dashboard mostra lo stato, i report e consente di riprovare una consegna fallita.
 
 Sono disponibili `GET /api/v1/notifications`, `POST /api/v1/notification-credentials`, `POST /api/v1/notification-verify`, `POST /api/v1/notification-test`, `POST /api/v1/notifications/acknowledgements` e `POST /api/v1/notifications/retry`. Dettagli, limiti e garanzia di consegna sono nel [progetto delle notifiche](NOTIFICATIONS-DESIGN.md). Le notifiche non avviano pull, rebuild o ricreazioni.
 
